@@ -1,0 +1,121 @@
+/* ==========================================================================
+   PurinStudy — 3D Index Card Flip & Pudding Physics Motion
+   ========================================================================== */
+
+/* --- 3D Y-Axis Index Card Flip (260ms) --- */
+.flip-scene {
+  perspective: 1200px;
+  width: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  position: relative;
+  z-index: var(--z-card);
+}
+
+.flip-card {
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+  flex: 1 1 auto;
+  transform-style: preserve-3d;
+  transition: transform var(--dur-flip) var(--ease-card-flip);
+}
+
+.flip-card[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6);
+  overflow-y: auto;
+}
+
+.flip-face--front {
+  transform: rotateY(0deg);
+}
+
+.flip-face--back {
+  transform: rotateY(180deg);
+}
+
+/* --- Inline Pudding Break Drawer Entrance --- */
+@keyframes purin-drawer-unfold {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.anim-drawer-unfold {
+  animation: purin-drawer-unfold var(--dur-remediate) var(--ease-pudding) both;
+}
+
+/* --- Mascot Subtle Expression Pop --- */
+@keyframes purin-mascot-bob {
+  0% {
+    transform: translateY(6px) scale(0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.anim-mascot-bob {
+  animation: purin-mascot-bob 240ms var(--ease-pudding) both;
+}
+
+/* --- Reduced Motion: Degrade 3D Flip to Clean 150ms Opacity Crossfade --- */
+@media (prefers-reduced-motion: reduce) {
+  .flip-scene {
+    perspective: none;
+  }
+
+  .flip-card {
+    transform-style: flat;
+    transition: none;
+  }
+
+  .flip-card[data-flipped="true"] {
+    transform: none;
+  }
+
+  .flip-face {
+    transition: opacity 150ms ease;
+  }
+
+  .flip-face--front {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .flip-card[data-flipped="true"] .flip-face--front {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .flip-face--back {
+    transform: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .flip-card[data-flipped="true"] .flip-face--back {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .anim-drawer-unfold,
+  .anim-mascot-bob {
+    animation: none !important;
+  }
+}

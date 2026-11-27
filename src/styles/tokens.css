@@ -312,3 +312,24 @@
     transform: translateY(2px);
   }
 }
+
+/* ==========================================================================
+   Base Document Reset
+   ========================================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  line-height: var(--leading-snug);
+  -webkit-font-smoothing: antialiased;
+}
