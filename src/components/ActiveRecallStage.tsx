@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Concept, Deck, ReviewRating } from '../db/schema'
+import type { Concept, Deck, ReviewRating, TestMode } from '../db/schema'
 import { persistReviewOutcome } from '../db/dexie'
-import {
-  getRatingPreviews,
-  scheduleConceptReview,
-} from '../engine/fsrsScheduler'
+import { scheduleConceptReview } from '../engine/fsrsScheduler'
 import {
   applyReviewToSession,
   createSessionState,
@@ -14,71 +11,247 @@ import {
   type SessionState,
 } from '../engine/sessionQueue'
 import {
+  buildConceptMatchPairsBoard,
+  buildFillBlanksChallenge,
+  buildMatchPairsBoard,
   buildMcqChoices,
-  evaluateClozeRecall,
-  evaluateTypedRecall,
-  extractClozeTargets,
+  buildOrderItemsChallenge,
+  buildTrueFalseChallenge,
+  DEFAULT_TEST_MODE,
+  evaluateFillBlanks,
+  evaluateTypedQa,
+  extractQaTargetPhrases,
+  filterImageConcepts,
+  getTestModeMeta,
   MASTERY_STABILITY_DAYS,
-  resolveRecallLadder,
-  type AnswerCheckResult,
+  resolveEffectiveTestMode,
+  TEST_MODES,
   type McqChoice,
-} from '../engine/recallLadder'
+  type OrderChip,
+} from '../engine/testModes'
 import {
   playPaperFlip,
   playPuddingBreakTap,
   playStreakChime,
   triggerHaptic,
+  type QuizSettings,
 } from '../platform'
 import {
   BeretStamp,
-  DecksIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  FillBlanksIcon,
+  ImageIcon,
+  MatchPairsIcon,
+  McqModeIcon,
+  OrderItemsIcon,
   PeekingPurinHead,
   PeekingPurinPaws,
   PuddingMeter,
+  QaModeIcon,
+  SettingsIcon,
   SleepingPurinMuffin,
   StudioIcon,
+  TeachBackIcon,
+  TrueFalseIcon,
   type PurinExpression,
 } from '../assets/purin'
 import { ClozeText } from './ClozeText'
+import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
+import { QuizSettingsModal } from './QuizSettingsModal'
+
+const CLOZE_MARKER_CHECK = /\{\{c\d+::([^}]+)\}\}/g
+
+function renderAnswerWithTargetHighlights(concept: Concept) {
+  const cloze = concept.clozeSentence.trim()
+  const ideal = concept.idealAnswer.trim()
+  if (cloze && /\{\{c\d+::([^}]+)\}\}/.test(cloze)) {
+    const stripped = cloze.replace(CLOZE_MARKER_CHECK, '$1').trim()
+    if (stripped === ideal) {
+      return <ClozeText text={cloze} reveal />
+    }
+    // Fallback for legacy cards where clozeSentence differs from idealAnswer:
+    // emphasize matching target phrases inside idealAnswer as custard .pill-cloze badges
+    const targets = extractQaTargetPhrases(concept).filter(Boolean)
+    if (targets.length > 0) {
+      const escaped = targets
+        .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        .sort((a, b) => b.length - a.length)
+      const regex = new RegExp(`(${escaped.join('|')})`, 'gi')
+      const parts = ideal.split(regex)
+      return (
+        <>
+          {parts.map((part, idx) =>
+            targets.some((t) => t.toLowerCase() === part.toLowerCase()) ? (
+              <span key={idx} className="pill-cloze">
+                {part}
+              </span>
+            ) : (
+              <span key={idx}>{part}</span>
+            ),
+          )}
+        </>
+      )
+    }
+  }
+  return ideal
+}
+
+function renderTestModeIcon(mode: TestMode, size = 16) {
+  switch (mode) {
+    case 'qa':
+      return <QaModeIcon size={size} />
+    case 'mcq':
+      return <McqModeIcon size={size} />
+    case 'fill_blanks':
+      return <FillBlanksIcon size={size} />
+    case 'match_pairs':
+      return <MatchPairsIcon size={size} />
+    case 'true_false':
+      return <TrueFalseIcon size={size} />
+    case 'order_items':
+      return <OrderItemsIcon size={size} />
+    case 'image_question':
+      return <ImageIcon size={size} />
+  }
+}
 
 interface ActiveRecallStageProps {
   deck: Deck
   concepts: Concept[]
-  onOpenStudio: () => void
-  onOpenDecks: () => void
+  allConcepts?: Concept[]
+  initialTestMode?: TestMode
+  focusConceptId?: string
+  quizSettings: QuizSettings
+  onUpdateQuizSettings: (next: QuizSettings) => void
+  onOpenAiSettings?: () => void
+  onClose: () => void
 }
 
-interface AttemptFeedback {
+interface QuizResolution {
   entryId: string
-  kind: 'mcq' | 'cloze' | 'typed'
-  verdict: 'exact' | 'close' | 'miss' | 'skipped'
-  message: string
-  userText?: string
+  isCorrect: boolean
+  skipped?: boolean
   selectedChoiceId?: string
+  pickedTrueFalse?: boolean
+  blankResults?: boolean[]
 }
+
+const MATCH_BATCH_SIZE = 5
+const MCQ_LETTERS = ['A', 'B', 'C', 'D'] as const
 
 export function ActiveRecallStage({
   deck,
   concepts,
-  onOpenStudio,
-  onOpenDecks,
+  allConcepts,
+  initialTestMode = DEFAULT_TEST_MODE,
+  focusConceptId,
+  quizSettings,
+  onUpdateQuizSettings,
+  onOpenAiSettings,
+  onClose,
 }: ActiveRecallStageProps) {
-  const [session, setSession] = useState<SessionState>(() =>
-    createSessionState(deck.id, concepts, Date.now(), false),
+  const [testMode, setTestMode] = useState<TestMode>(initialTestMode)
+  const [modeMenuOpen, setModeMenuOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [teachBackOpen, setTeachBackOpen] = useState(false)
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+
+  const effectiveConcepts = useMemo(
+    () =>
+      testMode === 'image_question'
+        ? filterImageConcepts(concepts)
+        : concepts,
+    [concepts, testMode],
   )
+
+  const [session, setSession] = useState<SessionState>(() => {
+    if (focusConceptId) {
+      const target = concepts.find((c) => c.id === focusConceptId)
+      if (target) {
+        return createSessionState(deck.id, [target], Date.now(), true, 'all')
+      }
+    }
+    return createSessionState(
+      deck.id,
+      initialTestMode === 'image_question'
+        ? filterImageConcepts(concepts)
+        : concepts,
+      Date.now(),
+      false,
+      quizSettings.cardScope,
+    )
+  })
+
   const [flippedEntryId, setFlippedEntryId] = useState<string | null>(null)
   const [wobbleKey, setWobbleKey] = useState(0)
   const [shakeKey, setShakeKey] = useState(0)
   const [isEditing, setIsEditing] = useState(false)
-  const [responseDraft, setResponseDraft] = useState('')
-  const [attemptFeedback, setAttemptFeedback] = useState<AttemptFeedback | null>(
+
+  // Interactive quiz state (reset cleanly when activeEntryId changes)
+  const [quizResolution, setQuizResolution] = useState<QuizResolution | null>(
     null,
   )
-  const cardShownAtRef = useRef<number>(0)
-  const flipTimerRef = useRef<number | null>(null)
+  const [blankInputs, setBlankInputs] = useState<string[]>([])
+  const [typedQaInput, setTypedQaInput] = useState('')
+  const [placedChipIds, setPlacedChipIds] = useState<string[]>([])
 
-  // Keep a lookup map so live edits in Dexie immediately reflect on the active card
+  // Match Pairs board state
+  const [selectedLeftId, setSelectedLeftId] = useState<string | null>(null)
+  const [selectedRightId, setSelectedRightId] = useState<string | null>(null)
+  const [matchedConceptIds, setMatchedConceptIds] = useState<string[]>([])
+  const [missedMatchIds, setMissedMatchIds] = useState<string[]>([])
+  const [wrongMatchPair, setWrongMatchPair] = useState<{
+    leftId: string
+    rightId: string
+  } | null>(null)
+
+  const cardShownAtRef = useRef<number>(0)
+  const advanceTimerRef = useRef<number | null>(null)
+  const wrongMatchTimerRef = useRef<number | null>(null)
+  const modeMenuRef = useRef<HTMLDivElement | null>(null)
+  const typedQaInputRef = useRef<HTMLInputElement | null>(null)
+
+  const clearTimers = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current)
+      advanceTimerRef.current = null
+    }
+    if (wrongMatchTimerRef.current !== null) {
+      window.clearTimeout(wrongMatchTimerRef.current)
+      wrongMatchTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => clearTimers()
+  }, [clearTimers])
+
+  // Close mode switcher dropdown on outside click or Escape
+  useEffect(() => {
+    if (!modeMenuOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        modeMenuRef.current &&
+        !modeMenuRef.current.contains(event.target as Node)
+      ) {
+        setModeMenuOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setModeMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [modeMenuOpen])
+
   const conceptMap = useMemo(() => {
     const map = new Map<string, Concept>()
     for (const c of concepts) map.set(c.id, c)
@@ -90,52 +263,207 @@ export function ActiveRecallStage({
     ? conceptMap.get(currentQueueItem.conceptId) ?? null
     : null
   const complete = isSessionComplete(session)
-
   const activeEntryId = currentQueueItem?.entryId ?? null
   const isFlipped = activeEntryId !== null && flippedEntryId === activeEntryId
 
-  const activeFeedback =
-    attemptFeedback && attemptFeedback.entryId === activeEntryId
-      ? attemptFeedback
+  const activeResolution =
+    quizResolution && quizResolution.entryId === activeEntryId
+      ? quizResolution
       : null
 
-  // Resolve Progressive Recall Ladder mode with graceful fallback
-  const ladder = useMemo(() => {
-    if (!currentConcept) return null
-    return resolveRecallLadder(currentConcept)
-  }, [currentConcept])
-
-  const mcqChoices: McqChoice[] = useMemo(() => {
-    if (!currentConcept || !activeEntryId || ladder?.mode !== 'mcq') return []
-    return buildMcqChoices(currentConcept, activeEntryId)
-  }, [activeEntryId, currentConcept, ladder?.mode])
-
-  const clozeTargets = useMemo(() => {
-    if (!currentConcept) return []
-    return extractClozeTargets(currentConcept.clozeSentence)
-  }, [currentConcept])
-
-  // Track response start time and clear draft/timers whenever the active queue entry changes
+  // Reset per-card response timing when active queue entry changes
   useEffect(() => {
     cardShownAtRef.current = Date.now()
-    if (flipTimerRef.current !== null) {
-      window.clearTimeout(flipTimerRef.current)
-      flipTimerRef.current = null
-    }
   }, [activeEntryId])
 
-  useEffect(() => {
-    return () => {
-      if (flipTimerRef.current !== null) {
-        window.clearTimeout(flipTimerRef.current)
-      }
-    }
+  const resetInteractiveDrafts = useCallback(() => {
+    setQuizResolution(null)
+    setBlankInputs([])
+    setTypedQaInput('')
+    setPlacedChipIds([])
+    setSelectedLeftId(null)
+    setSelectedRightId(null)
+    setMatchedConceptIds([])
+    setMissedMatchIds([])
+    setWrongMatchPair(null)
   }, [])
 
-  const ratingPreviews = useMemo(() => {
-    if (!currentConcept) return []
-    return getRatingPreviews(currentConcept, new Date())
-  }, [currentConcept])
+  const handleSwitchMode = useCallback(
+    (nextMode: TestMode) => {
+      clearTimers()
+      setModeMenuOpen(false)
+      setTestMode(nextMode)
+      const pool =
+        nextMode === 'image_question' ? filterImageConcepts(concepts) : concepts
+      setSession(
+        createSessionState(
+          deck.id,
+          pool,
+          Date.now(),
+          false,
+          quizSettings.cardScope,
+        ),
+      )
+      setFlippedEntryId(null)
+      resetInteractiveDrafts()
+      playPaperFlip()
+    },
+    [
+      clearTimers,
+      concepts,
+      deck.id,
+      quizSettings.cardScope,
+      resetInteractiveDrafts,
+    ],
+  )
+
+  const handleApplyQuizSettings = useCallback(
+    (next: QuizSettings) => {
+      const styleChanged = next.questionStyle !== quizSettings.questionStyle
+      const scopeChanged = next.cardScope !== quizSettings.cardScope
+      onUpdateQuizSettings(next)
+
+      if (styleChanged || scopeChanged) {
+        clearTimers()
+        setFlippedEntryId(null)
+        resetInteractiveDrafts()
+      }
+
+      if (styleChanged && testMode !== DEFAULT_TEST_MODE) {
+        setTestMode(DEFAULT_TEST_MODE)
+      }
+
+      if (scopeChanged) {
+        const pool =
+          (styleChanged ? DEFAULT_TEST_MODE : testMode) === 'image_question'
+            ? filterImageConcepts(concepts)
+            : concepts
+        setSession(
+          createSessionState(deck.id, pool, Date.now(), false, next.cardScope),
+        )
+        playPaperFlip()
+      } else if (styleChanged) {
+        playPaperFlip()
+      }
+    },
+    [
+      clearTimers,
+      concepts,
+      deck.id,
+      onUpdateQuizSettings,
+      quizSettings.cardScope,
+      quizSettings.questionStyle,
+      resetInteractiveDrafts,
+      testMode,
+    ],
+  )
+
+  const handlePracticeFocusedConcept = (concept: Concept) => {
+    clearTimers()
+    playPaperFlip()
+    setTeachBackOpen(false)
+    setSession(createSessionState(deck.id, [concept], Date.now(), true, 'all'))
+    setFlippedEntryId(null)
+    resetInteractiveDrafts()
+  }
+
+  const handleRestartAll = () => {
+    clearTimers()
+    playPaperFlip()
+    setSession(
+      createSessionState(
+        deck.id,
+        effectiveConcepts,
+        Date.now(),
+        false,
+        quizSettings.cardScope,
+      ),
+    )
+    setFlippedEntryId(null)
+    resetInteractiveDrafts()
+  }
+
+  const effectiveMode: TestMode = useMemo(() => {
+    if (!currentConcept) return testMode
+    return resolveEffectiveTestMode(
+      currentConcept,
+      testMode,
+      quizSettings.questionStyle,
+      activeEntryId ?? '',
+    )
+  }, [activeEntryId, currentConcept, quizSettings.questionStyle, testMode])
+
+  const isSingleCardMatch = Boolean(
+    effectiveMode === 'match_pairs' &&
+      currentConcept?.matchPairs &&
+      currentConcept.matchPairs.length >= 2,
+  )
+  const isBatchMatch = testMode === 'match_pairs' && !isSingleCardMatch
+
+  // Mode-specific challenge builders
+  const mcqChoices: McqChoice[] = useMemo(() => {
+    if (!currentConcept || !activeEntryId || effectiveMode !== 'mcq') return []
+    return buildMcqChoices(currentConcept, concepts, activeEntryId, allConcepts)
+  }, [activeEntryId, allConcepts, concepts, currentConcept, effectiveMode])
+
+  const fillChallenge = useMemo(() => {
+    if (!currentConcept || !activeEntryId || effectiveMode !== 'fill_blanks') {
+      return null
+    }
+    return buildFillBlanksChallenge(currentConcept, activeEntryId)
+  }, [activeEntryId, currentConcept, effectiveMode])
+
+  const trueFalseChallenge = useMemo(() => {
+    if (!currentConcept || !activeEntryId || effectiveMode !== 'true_false') {
+      return null
+    }
+    return buildTrueFalseChallenge(currentConcept, concepts, activeEntryId)
+  }, [activeEntryId, concepts, currentConcept, effectiveMode])
+
+  const orderChallenge = useMemo(() => {
+    if (!currentConcept || !activeEntryId || effectiveMode !== 'order_items') {
+      return null
+    }
+    return buildOrderItemsChallenge(currentConcept, activeEntryId)
+  }, [activeEntryId, currentConcept, effectiveMode])
+
+  // Match Pairs current batch (4–5 unique concepts from remaining queue)
+  const matchBatchConcepts = useMemo(() => {
+    if (!isBatchMatch || complete) return []
+    const seen = new Set<string>()
+    const batch: Concept[] = []
+    for (let i = session.currentIndex; i < session.items.length; i++) {
+      const cid = session.items[i].conceptId
+      if (seen.has(cid)) continue
+      const concept = conceptMap.get(cid)
+      if (!concept) continue
+      seen.add(cid)
+      batch.push(concept)
+      if (batch.length >= MATCH_BATCH_SIZE) break
+    }
+    return batch
+  }, [complete, conceptMap, isBatchMatch, session.currentIndex, session.items])
+
+  const matchBoard = useMemo(() => {
+    if (isSingleCardMatch && currentConcept && activeEntryId) {
+      return buildConceptMatchPairsBoard(currentConcept, activeEntryId)
+    }
+    if (!isBatchMatch || matchBatchConcepts.length === 0) {
+      return null
+    }
+    return buildMatchPairsBoard(
+      matchBatchConcepts,
+      `${deck.id}_${session.currentIndex}_${matchBatchConcepts.map((c) => c.id).join('_')}`,
+    )
+  }, [
+    activeEntryId,
+    currentConcept,
+    deck.id,
+    isBatchMatch,
+    isSingleCardMatch,
+    matchBatchConcepts,
+    session.currentIndex,
+  ])
 
   const expression: PurinExpression = useMemo(() => {
     if (complete) return 'celebrate'
@@ -154,6 +482,95 @@ export function ActiveRecallStage({
     )
   }, [session.clearedConceptIds.length, session.initialConceptCount])
 
+  const commitReviewRating = useCallback(
+    async (
+      concept: Concept,
+      rating: ReviewRating,
+      options?: { autoAdvanceDelayMs?: number; skipFeedback?: boolean },
+    ) => {
+      const now = new Date()
+      const startedAt = cardShownAtRef.current || now.getTime()
+      const responseTimeMs = Math.max(0, now.getTime() - startedAt)
+      const schedulingPatch = scheduleConceptReview(concept, rating, now)
+
+      await persistReviewOutcome({
+        conceptId: concept.id,
+        deckId: concept.deckId,
+        rating,
+        renderMode: effectiveMode,
+        responseTimeMs,
+        schedulingPatch,
+      })
+
+      const applyNow = () => {
+        setSession((prev) => {
+          const result = applyReviewToSession(prev, rating)
+          return result.nextState
+        })
+        if (rating === 1) {
+          setShakeKey((k) => k + 1)
+        } else {
+          if (!options?.skipFeedback) {
+            setWobbleKey((k) => k + 1)
+          }
+          setFlippedEntryId(null)
+          setQuizResolution(null)
+          setBlankInputs([])
+          setTypedQaInput('')
+          setPlacedChipIds([])
+          setSelectedLeftId(null)
+          setSelectedRightId(null)
+          setMatchedConceptIds([])
+          setMissedMatchIds([])
+          setWrongMatchPair(null)
+        }
+      }
+
+      if (rating === 1) {
+        if (!options?.skipFeedback) {
+          playPuddingBreakTap()
+          triggerHaptic('warning')
+        }
+        applyNow()
+      } else {
+        if (!options?.skipFeedback) {
+          playStreakChime(session.streak + 1)
+          triggerHaptic('success')
+          setWobbleKey((k) => k + 1)
+        }
+        const delay = options?.autoAdvanceDelayMs ?? 0
+        if (delay > 0) {
+          advanceTimerRef.current = window.setTimeout(() => {
+            setSession((prev) => applyReviewToSession(prev, rating).nextState)
+            setFlippedEntryId(null)
+            setQuizResolution(null)
+            setBlankInputs([])
+            setTypedQaInput('')
+            setPlacedChipIds([])
+            setSelectedLeftId(null)
+            setSelectedRightId(null)
+            setMatchedConceptIds([])
+            setMissedMatchIds([])
+            setWrongMatchPair(null)
+          }, delay)
+        } else {
+          setSession((prev) => applyReviewToSession(prev, rating).nextState)
+          setFlippedEntryId(null)
+          setQuizResolution(null)
+          setBlankInputs([])
+          setTypedQaInput('')
+          setPlacedChipIds([])
+          setSelectedLeftId(null)
+          setSelectedRightId(null)
+          setMatchedConceptIds([])
+          setMissedMatchIds([])
+          setWrongMatchPair(null)
+        }
+      }
+    },
+    [effectiveMode, session.streak],
+  )
+
   const handleReveal = useCallback(() => {
     if (!currentConcept || !activeEntryId || isFlipped) return
     playPaperFlip()
@@ -161,151 +578,421 @@ export function ActiveRecallStage({
     setFlippedEntryId(activeEntryId)
   }, [activeEntryId, currentConcept, isFlipped])
 
-  const handleSelectMcq = useCallback(
-    (choice: McqChoice) => {
-      if (
-        !currentConcept ||
-        !activeEntryId ||
-        isFlipped ||
-        activeFeedback?.selectedChoiceId
-      ) {
-        return
-      }
-
-      if (choice.isCorrect) {
-        playStreakChime(session.streak + 1)
-        triggerHaptic('success')
-      } else {
-        playPuddingBreakTap()
-        triggerHaptic('warning')
-      }
-
-      setAttemptFeedback({
-        entryId: activeEntryId,
-        kind: 'mcq',
-        verdict: choice.isCorrect ? 'exact' : 'miss',
-        message: choice.isCorrect
-          ? 'Nice recall! You picked the right answer—rate how easy it felt below.'
-          : 'Missed on MCQ—check the ideal answer below, or tap Again for a Pudding Break.',
-        userText: choice.text,
-        selectedChoiceId: choice.id,
-      })
-
-      flipTimerRef.current = window.setTimeout(() => {
-        playPaperFlip()
-        setFlippedEntryId(activeEntryId)
-      }, 360)
+  const handleBinaryRate = useCallback(
+    async (rating: 1 | 3) => {
+      if (!currentConcept || !isFlipped || session.puddingBreakActive) return
+      await commitReviewRating(currentConcept, rating)
     },
-    [
-      activeEntryId,
-      activeFeedback?.selectedChoiceId,
-      currentConcept,
-      isFlipped,
-      session.streak,
-    ],
-  )
-
-  const handleCheckTextAttempt = useCallback(() => {
-    if (!currentConcept || !activeEntryId || !ladder || isFlipped) return
-
-    let result: AnswerCheckResult
-    if (ladder.mode === 'cloze') {
-      result = evaluateClozeRecall(responseDraft, clozeTargets)
-    } else {
-      result = evaluateTypedRecall(
-        responseDraft,
-        currentConcept.idealAnswer,
-        currentConcept.coreTerm,
-      )
-    }
-
-    if (result.verdict === 'exact') {
-      playStreakChime(session.streak + 1)
-      triggerHaptic('success')
-    } else if (result.verdict === 'miss') {
-      playPuddingBreakTap()
-      triggerHaptic('warning')
-    } else {
-      playPaperFlip()
-      triggerHaptic('light')
-    }
-
-    setAttemptFeedback({
-      entryId: activeEntryId,
-      kind: ladder.mode === 'cloze' ? 'cloze' : 'typed',
-      verdict: result.verdict,
-      message: result.feedback,
-      userText: responseDraft.trim() || undefined,
-    })
-
-    setFlippedEntryId(activeEntryId)
-  }, [
-    activeEntryId,
-    clozeTargets,
-    currentConcept,
-    isFlipped,
-    ladder,
-    responseDraft,
-    session.streak,
-  ])
-
-  const handleRate = useCallback(
-    async (rating: ReviewRating) => {
-      if (!currentConcept || !isFlipped || session.puddingBreakActive || !ladder) {
-        return
-      }
-
-      const now = new Date()
-      const startedAt = cardShownAtRef.current || now.getTime()
-      const responseTimeMs = Math.max(0, now.getTime() - startedAt)
-      const schedulingPatch = scheduleConceptReview(currentConcept, rating, now)
-
-      await persistReviewOutcome({
-        conceptId: currentConcept.id,
-        deckId: deck.id,
-        rating,
-        renderMode: ladder.mode,
-        responseTimeMs,
-        schedulingPatch,
-      })
-
-      const result = applyReviewToSession(session, rating)
-      setSession(result.nextState)
-      setResponseDraft('')
-
-      if (result.enteredPuddingBreak) {
-        playPuddingBreakTap()
-        triggerHaptic('warning')
-        setShakeKey((k) => k + 1)
-      } else {
-        playStreakChime(result.nextState.streak)
-        triggerHaptic('success')
-        setWobbleKey((k) => k + 1)
-      }
-    },
-    [currentConcept, deck.id, isFlipped, ladder, session],
+    [commitReviewRating, currentConcept, isFlipped, session.puddingBreakActive],
   )
 
   const handleContinueAfterBreak = useCallback(() => {
     if (!session.puddingBreakActive) return
     playPaperFlip()
     triggerHaptic('light')
-    setResponseDraft('')
+    setFlippedEntryId(null)
+    setQuizResolution(null)
+    setBlankInputs([])
+    setTypedQaInput('')
+    setPlacedChipIds([])
+    setSelectedLeftId(null)
+    setSelectedRightId(null)
+    setMatchedConceptIds([])
+    setMissedMatchIds([])
+    setWrongMatchPair(null)
     setSession((prev) => dismissPuddingBreak(prev))
   }, [session.puddingBreakActive])
 
-  const handleRestartAll = () => {
+  const handleCheckTypedQa = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeEntryId ||
+      activeResolution ||
+      session.puddingBreakActive ||
+      !typedQaInput.trim()
+    ) {
+      return
+    }
+    const isCorrect = evaluateTypedQa(typedQaInput, currentConcept)
+    setQuizResolution({
+      entryId: activeEntryId,
+      isCorrect,
+      skipped: false,
+    })
+    if (isCorrect) {
+      playStreakChime(session.streak + 1)
+      triggerHaptic('success')
+      setWobbleKey((k) => k + 1)
+    } else {
+      void commitReviewRating(currentConcept, 1, { autoAdvanceDelayMs: 0 })
+    }
+  }, [
+    activeEntryId,
+    activeResolution,
+    commitReviewRating,
+    currentConcept,
+    session.puddingBreakActive,
+    session.streak,
+    typedQaInput,
+  ])
+
+  const handleDontKnowTypedQa = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeEntryId ||
+      activeResolution ||
+      session.puddingBreakActive
+    ) {
+      return
+    }
+    setQuizResolution({
+      entryId: activeEntryId,
+      isCorrect: false,
+      skipped: true,
+    })
+    void commitReviewRating(currentConcept, 1, { autoAdvanceDelayMs: 0 })
+  }, [
+    activeEntryId,
+    activeResolution,
+    commitReviewRating,
+    currentConcept,
+    session.puddingBreakActive,
+  ])
+
+  const handleAdvanceAfterTypedCorrect = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeResolution?.isCorrect ||
+      session.puddingBreakActive
+    ) {
+      return
+    }
     playPaperFlip()
-    setSession(createSessionState(deck.id, concepts, Date.now(), true))
-    setFlippedEntryId(null)
-    setResponseDraft('')
-    setAttemptFeedback(null)
+    triggerHaptic('light')
+    void commitReviewRating(currentConcept, 3, {
+      autoAdvanceDelayMs: 0,
+      skipFeedback: true,
+    })
+  }, [
+    activeResolution?.isCorrect,
+    commitReviewRating,
+    currentConcept,
+    session.puddingBreakActive,
+  ])
+
+  // --- Interactive Mode Handlers (Auto-Graded) ---
+  const handleSelectMcq = useCallback(
+    (choice: McqChoice) => {
+      if (
+        !currentConcept ||
+        !activeEntryId ||
+        activeResolution ||
+        session.puddingBreakActive
+      ) {
+        return
+      }
+
+      setQuizResolution({
+        entryId: activeEntryId,
+        isCorrect: choice.isCorrect,
+        selectedChoiceId: choice.id,
+      })
+
+      void commitReviewRating(currentConcept, choice.isCorrect ? 3 : 1, {
+        autoAdvanceDelayMs: choice.isCorrect ? 650 : 0,
+      })
+    },
+    [
+      activeEntryId,
+      activeResolution,
+      commitReviewRating,
+      currentConcept,
+      session.puddingBreakActive,
+    ],
+  )
+
+  const handleCheckFillBlanks = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeEntryId ||
+      !fillChallenge ||
+      activeResolution ||
+      session.puddingBreakActive
+    ) {
+      return
+    }
+
+    const evaluation = evaluateFillBlanks(blankInputs, fillChallenge.targets)
+    setQuizResolution({
+      entryId: activeEntryId,
+      isCorrect: evaluation.isCorrect,
+      blankResults: evaluation.blankResults,
+    })
+
+    void commitReviewRating(currentConcept, evaluation.isCorrect ? 3 : 1, {
+      autoAdvanceDelayMs: evaluation.isCorrect ? 750 : 0,
+    })
+  }, [
+    activeEntryId,
+    activeResolution,
+    blankInputs,
+    commitReviewRating,
+    currentConcept,
+    fillChallenge,
+    session.puddingBreakActive,
+  ])
+
+  const handleSelectTrueFalse = useCallback(
+    (pickedTrue: boolean) => {
+      if (
+        !currentConcept ||
+        !activeEntryId ||
+        !trueFalseChallenge ||
+        activeResolution ||
+        session.puddingBreakActive
+      ) {
+        return
+      }
+
+      const isCorrect = pickedTrue === trueFalseChallenge.isTrue
+      setQuizResolution({
+        entryId: activeEntryId,
+        isCorrect,
+        pickedTrueFalse: pickedTrue,
+      })
+
+      void commitReviewRating(currentConcept, isCorrect ? 3 : 1, {
+        autoAdvanceDelayMs: isCorrect ? 650 : 0,
+      })
+    },
+    [
+      activeEntryId,
+      activeResolution,
+      commitReviewRating,
+      currentConcept,
+      session.puddingBreakActive,
+      trueFalseChallenge,
+    ],
+  )
+
+  const handleCheckOrder = useCallback(
+    (orderedIds: string[]) => {
+      if (
+        !currentConcept ||
+        !activeEntryId ||
+        !orderChallenge ||
+        activeResolution ||
+        session.puddingBreakActive
+      ) {
+        return
+      }
+
+      const chipById = new Map<string, OrderChip>()
+      for (const chip of orderChallenge.correctOrder) {
+        chipById.set(chip.id, chip)
+      }
+
+      const isCorrect =
+        orderedIds.length === orderChallenge.correctOrder.length &&
+        orderedIds.every((id, idx) => chipById.get(id)?.correctIndex === idx)
+
+      setQuizResolution({
+        entryId: activeEntryId,
+        isCorrect,
+      })
+
+      void commitReviewRating(currentConcept, isCorrect ? 3 : 1, {
+        autoAdvanceDelayMs: isCorrect ? 750 : 0,
+      })
+    },
+    [
+      activeEntryId,
+      activeResolution,
+      commitReviewRating,
+      currentConcept,
+      orderChallenge,
+      session.puddingBreakActive,
+    ],
+  )
+
+  const handleTapPoolChip = (chipId: string) => {
+    if (activeResolution || session.puddingBreakActive || !orderChallenge) return
+    if (placedChipIds.includes(chipId)) return
+    const next = [...placedChipIds, chipId]
+    setPlacedChipIds(next)
+    triggerHaptic('light')
+    if (next.length === orderChallenge.correctOrder.length) {
+      handleCheckOrder(next)
+    }
   }
 
-  // Desktop keyboard shortcuts: Space, 1-4 (MCQ on front, FSRS on back), E
+  const handleRemovePlacedChip = (chipId: string) => {
+    if (activeResolution || session.puddingBreakActive) return
+    setPlacedChipIds((prev) => prev.filter((id) => id !== chipId))
+  }
+
+  // --- Match Pairs Board Handler ---
+  const completeMatchBatch = useCallback(
+    async (batch: Concept[], missedIds: string[]) => {
+      const now = new Date()
+      const startedAt = cardShownAtRef.current || now.getTime()
+      const perCardMs = Math.max(
+        0,
+        Math.round((now.getTime() - startedAt) / Math.max(1, batch.length)),
+      )
+      const missedSet = new Set(missedIds)
+
+      for (const concept of batch) {
+        const rating: ReviewRating = missedSet.has(concept.id) ? 1 : 3
+        const schedulingPatch = scheduleConceptReview(concept, rating, now)
+        await persistReviewOutcome({
+          conceptId: concept.id,
+          deckId: concept.deckId,
+          rating,
+          renderMode: 'match_pairs',
+          responseTimeMs: perCardMs,
+          schedulingPatch,
+        })
+      }
+
+      advanceTimerRef.current = window.setTimeout(() => {
+        setSession((prev) => {
+          const clearedSet = new Set(prev.clearedConceptIds)
+          for (const c of batch) clearedSet.add(c.id)
+          return {
+            ...prev,
+            currentIndex: Math.min(
+              prev.items.length,
+              prev.currentIndex + batch.length,
+            ),
+            clearedConceptIds: Array.from(clearedSet),
+            streak: missedIds.length === 0 ? prev.streak + batch.length : 0,
+            totalReviews: prev.totalReviews + batch.length,
+            puddingBreakActive: false,
+          }
+        })
+        setSelectedLeftId(null)
+        setSelectedRightId(null)
+        setMatchedConceptIds([])
+        setMissedMatchIds([])
+        setWrongMatchPair(null)
+      }, 650)
+    },
+    [],
+  )
+
+  const evaluateMatchSelection = useCallback(
+    (leftId: string, rightId: string) => {
+      if (!matchBoard) return
+      const leftItem = matchBoard.leftItems.find((i) => i.id === leftId)
+      const rightItem = matchBoard.rightItems.find((i) => i.id === rightId)
+      if (!leftItem || !rightItem) return
+
+      if (leftItem.conceptId === rightItem.conceptId) {
+        const nextMatched = [...matchedConceptIds, leftItem.conceptId]
+        setMatchedConceptIds(nextMatched)
+        setSelectedLeftId(null)
+        setSelectedRightId(null)
+        setWobbleKey((k) => k + 1)
+        playStreakChime(session.streak + nextMatched.length)
+        triggerHaptic('success')
+
+        if (nextMatched.length >= matchBoard.conceptIds.length) {
+          if (isSingleCardMatch && currentConcept) {
+            const isClean = missedMatchIds.length === 0
+            void commitReviewRating(currentConcept, isClean ? 3 : 1, {
+              autoAdvanceDelayMs: isClean ? 650 : 0,
+            })
+          } else {
+            void completeMatchBatch(matchBatchConcepts, missedMatchIds)
+          }
+        }
+      } else {
+        setWrongMatchPair({ leftId, rightId })
+        setMissedMatchIds((prev) =>
+          prev.includes(leftItem.conceptId)
+            ? prev
+            : [...prev, leftItem.conceptId],
+        )
+        setShakeKey((k) => k + 1)
+        playPuddingBreakTap()
+        triggerHaptic('warning')
+
+        wrongMatchTimerRef.current = window.setTimeout(() => {
+          setWrongMatchPair(null)
+          setSelectedLeftId(null)
+          setSelectedRightId(null)
+        }, 480)
+      }
+    },
+    [
+      commitReviewRating,
+      completeMatchBatch,
+      currentConcept,
+      isSingleCardMatch,
+      matchBatchConcepts,
+      matchBoard,
+      matchedConceptIds,
+      missedMatchIds,
+      session.streak,
+    ],
+  )
+
+  const handleSelectMatchTile = (side: 'left' | 'right', tileId: string) => {
+    if (wrongMatchPair) return
+    if (side === 'left') {
+      if (selectedRightId) {
+        evaluateMatchSelection(tileId, selectedRightId)
+      } else {
+        setSelectedLeftId((prev) => (prev === tileId ? null : tileId))
+      }
+    } else {
+      if (selectedLeftId) {
+        evaluateMatchSelection(selectedLeftId, tileId)
+      } else {
+        setSelectedRightId((prev) => (prev === tileId ? null : tileId))
+      }
+    }
+  }
+
+  const isQaOrImageMode =
+    effectiveMode === 'qa' || effectiveMode === 'image_question'
+  const isFlipCardMode =
+    isQaOrImageMode && quizSettings.questionStyle === 'flashcards_only'
+  const isTypedQaMode =
+    isQaOrImageMode && quizSettings.questionStyle !== 'flashcards_only'
+
+  // Auto-focus the typed Q&A input whenever a new unsubmitted card appears
+  useEffect(() => {
+    if (
+      !isTypedQaMode ||
+      activeResolution ||
+      session.puddingBreakActive ||
+      isEditing ||
+      settingsOpen ||
+      complete ||
+      !activeEntryId
+    ) {
+      return
+    }
+    const frame = requestAnimationFrame(() => {
+      typedQaInputRef.current?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [
+    activeEntryId,
+    activeResolution,
+    complete,
+    isEditing,
+    isTypedQaMode,
+    session.puddingBreakActive,
+    settingsOpen,
+  ])
+
+  // Desktop keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditing) return
+      if (isEditing || settingsOpen) return
       const target = event.target as HTMLElement | null
       if (
         target &&
@@ -321,50 +1008,86 @@ export function ActiveRecallStage({
         event.preventDefault()
         if (session.puddingBreakActive) {
           handleContinueAfterBreak()
-        } else if (!isFlipped && currentConcept) {
+        } else if (isTypedQaMode && activeResolution?.isCorrect) {
+          handleAdvanceAfterTypedCorrect()
+        } else if (isFlipCardMode && !isFlipped && currentConcept) {
           handleReveal()
         }
         return
       }
 
+      if (event.key === 'Enter') {
+        if (session.puddingBreakActive) {
+          event.preventDefault()
+          handleContinueAfterBreak()
+          return
+        }
+        if (isTypedQaMode && activeResolution?.isCorrect) {
+          event.preventDefault()
+          handleAdvanceAfterTypedCorrect()
+          return
+        }
+      }
+
       if (event.key === 'e' || event.key === 'E') {
-        if (currentConcept) {
+        if (currentConcept && !isBatchMatch) {
           event.preventDefault()
           setIsEditing(true)
         }
         return
       }
 
-      // Front face Level 1 MCQ: 1-4 selects choice
+      // Flashcards-only flipped binary rating: 1 = Still Learning, 2 = Got It!
       if (
-        !isFlipped &&
+        isFlipCardMode &&
+        isFlipped &&
         !session.puddingBreakActive &&
-        currentConcept &&
-        ladder?.mode === 'mcq' &&
-        mcqChoices.length === 4
+        currentConcept
       ) {
-        const idx = Number(event.key) - 1
-        if (idx >= 0 && idx <= 3) {
-          event.preventDefault()
-          handleSelectMcq(mcqChoices[idx])
-          return
-        }
-      }
-
-      // Back face FSRS rating: 1-4 rates recall
-      if (isFlipped && !session.puddingBreakActive && currentConcept) {
         if (event.key === '1') {
           event.preventDefault()
-          void handleRate(1)
-        } else if (event.key === '2') {
+          void handleBinaryRate(1)
+        } else if (event.key === '2' || event.key === 'Enter') {
           event.preventDefault()
-          void handleRate(2)
-        } else if (event.key === '3') {
+          void handleBinaryRate(3)
+        }
+        return
+      }
+
+      // MCQ shortcuts 1-4
+      if (
+        effectiveMode === 'mcq' &&
+        !activeResolution &&
+        !session.puddingBreakActive &&
+        currentConcept &&
+        mcqChoices.length > 0
+      ) {
+        const idx = Number(event.key) - 1
+        if (idx >= 0 && idx < mcqChoices.length) {
           event.preventDefault()
-          void handleRate(3)
-        } else if (event.key === '4') {
+          handleSelectMcq(mcqChoices[idx])
+        }
+        return
+      }
+
+      // True or False shortcuts: 1/T = True, 2/F = False
+      if (
+        effectiveMode === 'true_false' &&
+        !activeResolution &&
+        !session.puddingBreakActive &&
+        currentConcept &&
+        trueFalseChallenge
+      ) {
+        if (event.key === '1' || event.key === 't' || event.key === 'T') {
           event.preventDefault()
-          void handleRate(4)
+          handleSelectTrueFalse(true)
+        } else if (
+          event.key === '2' ||
+          event.key === 'f' ||
+          event.key === 'F'
+        ) {
+          event.preventDefault()
+          handleSelectTrueFalse(false)
         }
       }
     }
@@ -372,20 +1095,126 @@ export function ActiveRecallStage({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
+    activeResolution,
     currentConcept,
+    effectiveMode,
+    handleAdvanceAfterTypedCorrect,
+    handleBinaryRate,
     handleContinueAfterBreak,
-    handleRate,
     handleReveal,
     handleSelectMcq,
+    handleSelectTrueFalse,
+    isBatchMatch,
     isEditing,
+    isFlipCardMode,
     isFlipped,
-    ladder?.mode,
+    isTypedQaMode,
     mcqChoices,
     session.puddingBreakActive,
+    settingsOpen,
+    trueFalseChallenge,
   ])
 
-  // Empty Deck State
-  if (concepts.length === 0) {
+  const activeModeMeta = getTestModeMeta(testMode)
+  const effectiveModeMeta = getTestModeMeta(effectiveMode)
+  const imageConceptCount = useMemo(
+    () => filterImageConcepts(concepts).length,
+    [concepts],
+  )
+  const dueConceptCount = useMemo(
+    () => concepts.filter((c) => c.due <= nowMs).length,
+    [concepts, nowMs],
+  )
+
+  // Compact Gizmo-style Mode Dropdown rendered in session top bar
+  const renderModeSwitcher = () => (
+    <div
+      className="mode-switcher-wrap"
+      data-open={modeMenuOpen ? 'true' : 'false'}
+      ref={modeMenuRef}
+    >
+      <button
+        type="button"
+        className="mode-switcher-pill"
+        aria-haspopup="menu"
+        aria-expanded={modeMenuOpen}
+        onClick={() => setModeMenuOpen((v) => !v)}
+      >
+        <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>
+          Mode:
+        </span>
+        <span>{activeModeMeta.label}</span>
+        <ChevronDownIcon size={14} />
+      </button>
+
+      {modeMenuOpen && (
+        <>
+          <button
+            type="button"
+            className="mode-switcher-backdrop"
+            aria-label="Close test mode menu"
+            onClick={() => setModeMenuOpen(false)}
+          />
+          <div
+            className="mode-switcher-menu anim-pop-in"
+            role="menu"
+            aria-label="Switch test mode"
+          >
+            <div className="mode-switcher-list">
+              {TEST_MODES.map((mode) => {
+                const isDisabled =
+                  mode.id === 'image_question' && imageConceptCount === 0
+                const isSelected = testMode === mode.id
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSelected}
+                    disabled={isDisabled}
+                    className="mode-switcher-item"
+                    data-active={isSelected ? 'true' : 'false'}
+                    onClick={() => handleSwitchMode(mode.id)}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        minWidth: 0,
+                      }}
+                    >
+                      <span className="mode-switcher-icon">
+                        {renderTestModeIcon(mode.id, 16)}
+                      </span>
+                      <span>{mode.label}</span>
+                      {mode.id === 'image_question' && (
+                        <span
+                          className="pill-caramel"
+                          style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                        >
+                          {imageConceptCount} img
+                        </span>
+                      )}
+                    </span>
+                    {isSelected && <CheckIcon size={14} />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+
+  // Empty Deck, No Image Cards, or No Due Cards (when scope === 'due') State
+  if (effectiveConcepts.length === 0 || session.initialConceptCount === 0) {
+    const isImageEmpty = testMode === 'image_question' && concepts.length > 0
+    const isDueEmpty =
+      !isImageEmpty &&
+      effectiveConcepts.length > 0 &&
+      quizSettings.cardScope === 'due'
     return (
       <>
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
@@ -400,7 +1229,7 @@ export function ActiveRecallStage({
               gap: 'var(--space-4)',
             }}
           >
-            <SleepingPurinMuffin width={210} />
+            <SleepingPurinMuffin width={200} />
             <h2
               style={{
                 margin: 0,
@@ -409,7 +1238,11 @@ export function ActiveRecallStage({
                 fontSize: 'var(--text-xl)',
               }}
             >
-              {deck.title}
+              {isImageEmpty
+                ? 'No Image Cards Yet'
+                : isDueEmpty
+                  ? 'All Due Cards Caught Up!'
+                  : deck.title}
             </h2>
             <p
               style={{
@@ -419,36 +1252,87 @@ export function ActiveRecallStage({
                 lineHeight: 'var(--leading-relaxed)',
               }}
             >
-              Purin &amp; Muffin are waiting! Drop your notes to cook up a study
-              deck.
+              {isImageEmpty
+                ? 'Attach an image when adding or editing a card to practice in Image question mode.'
+                : isDueEmpty
+                  ? 'Nap time! None of these cards are due right now. Switch to All cards or Shuffle to keep practicing.'
+                  : 'Purin & Muffin are waiting! Drop your notes to cook up a study deck.'}
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: 'var(--space-3)',
+              }}
+            >
+              {isImageEmpty && (
+                <button
+                  type="button"
+                  className="btn-pudding"
+                  onClick={() => handleSwitchMode('qa')}
+                >
+                  <span>Switch to Q&amp;A</span>
+                </button>
+              )}
+              {isDueEmpty && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-pudding"
+                    onClick={() =>
+                      handleApplyQuizSettings({
+                        ...quizSettings,
+                        cardScope: 'all',
+                      })
+                    }
+                  >
+                    <span>Study All Cards ({effectiveConcepts.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-stationery"
+                    onClick={() => {
+                      setNowMs(Date.now())
+                      setSettingsOpen(true)
+                    }}
+                  >
+                    <SettingsIcon size={16} />
+                    <span>Quiz Settings</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                className="btn-pudding"
-                onClick={onOpenStudio}
+                className={
+                  isImageEmpty || isDueEmpty ? 'btn-stationery' : 'btn-pudding'
+                }
+                onClick={onClose}
               >
-                <StudioIcon size={18} />
-                <span>Open Manual Studio</span>
-              </button>
-              <button
-                type="button"
-                className="btn-stationery"
-                onClick={onOpenDecks}
-              >
-                <DecksIcon size={18} />
-                <span>All Decks</span>
+                <span>Back to Deck</span>
               </button>
             </div>
           </section>
         </main>
-        <div className="purin-bottom-dock" aria-hidden="true" />
+        <div
+          className="purin-bottom-dock purin-bottom-dock--overlay"
+          aria-hidden="true"
+        />
+        {settingsOpen && (
+          <QuizSettingsModal
+            settings={quizSettings}
+            totalCardCount={concepts.length}
+            dueCardCount={dueConceptCount}
+            onChange={handleApplyQuizSettings}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
       </>
     )
   }
 
-  // Session Complete or All Due Cleared State
-  if (complete || !currentConcept || !ladder) {
+  // Session Complete State
+  if (complete || (!currentConcept && testMode !== 'match_pairs')) {
     return (
       <>
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
@@ -476,7 +1360,7 @@ export function ActiveRecallStage({
               }}
             >
               <SleepingPurinMuffin width={196} />
-              <span className="pill-matcha">Daily Stack Cleared</span>
+              <span className="pill-matcha">Session Complete</span>
               <h2
                 style={{
                   margin: 0,
@@ -485,7 +1369,7 @@ export function ActiveRecallStage({
                   fontSize: 'var(--text-xl)',
                 }}
               >
-                Nap time! You cleared today&apos;s stack. Streak +1.
+                Nap time! You cleared this stack. Streak +1.
               </h2>
               <p
                 style={{
@@ -494,9 +1378,9 @@ export function ActiveRecallStage({
                   fontSize: 'var(--text-sm)',
                 }}
               >
-                {session.totalReviews > 0
-                  ? `Completed ${session.totalReviews} reviews across ${session.clearedConceptIds.length} concepts in ${deck.title}.`
-                  : `All ${concepts.length} concepts in ${deck.title} are scheduled for later.`}
+                Completed {session.totalReviews}{' '}
+                {session.totalReviews === 1 ? 'review' : 'reviews'} in{' '}
+                {activeModeMeta.shortLabel} mode.
               </p>
               <div
                 style={{
@@ -510,44 +1394,58 @@ export function ActiveRecallStage({
                 <button
                   type="button"
                   className="btn-pudding"
+                  onClick={() => setTeachBackOpen(true)}
+                >
+                  <TeachBackIcon size={17} />
+                  <span>Teach-Back Mode</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-stationery"
                   onClick={handleRestartAll}
                 >
-                  Practice All ({concepts.length})
+                  Practice Again ({effectiveConcepts.length})
                 </button>
                 <button
                   type="button"
                   className="btn-stationery"
-                  onClick={onOpenDecks}
+                  onClick={onClose}
                 >
-                  <DecksIcon size={18} />
-                  <span>Study Hub</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-stationery"
-                  onClick={onOpenStudio}
-                >
-                  <StudioIcon size={18} />
-                  <span>Add Cards</span>
+                  <span>Done</span>
                 </button>
               </div>
             </section>
           </div>
         </main>
-        <div className="purin-bottom-dock" aria-hidden="true" />
+        <div
+          className="purin-bottom-dock purin-bottom-dock--overlay"
+          aria-hidden="true"
+        />
+        {teachBackOpen && (
+          <FeynmanTeachBackModal
+            deck={deck}
+            concepts={concepts}
+            onClose={() => setTeachBackOpen(false)}
+            onPracticeConcept={handlePracticeFocusedConcept}
+            onOpenAiSettings={onOpenAiSettings}
+          />
+        )}
       </>
     )
   }
 
-  const isMastered = currentConcept.stability >= MASTERY_STABILITY_DAYS
+  const isMastered =
+    currentConcept !== null &&
+    currentConcept.stability >= MASTERY_STABILITY_DAYS
   const remainingCount = Math.max(0, session.items.length - session.currentIndex)
   const reinsertOffset = session.lastReinsertOffset ?? 3
 
   return (
     <>
       <main className="purin-stage">
-        {/* Session Progress & Pudding Meter */}
+        {/* Session Progress, Mode Switcher Pill & Pudding Meter */}
         <div
+          className={modeMenuOpen ? 'dropdown-elevated' : undefined}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -563,8 +1461,29 @@ export function ActiveRecallStage({
               flexWrap: 'wrap',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <span className="pill-caramel">{deck.title}</span>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+                flexWrap: 'wrap',
+              }}
+            >
+              {renderModeSwitcher()}
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: '36px', height: '36px', minWidth: '36px' }}
+                aria-label="Quiz settings"
+                title="Quiz settings"
+                onClick={() => {
+                  setModeMenuOpen(false)
+                  setNowMs(Date.now())
+                  setSettingsOpen(true)
+                }}
+              >
+                <SettingsIcon size={17} />
+              </button>
               {session.streak >= 2 && (
                 <span className="pill-matcha">Streak {session.streak}</span>
               )}
@@ -577,8 +1496,8 @@ export function ActiveRecallStage({
                 color: 'var(--ink-secondary)',
               }}
             >
-              {session.clearedConceptIds.length}/{session.initialConceptCount} cleared ·{' '}
-              {remainingCount} left
+              {session.clearedConceptIds.length}/{session.initialConceptCount}{' '}
+              cleared · {remainingCount} left
             </span>
           </div>
 
@@ -596,7 +1515,7 @@ export function ActiveRecallStage({
           </div>
         </div>
 
-        {/* Soul Anchor: Active Recall Card with Paws Over the Border */}
+        {/* Soul Anchor: Active Study Card with Paws Over the Border */}
         <div className="card-stage-wrapper">
           <div className="peeking-purin-head-layer">
             <PeekingPurinHead expression={expression} />
@@ -605,50 +1524,210 @@ export function ActiveRecallStage({
             <PeekingPurinPaws />
           </div>
 
-          <div
-            key={shakeKey > 0 ? `shake_${shakeKey}` : 'steady'}
-            className={`flip-scene ${shakeKey > 0 && session.puddingBreakActive ? 'anim-shake' : ''}`}
-          >
+          {isFlipCardMode && currentConcept ? (
+            /* Q&A (Default) & Image Question: 3D Flip Card */
             <div
-              className="flip-card"
-              data-flipped={isFlipped ? 'true' : 'false'}
+              key={shakeKey > 0 ? `shake_${shakeKey}` : 'steady'}
+              className={`flip-scene ${shakeKey > 0 && session.puddingBreakActive ? 'anim-shake' : ''}`}
             >
-              {/* FRONT FACE */}
-              <article className="card-stationery flip-face flip-face--front">
-                <header
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-2)',
-                    marginBottom: 'var(--space-4)',
-                  }}
-                >
-                  <div
+              <div
+                className="flip-card"
+                data-flipped={isFlipped ? 'true' : 'false'}
+              >
+                {/* FRONT FACE */}
+                <article className="card-stationery flip-face flip-face--front">
+                  <header
                     style={{
                       display: 'flex',
-                      flexWrap: 'wrap',
                       alignItems: 'center',
+                      justifyContent: 'space-between',
                       gap: 'var(--space-2)',
+                      marginBottom: 'var(--space-4)',
                     }}
                   >
-                    <span className="pill-caramel">{currentConcept.coreTerm}</span>
-                    <span className="pill-sky" title={ladder.levelLabel}>
-                      {ladder.modeLabel}
-                    </span>
-                    {currentQueueItem?.isRemediationPass && (
-                      <span className="pill-apricot">Pudding Retry</span>
-                    )}
-                  </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)',
+                      }}
+                    >
+                      <span className="pill-caramel">
+                        {effectiveModeMeta.shortLabel}
+                      </span>
+                      {currentQueueItem?.isRemediationPass && (
+                        <span className="pill-apricot">Pudding Retry</span>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)',
+                      }}
+                    >
+                      {isMastered && <BeretStamp size={42} />}
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        aria-label="Edit card (E)"
+                        title="Edit card (E)"
+                        onClick={() => setIsEditing(true)}
+                      >
+                        <StudioIcon size={17} />
+                      </button>
+                    </div>
+                  </header>
 
                   <div
                     style={{
+                      flex: '1 1 auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      paddingBlock: 'var(--space-2)',
+                    }}
+                  >
+                    {currentConcept.imageDataUrl && (
+                      <img
+                        src={currentConcept.imageDataUrl}
+                        alt={currentConcept.questionPrompt}
+                        className="card-attached-image"
+                      />
+                    )}
+                    <p className="study-prompt-centered">
+                      {currentConcept.questionPrompt}
+                    </p>
+                  </div>
+                </article>
+
+                {/* BACK FACE */}
+                <article className="card-stationery flip-face flip-face--back">
+                  <header
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 'var(--space-2)',
+                      marginBottom: 'var(--space-3)',
+                    }}
+                  >
+                    <span className="pill-matcha">Answer</span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)',
+                      }}
+                    >
+                      {isMastered && <BeretStamp size={38} />}
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        aria-label="Edit card (E)"
+                        title="Edit card (E)"
+                        onClick={() => setIsEditing(true)}
+                      >
+                        <StudioIcon size={17} />
+                      </button>
+                    </div>
+                  </header>
+
+                  <div
+                    style={{
+                      flex: '1 1 auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      paddingBlock: 'var(--space-2)',
+                    }}
+                  >
+                    <p className="qa-back-question">
+                      {currentConcept.questionPrompt}
+                    </p>
+
+                    <hr className="qa-back-divider" />
+
+                    <p className="qa-back-answer">
+                      {currentConcept.idealAnswer}
+                    </p>
+                  </div>
+
+                  {session.puddingBreakActive && (
+                    <div
+                      className="pudding-break-drawer anim-drawer-unfold"
+                      role="status"
+                    >
+                      <div
+                        style={{
+                          fontFamily: 'var(--font-display)',
+                          fontWeight: 900,
+                          fontSize: 'var(--text-sm)',
+                          color: 'var(--state-apricot)',
+                          marginBottom: 'var(--space-1)',
+                        }}
+                      >
+                        Pudding break! We&apos;ll bring this card back in{' '}
+                        {reinsertOffset}{' '}
+                        {reinsertOffset === 1 ? 'card' : 'cards'}.
+                      </div>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 'var(--text-sm)',
+                          lineHeight: 'var(--leading-relaxed)',
+                        }}
+                      >
+                        {currentConcept.remediationNote ||
+                          'Take a calm breath, picture the answer above, and we will revisit it shortly.'}
+                      </p>
+                    </div>
+                  )}
+                </article>
+              </div>
+            </div>
+          ) : (
+            /* Auto-Graded Interactive Quiz Card */
+            <article
+              key={shakeKey > 0 ? `quiz_shake_${shakeKey}` : 'quiz_steady'}
+              className={`card-stationery study-quiz-card ${shakeKey > 0 && (session.puddingBreakActive || Boolean(wrongMatchPair)) ? 'anim-shake' : ''}`}
+            >
+              <header
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-2)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                  }}
+                >
+                  <span className="pill-sky">
+                    {effectiveModeMeta.shortLabel}
+                  </span>
+                  {currentQueueItem?.isRemediationPass && !isBatchMatch && (
+                    <span className="pill-apricot">Pudding Retry</span>
+                  )}
+                </div>
+
+                {currentConcept && !isBatchMatch && (
+                  <div
+                    style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 'var(--space-2)',
                     }}
                   >
-                    {isMastered && <BeretStamp size={44} />}
+                    {isMastered && <BeretStamp size={38} />}
                     <button
                       type="button"
                       className="btn-icon"
@@ -659,348 +1738,605 @@ export function ActiveRecallStage({
                       <StudioIcon size={17} />
                     </button>
                   </div>
-                </header>
+                )}
+              </header>
 
-                {/* Progressive Recall Ladder Body */}
+              {/* MODE 1B: TYPED ACTIVE RECALL (Q&A / Image Q&A unless Flashcards Only) */}
+              {isTypedQaMode && currentConcept && (
                 <div
                   style={{
                     flex: '1 1 auto',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'center',
-                    gap: 'var(--space-4)',
+                    gap: '20px',
                   }}
                 >
-                  {ladder.mode === 'mcq' && (
+                  {currentConcept.imageDataUrl && (
+                    <img
+                      src={currentConcept.imageDataUrl}
+                      alt={currentConcept.questionPrompt}
+                      className="card-attached-image"
+                    />
+                  )}
+                  <p className="study-prompt-centered">
+                    {currentConcept.questionPrompt}
+                  </p>
+
+                  {!activeResolution ? (
+                    <form
+                      className="fill-blanks-form"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        handleCheckTypedQa()
+                      }}
+                    >
+                      <input
+                        ref={typedQaInputRef}
+                        type="text"
+                        className="input-stationery"
+                        value={typedQaInput}
+                        onChange={(e) => setTypedQaInput(e.target.value)}
+                        placeholder="Type your answer..."
+                        aria-label="Your answer"
+                        autoComplete="off"
+                      />
+                    </form>
+                  ) : (
                     <>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 'var(--text-lg)',
-                          fontWeight: 600,
-                          lineHeight: 'var(--leading-relaxed)',
-                          color: 'var(--ink-primary)',
-                        }}
-                      >
-                        {currentConcept.questionPrompt}
+                      <hr
+                        className="qa-back-divider"
+                        style={{ margin: '0' }}
+                      />
+                      <p className="qa-back-answer">
+                        {renderAnswerWithTargetHighlights(currentConcept)}
                       </p>
 
-                      <div
-                        className="mcq-list"
-                        role="group"
-                        aria-label="Multiple choice answers"
-                      >
-                        {mcqChoices.map((choice) => {
-                          const picked = activeFeedback?.selectedChoiceId
-                          let optionState: 'correct' | 'wrong' | undefined
-                          if (picked) {
-                            if (choice.isCorrect) {
-                              optionState = 'correct'
-                            } else if (picked === choice.id) {
-                              optionState = 'wrong'
-                            }
-                          }
-
-                          return (
-                            <button
-                              key={choice.id}
-                              type="button"
-                              className="mcq-option"
-                              data-state={optionState}
-                              disabled={Boolean(picked)}
-                              onClick={() => handleSelectMcq(choice)}
+                      {activeResolution.isCorrect ? (
+                        <div
+                          className="fill-feedback-card anim-pop-in"
+                          data-verdict="correct"
+                          role="status"
+                        >
+                          <div>Matched! Nice recall.</div>
+                          {typedQaInput.trim() && (
+                            <div
+                              style={{
+                                marginTop: '2px',
+                                fontFamily: 'var(--font-body)',
+                                fontWeight: 500,
+                                fontSize: 'var(--text-xs)',
+                                color: 'var(--ink-secondary)',
+                              }}
                             >
-                              <span className="mcq-index-badge">
-                                {choice.shortcut}
+                              Your answer: {typedQaInput.trim()}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          className="fill-feedback-card anim-drawer-unfold"
+                          data-verdict="wrong"
+                          role="status"
+                        >
+                          {activeResolution.skipped ? (
+                            <div
+                              style={{
+                                fontFamily: 'var(--font-display)',
+                                fontWeight: 800,
+                                color: 'var(--state-apricot)',
+                              }}
+                            >
+                              Don&apos;t Know — review the highlighted answer
+                              above.
+                            </div>
+                          ) : (
+                            <div>
+                              <span style={{ color: 'var(--ink-secondary)' }}>
+                                Your answer:{' '}
                               </span>
-                              <span>{choice.text}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
+                              <strong>{typedQaInput.trim() || '—'}</strong>
+                            </div>
+                          )}
+                          <div
+                            style={{
+                              fontSize: 'var(--text-xs)',
+                              color: 'var(--ink-secondary)',
+                              marginTop: '2px',
+                            }}
+                          >
+                            Pudding break! We&apos;ll try this again in{' '}
+                            {reinsertOffset}{' '}
+                            {reinsertOffset === 1 ? 'card' : 'cards'}.
+                          </div>
+                          {currentConcept.remediationNote && (
+                            <div
+                              style={{
+                                fontSize: 'var(--text-xs)',
+                                color: 'var(--ink-secondary)',
+                                marginTop: '2px',
+                              }}
+                            >
+                              {currentConcept.remediationNote}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </>
                   )}
+                </div>
+              )}
 
-                  {ladder.mode === 'cloze' && (
-                    <>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 'var(--text-sm)',
-                          color: 'var(--ink-secondary)',
+              {/* MODE 2: MULTIPLE CHOICE */}
+              {effectiveMode === 'mcq' && currentConcept && (
+                <div>
+                  {currentConcept.imageDataUrl && (
+                    <img
+                      src={currentConcept.imageDataUrl}
+                      alt={currentConcept.questionPrompt}
+                      className="card-attached-image"
+                    />
+                  )}
+                  <p className="study-prompt-centered study-prompt-centered--mcq">
+                    {currentConcept.questionPrompt}
+                  </p>
+                  <div
+                    className="mcq-list"
+                    role="group"
+                    aria-label="Multiple choice answers"
+                  >
+                    {mcqChoices.map((choice, idx) => {
+                      let state: 'correct' | 'wrong' | undefined
+                      if (activeResolution) {
+                        if (choice.isCorrect) state = 'correct'
+                        else if (activeResolution.selectedChoiceId === choice.id)
+                          state = 'wrong'
+                      }
+                      return (
+                        <button
+                          key={choice.id}
+                          type="button"
+                          className="mcq-option"
+                          data-state={state}
+                          disabled={Boolean(activeResolution)}
+                          onClick={() => handleSelectMcq(choice)}
+                        >
+                          <span className="mcq-index-badge">
+                            {MCQ_LETTERS[idx] ?? choice.shortcut}
+                          </span>
+                          <span>{choice.text}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* MODE 3: FILL THE BLANKS */}
+              {effectiveMode === 'fill_blanks' &&
+                currentConcept &&
+                fillChallenge && (
+                  <div
+                    style={{
+                      flex: '1 1 auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      gap: '20px',
+                    }}
+                  >
+                    {currentConcept.cardFormat !== 'cloze' &&
+                      currentConcept.questionPrompt.trim() && (
+                        <p className="qa-back-question">
+                          {currentConcept.questionPrompt}
+                        </p>
+                      )}
+
+                    <p className="study-prompt-centered">
+                      {fillChallenge.segments.map((seg, idx) => {
+                        if (seg.kind === 'text') {
+                          return <span key={idx}>{seg.value}</span>
+                        }
+                        const revealed = Boolean(activeResolution)
+                        const blankOk =
+                          activeResolution?.blankResults?.[seg.index]
+                        return (
+                          <span
+                            key={idx}
+                            className="pill-cloze"
+                            style={
+                              revealed
+                                ? {
+                                    borderBottomColor: blankOk
+                                      ? 'var(--state-matcha)'
+                                      : 'var(--state-apricot)',
+                                    backgroundColor: blankOk
+                                      ? 'var(--state-matcha-bg)'
+                                      : 'var(--state-apricot-bg)',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {revealed
+                              ? seg.target
+                              : fillChallenge.targets.length > 1
+                                ? `blank ${seg.index + 1}`
+                                : '______'}
+                          </span>
+                        )
+                      })}
+                    </p>
+
+                    {!activeResolution ? (
+                      <form
+                        className="fill-blanks-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          handleCheckFillBlanks()
                         }}
                       >
-                        {currentConcept.questionPrompt}
-                      </p>
+                        {fillChallenge.targets.map((_, idx) => (
+                          <input
+                            key={idx}
+                            type="text"
+                            className="input-stationery"
+                            value={blankInputs[idx] ?? ''}
+                            onChange={(e) => {
+                              const next = [...blankInputs]
+                              next[idx] = e.target.value
+                              setBlankInputs(next)
+                            }}
+                            placeholder={
+                              fillChallenge.targets.length > 1
+                                ? `Type blank ${idx + 1}...`
+                                : 'Type the missing word...'
+                            }
+                            aria-label={`Missing blank ${idx + 1}`}
+                          />
+                        ))}
+
+                        <button
+                          type="submit"
+                          className="btn-pudding"
+                          style={{ width: '100%' }}
+                          disabled={fillChallenge.targets.every(
+                            (_, i) => !(blankInputs[i] ?? '').trim(),
+                          )}
+                        >
+                          <CheckIcon size={16} />
+                          <span>Check</span>
+                        </button>
+                      </form>
+                    ) : activeResolution.isCorrect ? (
+                      <div
+                        className="fill-feedback-card anim-pop-in"
+                        data-verdict="correct"
+                        role="status"
+                      >
+                        Got It — Next
+                      </div>
+                    ) : (
+                      <div
+                        className="fill-feedback-card anim-drawer-unfold"
+                        data-verdict="wrong"
+                        role="status"
+                      >
+                        <div>
+                          <span style={{ color: 'var(--ink-secondary)' }}>
+                            Your answer:{' '}
+                          </span>
+                          <strong>
+                            {fillChallenge.targets
+                              .map((_, i) => (blankInputs[i] ?? '').trim() || '—')
+                              .join(', ')}
+                          </strong>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--state-apricot)', fontWeight: 700 }}>
+                            Correct:{' '}
+                          </span>
+                          <strong>{fillChallenge.targets.join(', ')}</strong>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--ink-secondary)',
+                            marginTop: '2px',
+                          }}
+                        >
+                          Pudding break! We&apos;ll try this again in{' '}
+                          {reinsertOffset}{' '}
+                          {reinsertOffset === 1 ? 'card' : 'cards'}.
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              {/* MODE 4: MATCH PAIRS */}
+              {effectiveMode === 'match_pairs' && matchBoard && (
+                <>
+                  {isSingleCardMatch && currentConcept && (
+                    <p className="study-prompt-centered">
+                      {currentConcept.questionPrompt}
+                    </p>
+                  )}
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: 'var(--text-sm)',
+                      color: 'var(--ink-secondary)',
+                      textAlign: 'center',
+                    }}
+                  >
+                    Tap a {isSingleCardMatch ? 'term' : 'question'} on the left
+                    and its matching {isSingleCardMatch ? 'definition' : 'answer'}{' '}
+                    on the right ({matchedConceptIds.length}/
+                    {matchBoard.conceptIds.length} matched).
+                  </p>
+
+                  <div className="match-board-grid">
+                    <div
+                      className="match-column"
+                      role="group"
+                      aria-label="Questions"
+                    >
+                      {matchBoard.leftItems.map((item) => {
+                        const isMatched = matchedConceptIds.includes(
+                          item.conceptId,
+                        )
+                        const isWrong = wrongMatchPair?.leftId === item.id
+                        const isSelected = selectedLeftId === item.id
+                        const state = isMatched
+                          ? 'matched'
+                          : isWrong
+                            ? 'wrong'
+                            : isSelected
+                              ? 'selected'
+                              : undefined
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="match-tile"
+                            data-state={state}
+                            disabled={isMatched}
+                            onClick={() =>
+                              handleSelectMatchTile('left', item.id)
+                            }
+                          >
+                            {item.text}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <div
+                      className="match-column"
+                      role="group"
+                      aria-label="Answers"
+                    >
+                      {matchBoard.rightItems.map((item) => {
+                        const isMatched = matchedConceptIds.includes(
+                          item.conceptId,
+                        )
+                        const isWrong = wrongMatchPair?.rightId === item.id
+                        const isSelected = selectedRightId === item.id
+                        const state = isMatched
+                          ? 'matched'
+                          : isWrong
+                            ? 'wrong'
+                            : isSelected
+                              ? 'selected'
+                              : undefined
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="match-tile"
+                            data-state={state}
+                            disabled={isMatched}
+                            onClick={() =>
+                              handleSelectMatchTile('right', item.id)
+                            }
+                          >
+                            {item.text}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* MODE 5: TRUE OR FALSE */}
+              {effectiveMode === 'true_false' &&
+                currentConcept &&
+                trueFalseChallenge && (
+                  <div
+                    style={{
+                      flex: '1 1 auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      gap: '20px',
+                    }}
+                  >
+                    <p className="study-prompt-centered">
+                      {currentConcept.questionPrompt}
+                    </p>
+
+                    {!trueFalseChallenge.isStatementMode && (
                       <div
                         style={{
                           padding: 'var(--space-4)',
                           backgroundColor: 'var(--surface-elevated)',
                           border: 'var(--border-hairline)',
                           borderRadius: 'var(--radius-md)',
-                          fontSize: 'var(--text-lg)',
+                          fontSize: 'var(--text-base)',
                           fontWeight: 600,
                           lineHeight: 'var(--leading-relaxed)',
-                          color: 'var(--ink-primary)',
+                          textAlign: 'center',
                         }}
                       >
-                        <ClozeText
-                          text={currentConcept.clozeSentence}
-                          reveal={false}
-                        />
+                        <span
+                          style={{
+                            display: 'block',
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 800,
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--ink-secondary)',
+                            marginBottom: '4px',
+                          }}
+                        >
+                          Proposed Answer
+                        </span>
+                        {trueFalseChallenge.displayedAnswer}
                       </div>
+                    )}
 
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          handleCheckTextAttempt()
-                        }}
-                        style={{
-                          display: 'flex',
-                          gap: 'var(--space-2)',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <input
-                          type="text"
-                          className="input-stationery"
-                          value={responseDraft}
-                          onChange={(e) => setResponseDraft(e.target.value)}
-                          placeholder="Type the missing blank (or press Reveal)..."
-                          aria-label="Type the missing cloze phrase"
-                        />
-                        <button type="submit" className="btn-stationery">
-                          Check
-                        </button>
-                      </form>
-                    </>
-                  )}
-
-                  {ladder.mode === 'typed' && (
-                    <>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 'var(--text-lg)',
-                          fontWeight: 600,
-                          lineHeight: 'var(--leading-relaxed)',
-                          color: 'var(--ink-primary)',
-                        }}
-                      >
-                        {currentConcept.questionPrompt}
-                      </p>
-
-                      {currentQueueItem?.isRemediationPass &&
-                        currentConcept.clozeSentence && (
-                          <div
-                            className="code-block-stationery"
-                            style={{
-                              fontFamily: 'var(--font-body)',
-                              fontSize: 'var(--text-sm)',
-                              lineHeight: 'var(--leading-relaxed)',
-                            }}
+                    <div className="tf-grid" role="group" aria-label="True or False">
+                      {[
+                        { label: 'True', value: true, shortcut: 'T' },
+                        { label: 'False', value: false, shortcut: 'F' },
+                      ].map((opt) => {
+                        let state: 'correct' | 'wrong' | undefined
+                        if (activeResolution) {
+                          if (opt.value === trueFalseChallenge.isTrue) {
+                            state = 'correct'
+                          } else if (
+                            activeResolution.pickedTrueFalse === opt.value
+                          ) {
+                            state = 'wrong'
+                          }
+                        }
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            className="mcq-option tf-choice-btn"
+                            data-state={state}
+                            disabled={Boolean(activeResolution)}
+                            onClick={() => handleSelectTrueFalse(opt.value)}
                           >
                             <span
                               style={{
-                                display: 'block',
                                 fontFamily: 'var(--font-display)',
-                                fontWeight: 800,
-                                fontSize: 'var(--text-xs)',
-                                color: 'var(--state-apricot)',
-                                marginBottom: '4px',
+                                fontWeight: 900,
+                                fontSize: 'var(--text-base)',
                               }}
                             >
-                              Scaffolded Hint
+                              {opt.label}
                             </span>
-                            <ClozeText
-                              text={currentConcept.clozeSentence}
-                              reveal={false}
-                            />
-                          </div>
-                        )}
+                            <span className="keycap">{opt.shortcut}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
 
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          handleCheckTextAttempt()
-                        }}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 'var(--space-2)',
-                        }}
-                      >
-                        <textarea
-                          className="textarea-stationery"
-                          style={{ minHeight: '78px' }}
-                          value={responseDraft}
-                          onChange={(e) => setResponseDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.shiftKey) {
-                              e.preventDefault()
-                              handleCheckTextAttempt()
-                            }
-                          }}
-                          placeholder="Type your recall from memory (Enter to check, or Reveal below)..."
-                          aria-label="Type your answer from memory"
-                        />
-                        <div
+              {/* MODE 6: ORDER ITEMS */}
+              {effectiveMode === 'order_items' &&
+                currentConcept &&
+                orderChallenge && (
+                  <div>
+                    <p
+                      className="study-prompt-centered"
+                      style={{ marginBottom: '20px' }}
+                    >
+                      {currentConcept.questionPrompt}
+                    </p>
+
+                    <div className="order-section-label">Your Sequence</div>
+                    <div
+                      className="order-sequence-tray"
+                      aria-label="Your Sequence"
+                    >
+                      {placedChipIds.length === 0 ? (
+                        <span
                           style={{
-                            display: 'flex',
-                            justifyContent: 'flex-end',
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--ink-muted)',
+                            margin: 'auto 0',
                           }}
                         >
-                          <button type="submit" className="btn-stationery">
-                            Check Answer
-                          </button>
-                        </div>
-                      </form>
-                    </>
-                  )}
-                </div>
+                          Tap items below to build your sequence...
+                        </span>
+                      ) : (
+                        placedChipIds.map((chipId, idx) => {
+                          const chip = orderChallenge.correctOrder.find(
+                            (c) => c.id === chipId,
+                          )
+                          if (!chip) return null
+                          const state = activeResolution
+                            ? chip.correctIndex === idx
+                              ? 'correct'
+                              : 'wrong'
+                            : undefined
+                          return (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              className="order-chip"
+                              data-state={state}
+                              disabled={Boolean(activeResolution)}
+                              onClick={() => handleRemovePlacedChip(chip.id)}
+                            >
+                              <span className="mcq-index-badge">{idx + 1}</span>
+                              <span>{chip.text}</span>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
 
-                <footer
-                  style={{
-                    marginTop: 'var(--space-4)',
-                    paddingTop: 'var(--space-3)',
-                    borderTop: 'var(--border-hairline)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: 'var(--text-xs)',
-                    color: 'var(--ink-muted)',
-                  }}
-                >
-                  <span>
-                    {ladder.mode === 'mcq'
-                      ? 'Pick 1–4 or press Space to reveal'
-                      : 'Press Enter to check or Space to reveal'}
-                  </span>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <span className="keycap">E</span>
-                    <span>Edit</span>
-                  </span>
-                </footer>
-              </article>
-
-              {/* BACK FACE */}
-              <article className="card-stationery flip-face flip-face--back">
-                <header
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-2)',
-                    marginBottom: 'var(--space-3)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      gap: 'var(--space-2)',
-                    }}
-                  >
-                    <span className="pill-matcha">Ideal Answer</span>
-                    <span className="pill-caramel">{currentConcept.coreTerm}</span>
+                    <div className="order-pool-section">
+                      <div className="order-section-label">Tap to Order</div>
+                      <div
+                        className="order-chip-pool"
+                        role="group"
+                        aria-label="Tap to Order"
+                      >
+                        {orderChallenge.shuffledChips
+                          .filter((chip) => !placedChipIds.includes(chip.id))
+                          .map((chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              className="order-chip"
+                              disabled={Boolean(activeResolution)}
+                              onClick={() => handleTapPoolChip(chip.id)}
+                            >
+                              {chip.text}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
                   </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-2)',
-                    }}
-                  >
-                    {isMastered && <BeretStamp size={40} />}
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      aria-label="Edit card (E)"
-                      title="Edit card (E)"
-                      onClick={() => setIsEditing(true)}
-                    >
-                      <StudioIcon size={17} />
-                    </button>
-                  </div>
-                </header>
+                )}
 
-                {activeFeedback && activeFeedback.verdict !== 'skipped' && (
+              {/* Auto-Graded Correct Banner (consolidated inside Fill the blanks & Typed Q&A) */}
+              {activeResolution?.isCorrect &&
+                effectiveMode !== 'fill_blanks' &&
+                !isTypedQaMode && (
                   <div
                     className="recall-feedback-banner anim-pop-in"
-                    data-verdict={activeFeedback.verdict}
+                    data-verdict="exact"
                     role="status"
+                    style={{ marginBottom: 0, textAlign: 'center' }}
                   >
-                    <div
-                      style={{
-                        fontFamily: 'var(--font-display)',
-                        fontWeight: 800,
-                      }}
-                    >
-                      {activeFeedback.message}
-                    </div>
-                    {activeFeedback.userText && (
-                      <div
-                        style={{
-                          marginTop: '4px',
-                          fontSize: 'var(--text-xs)',
-                          color: 'var(--ink-secondary)',
-                        }}
-                      >
-                        Your response: &ldquo;{activeFeedback.userText}&rdquo;
-                      </div>
-                    )}
+                    <strong style={{ fontFamily: 'var(--font-display)' }}>
+                      Got It — Next
+                    </strong>
                   </div>
                 )}
 
-                <p
-                  style={{
-                    margin: '0 0 var(--space-3)',
-                    fontSize: 'var(--text-sm)',
-                    color: 'var(--ink-secondary)',
-                  }}
-                >
-                  {currentConcept.questionPrompt}
-                </p>
-
-                <div
-                  style={{
-                    padding: 'var(--space-4)',
-                    backgroundColor: 'var(--surface-elevated)',
-                    border: 'var(--border-hairline)',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: 'var(--text-base)',
-                    fontWeight: 600,
-                    lineHeight: 'var(--leading-relaxed)',
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  {currentConcept.idealAnswer}
-                </div>
-
-                {currentConcept.clozeSentence && (
-                  <p
-                    style={{
-                      margin: 'var(--space-3) 0 0',
-                      fontSize: 'var(--text-sm)',
-                      lineHeight: 'var(--leading-relaxed)',
-                      color: 'var(--ink-secondary)',
-                    }}
-                  >
-                    <ClozeText text={currentConcept.clozeSentence} reveal />
-                  </p>
-                )}
-
-                {/* Inline Pudding Break Remediation Drawer */}
-                {session.puddingBreakActive && (
+              {/* Auto-Graded Pudding Break Drawer on Miss (consolidated inside Fill the blanks & Typed Q&A) */}
+              {session.puddingBreakActive &&
+                currentConcept &&
+                effectiveMode !== 'fill_blanks' &&
+                !isTypedQaMode && (
                   <div
                     className="pudding-break-drawer anim-drawer-unfold"
                     role="status"
@@ -1014,88 +2350,159 @@ export function ActiveRecallStage({
                         marginBottom: 'var(--space-1)',
                       }}
                     >
-                      Pudding break! Let&apos;s see why this works—we&apos;ll try
-                      again in {reinsertOffset}{' '}
+                      Pudding break! We&apos;ll try this again in{' '}
+                      {reinsertOffset}{' '}
                       {reinsertOffset === 1 ? 'card' : 'cards'}.
                     </div>
-                    <p
+                    <div
                       style={{
-                        margin: 0,
                         fontSize: 'var(--text-sm)',
-                        lineHeight: 'var(--leading-relaxed)',
+                        fontWeight: 700,
+                        color: 'var(--ink-primary)',
+                        marginBottom: currentConcept.remediationNote
+                          ? '6px'
+                          : 0,
                       }}
                     >
-                      {currentConcept.remediationNote ||
-                        'Take a calm breath, picture how the core term connects to the answer above, and we will revisit it shortly.'}
-                    </p>
+                      Answer: {currentConcept.idealAnswer}
+                    </div>
+                    {currentConcept.remediationNote && (
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 'var(--text-xs)',
+                          color: 'var(--ink-secondary)',
+                          lineHeight: 'var(--leading-relaxed)',
+                        }}
+                      >
+                        {currentConcept.remediationNote}
+                      </p>
+                    )}
                   </div>
                 )}
-              </article>
-            </div>
-          </div>
+            </article>
+          )}
         </div>
       </main>
 
-      {/* Fixed-Height 96px Bottom Thumb-Zone Dock (CLS = 0) */}
-      <footer className="purin-bottom-dock">
-        {!isFlipped ? (
-          <button
-            type="button"
-            className="btn-pudding"
-            style={{ width: '100%' }}
-            onClick={
-              ladder.mode !== 'mcq' && responseDraft.trim().length > 0
-                ? handleCheckTextAttempt
-                : handleReveal
-            }
-          >
-            <span>
-              {ladder.mode !== 'mcq' && responseDraft.trim().length > 0
-                ? 'Check & Reveal'
-                : 'Reveal Answer'}
-            </span>
-            <span className="keycap">Space</span>
-          </button>
-        ) : session.puddingBreakActive ? (
+      {/* Bottom Action Dock */}
+      <footer className="purin-bottom-dock purin-bottom-dock--overlay">
+        {session.puddingBreakActive ? (
           <button
             type="button"
             className="btn-pudding"
             style={{ width: '100%' }}
             onClick={handleContinueAfterBreak}
           >
-            <span>Got it — Next Card</span>
+            <span>Try Again Later</span>
             <span className="keycap">Space</span>
           </button>
-        ) : (
-          <div className="rating-grid" role="group" aria-label="Rate your recall">
-            {ratingPreviews.map((preview) => (
+        ) : isTypedQaMode ? (
+          activeResolution?.isCorrect ? (
+            <button
+              type="button"
+              className="btn-pudding"
+              style={{ width: '100%' }}
+              onClick={handleAdvanceAfterTypedCorrect}
+            >
+              <CheckIcon size={18} />
+              <span>Got It — Next</span>
+              <span className="keycap">↵</span>
+            </button>
+          ) : (
+            <div
+              className="rating-grid--binary"
+              role="group"
+              aria-label="Answer actions"
+            >
               <button
-                key={preview.rating}
                 type="button"
                 className="btn-rating"
-                data-rating={preview.key}
-                onClick={() => void handleRate(preview.rating)}
+                data-rating="again"
+                onClick={handleDontKnowTypedQa}
               >
-                <span className="btn-rating-label">{preview.label}</span>
-                <span className="btn-rating-interval">
-                  {preview.intervalLabel}
-                </span>
-                <span
-                  className="keycap"
-                  style={{ position: 'absolute', top: '4px', right: '4px' }}
-                >
-                  {preview.shortcut}
-                </span>
+                <span>Don&apos;t Know</span>
               </button>
-            ))}
+              <button
+                type="button"
+                className="btn-pudding"
+                style={{ minHeight: '54px' }}
+                disabled={!typedQaInput.trim()}
+                onClick={handleCheckTypedQa}
+              >
+                <CheckIcon size={17} />
+                <span>Check Answer</span>
+                <span className="keycap">↵</span>
+              </button>
+            </div>
+          )
+        ) : isFlipCardMode ? (
+          !isFlipped ? (
+            <button
+              type="button"
+              className="btn-pudding"
+              style={{ width: '100%' }}
+              onClick={handleReveal}
+            >
+              <span>Reveal Answer</span>
+              <span className="keycap">Space</span>
+            </button>
+          ) : (
+            <div
+              className="rating-grid--binary"
+              role="group"
+              aria-label="Did you know it?"
+            >
+              <button
+                type="button"
+                className="btn-rating"
+                data-rating="again"
+                onClick={() => void handleBinaryRate(1)}
+              >
+                <span>Still Learning</span>
+                <span className="keycap">1</span>
+              </button>
+              <button
+                type="button"
+                className="btn-rating"
+                data-rating="good"
+                onClick={() => void handleBinaryRate(3)}
+              >
+                <span>Got It!</span>
+                <span className="keycap">2</span>
+              </button>
+            </div>
+          )
+        ) : (
+          <div
+            style={{
+              fontSize: 'var(--text-xs)',
+              color: 'var(--ink-muted)',
+              fontFamily: 'var(--font-display)',
+              fontWeight: 800,
+            }}
+          >
+            {effectiveMode === 'match_pairs'
+              ? 'Match every pair on the board to advance'
+              : 'Auto-graded · answer above to continue'}
           </div>
         )}
       </footer>
 
-      {isEditing && (
+      {isEditing && currentConcept && (
         <InlineCardEditorModal
           concept={currentConcept}
           onClose={() => setIsEditing(false)}
+        />
+      )}
+
+      {settingsOpen && (
+        <QuizSettingsModal
+          settings={quizSettings}
+          totalCardCount={concepts.length}
+          dueCardCount={dueConceptCount}
+          onChange={handleApplyQuizSettings}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
     </>

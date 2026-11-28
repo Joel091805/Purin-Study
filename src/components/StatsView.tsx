@@ -1,10 +1,6 @@
 import { useMemo } from 'react'
 import type { Concept, Deck, ReviewLog } from '../db/schema'
-import {
-  CLOZE_STABILITY_MIN_DAYS,
-  MASTERY_STABILITY_DAYS,
-  TYPED_STABILITY_MIN_DAYS,
-} from '../engine/recallLadder'
+import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
 import {
   BeretStamp,
   PuddingMeter,
@@ -69,21 +65,17 @@ export function StatsView({
         : 0
     const dailyStreak = computeDailyStreak(reviewLogs)
 
-    let level1 = 0
-    let level2 = 0
-    let level3 = 0
+    let learningCount = 0
+    let familiarCount = 0
     let mastered = 0
 
     for (const c of allConcepts) {
-      if (c.stability < CLOZE_STABILITY_MIN_DAYS) {
-        level1++
-      } else if (c.stability < TYPED_STABILITY_MIN_DAYS) {
-        level2++
-      } else {
-        level3++
-      }
       if (c.stability >= MASTERY_STABILITY_DAYS) {
         mastered++
+      } else if (c.stability >= 2) {
+        familiarCount++
+      } else {
+        learningCount++
       }
     }
 
@@ -91,9 +83,8 @@ export function StatsView({
       reviewedToday,
       accuracyPct,
       dailyStreak,
-      level1,
-      level2,
-      level3,
+      learningCount,
+      familiarCount,
       mastered,
     }
   }, [allConcepts, reviewLogs])
@@ -105,7 +96,7 @@ export function StatsView({
     >
       <section className="stat-grid anim-pop-in">
         <div
-          className="card-stationery"
+          className="surface-panel"
           style={{
             padding: 'var(--space-4)',
             display: 'flex',
@@ -142,7 +133,7 @@ export function StatsView({
         </div>
 
         <div
-          className="card-stationery"
+          className="surface-panel"
           style={{
             padding: 'var(--space-4)',
             display: 'flex',
@@ -179,7 +170,7 @@ export function StatsView({
         </div>
 
         <div
-          className="card-stationery"
+          className="surface-panel"
           style={{
             padding: 'var(--space-4)',
             display: 'flex',
@@ -217,7 +208,7 @@ export function StatsView({
         </div>
 
         <div
-          className="card-stationery"
+          className="surface-panel"
           style={{
             padding: 'var(--space-4)',
             display: 'flex',
@@ -260,9 +251,9 @@ export function StatsView({
         </div>
       </section>
 
-      {/* Recall Ladder Distribution */}
+      {/* Card Mastery Breakdown */}
       <section
-        className="card-stationery anim-pop-in"
+        className="surface-panel anim-pop-in"
         style={{
           padding: 'var(--space-5)',
           display: 'flex',
@@ -278,7 +269,7 @@ export function StatsView({
             fontSize: 'var(--text-lg)',
           }}
         >
-          Progressive Recall Ladder
+          Card Mastery Breakdown
         </h2>
         <p
           style={{
@@ -287,24 +278,24 @@ export function StatsView({
             color: 'var(--ink-secondary)',
           }}
         >
-          Cards automatically graduate from Multiple Choice to Cloze to Cold
-          Typed Recall as their FSRS stability grows.
+          Your FSRS memory strength across all decks—pick any test mode you like
+          while Purin schedules reviews behind the scenes.
         </p>
 
         {[
           {
-            label: 'Level 1 · Multiple Choice (< 2d)',
-            count: summary.level1,
+            label: 'New & Learning',
+            count: summary.learningCount,
             mastered: false,
           },
           {
-            label: 'Level 2 · Cloze Blank (2d – 10d)',
-            count: summary.level2,
+            label: 'Familiar',
+            count: summary.familiarCount,
             mastered: false,
           },
           {
-            label: 'Level 3 · Cold Typed (10d+)',
-            count: summary.level3,
+            label: 'Mastered',
+            count: summary.mastered,
             mastered: true,
           },
         ].map((row) => {
@@ -353,7 +344,7 @@ export function StatsView({
 
       {reviewLogs.length === 0 ? (
         <section
-          className="card-stationery anim-pop-in"
+          className="surface-panel anim-pop-in"
           style={{
             padding: 'var(--space-6)',
             textAlign: 'center',
@@ -386,7 +377,7 @@ export function StatsView({
         </section>
       ) : (
         <section
-          className="card-stationery anim-pop-in"
+          className="surface-panel anim-pop-in"
           style={{
             padding: 'var(--space-5)',
             display: 'flex',
@@ -402,7 +393,7 @@ export function StatsView({
               fontSize: 'var(--text-lg)',
             }}
           >
-            Deck Stability Overview
+            Deck Mastery Overview
           </h2>
           {decks.map((deck) => {
             const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
@@ -422,11 +413,11 @@ export function StatsView({
             return (
               <div
                 key={deck.id}
+                className="card-list-row"
                 style={{
-                  padding: 'var(--space-3)',
-                  backgroundColor: 'var(--surface-elevated)',
-                  border: 'var(--border-hairline)',
-                  borderRadius: 'var(--radius-md)',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  alignItems: 'stretch',
                 }}
               >
                 <div
@@ -435,7 +426,6 @@ export function StatsView({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 'var(--space-2)',
-                    marginBottom: '6px',
                   }}
                 >
                   <span
@@ -461,7 +451,7 @@ export function StatsView({
                         color: 'var(--ink-secondary)',
                       }}
                     >
-                      {avg.toFixed(1)}d avg
+                      {pct}% mastery
                     </span>
                     {masteredInDeck > 0 && <BeretStamp size={28} />}
                   </div>
@@ -470,10 +460,10 @@ export function StatsView({
                   <div
                     className="stability-fill"
                     data-mastered={
-                      avg >= MASTERY_STABILITY_DAYS ? 'true' : 'false'
+                      pct >= 100 ? 'true' : 'false'
                     }
                     style={{
-                      width: `${deckCards.length > 0 ? Math.max(4, pct) : 0}%`,
+                      width: `${deckCards.length > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
                     }}
                   />
                 </div>

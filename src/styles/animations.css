@@ -2,11 +2,11 @@
    PurinStudy — 3D Index Card Flip & Pudding Physics Motion
    ========================================================================== */
 
-/* --- 3D Y-Axis Index Card Flip (260ms) --- */
+/* --- 3D Y-Axis Index Card Flip (260ms, Content-Hugging Grid Stack) --- */
 .flip-scene {
   perspective: 1200px;
   width: 100%;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   display: flex;
   position: relative;
   z-index: var(--z-card);
@@ -15,8 +15,10 @@
 .flip-card {
   position: relative;
   width: 100%;
-  min-height: 360px;
-  flex: 1 1 auto;
+  display: grid;
+  grid-template-areas: "face";
+  min-height: clamp(250px, 36dvh, 320px);
+  height: auto;
   transform-style: preserve-3d;
   transition: transform var(--dur-flip) var(--ease-card-flip);
 }
@@ -26,22 +28,32 @@
 }
 
 .flip-face {
-  position: absolute;
-  inset: 0;
+  grid-area: face;
+  position: relative;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   display: flex;
   flex-direction: column;
-  padding: var(--space-6);
-  overflow-y: auto;
+  min-height: clamp(250px, 36dvh, 320px);
+  height: auto;
+  padding: clamp(20px, 4vw, 32px);
 }
 
 .flip-face--front {
   transform: rotateY(0deg);
 }
 
+.flip-card[data-flipped="true"] .flip-face--front {
+  pointer-events: none;
+}
+
 .flip-face--back {
   transform: rotateY(180deg);
+  pointer-events: none;
+}
+
+.flip-card[data-flipped="true"] .flip-face--back {
+  pointer-events: auto;
 }
 
 /* --- Inline Pudding Break Drawer Entrance --- */

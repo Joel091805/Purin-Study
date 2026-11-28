@@ -10,6 +10,10 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
+      workbox: {
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2}'],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      },
       manifest: {
         name: 'Purin Study',
         short_name: 'Purin Study',
@@ -33,6 +37,28 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-firebase',
+              test: /[\\/]node_modules[\\/](?:firebase|@firebase)[\\/]/,
+            },
+            {
+              name: 'vendor-parsers',
+              test: /[\\/]node_modules[\\/](?:pdfjs-dist|mammoth|jszip)[\\/]/,
+            },
+            {
+              name: 'vendor-genai',
+              test: /[\\/]node_modules[\\/]@google[\\/]genai[\\/]/,
+            },
+          ],
+        },
+      },
     },
   },
 })

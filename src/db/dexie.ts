@@ -1,7 +1,9 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { State } from 'ts-fsrs'
+import { z } from 'zod'
 import type {
   CachedDocument,
+  CardFormat,
   CognitiveLevel,
   Concept,
   Deck,
@@ -34,6 +36,11 @@ export interface NewConceptDraft {
   coreTerm: string
   questionPrompt: string
   idealAnswer: string
+  imageDataUrl?: string
+  cardFormat?: CardFormat
+  orderedItems?: string[]
+  matchPairs?: Array<{ left: string; right: string }>
+  isTrueAnswer?: boolean
   clozeSentence?: string
   plausibleDistractors?: string[]
   remediationNote?: string
@@ -50,6 +57,16 @@ export function createId(prefix: string): string {
 }
 
 export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Concept {
+  const cleanedOrderedItems = draft.orderedItems
+    ?.map((item) => item.trim())
+    .filter(Boolean)
+  const cleanedMatchPairs = draft.matchPairs
+    ?.map((pair) => ({
+      left: pair.left.trim(),
+      right: pair.right.trim(),
+    }))
+    .filter((pair) => pair.left.length > 0 && pair.right.length > 0)
+
   return {
     id: createId('con'),
     deckId: draft.deckId,
@@ -57,6 +74,17 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
     coreTerm: draft.coreTerm.trim(),
     questionPrompt: draft.questionPrompt.trim(),
     idealAnswer: draft.idealAnswer.trim(),
+    imageDataUrl: draft.imageDataUrl,
+    cardFormat: draft.cardFormat,
+    orderedItems:
+      cleanedOrderedItems && cleanedOrderedItems.length > 0
+        ? cleanedOrderedItems
+        : undefined,
+    matchPairs:
+      cleanedMatchPairs && cleanedMatchPairs.length > 0
+        ? cleanedMatchPairs
+        : undefined,
+    isTrueAnswer: draft.isTrueAnswer,
     clozeSentence: draft.clozeSentence?.trim() ?? '',
     plausibleDistractors: draft.plausibleDistractors ?? [],
     remediationNote: draft.remediationNote?.trim() ?? '',
@@ -127,22 +155,86 @@ export async function updateConceptContent(
       | 'coreTerm'
       | 'questionPrompt'
       | 'idealAnswer'
+      | 'imageDataUrl'
+      | 'cardFormat'
+      | 'orderedItems'
+      | 'matchPairs'
+      | 'isTrueAnswer'
       | 'clozeSentence'
       | 'remediationNote'
+      | 'sourceDocHash'
       | 'plausibleDistractors'
       | 'cognitiveLevel'
       | 'tags'
     >
   >,
 ): Promise<void> {
+  const sanitizedPatch: Partial<Concept> = { ...patch }
+  // Preserve existing remediationNote and sourceDocHash unless explicitly overwritten
+  if (sanitizedPatch.remediationNote === undefined) {
+    delete sanitizedPatch.remediationNote
+  }
+  if (sanitizedPatch.sourceDocHash === undefined) {
+    delete sanitizedPatch.sourceDocHash
+  }
+
   await db.concepts.update(conceptId, {
-    ...patch,
+    ...sanitizedPatch,
     updatedAt: Date.now(),
   })
 }
 
 export async function deleteConcept(conceptId: string): Promise<void> {
   await db.concepts.delete(conceptId)
+}
+
+export async function renameDeck(deckId: string, title: string): Promise<void> {
+  const trimmed = title.trim()
+  if (!trimmed) return
+  await db.decks.update(deckId, {
+    title: trimmed,
+    updatedAt: Date.now(),
+  })
+}
+
+export async function deleteAllConceptsInDeck(deckId: string): Promise<void> {
+  const now = Date.now()
+  await db.transaction('rw', db.concepts, db.reviewLogs, db.decks, async () => {
+    await db.concepts.where('deckId').equals(deckId).delete()
+    await db.reviewLogs.where('deckId').equals(deckId).delete()
+    await db.decks.update(deckId, { updatedAt: now })
+  })
+}
+
+export async function resetDeckProgress(deckId: string): Promise<void> {
+  const now = Date.now()
+  await db.transaction('rw', db.concepts, db.decks, async () => {
+    await db.concepts
+      .where('deckId')
+      .equals(deckId)
+      .modify({
+        due: now,
+        stability: 0,
+        difficulty: 0,
+        elapsed_days: 0,
+        scheduled_days: 0,
+        learning_steps: 0,
+        reps: 0,
+        lapses: 0,
+        state: State.New,
+        last_review: undefined,
+        updatedAt: now,
+      })
+    await db.decks.update(deckId, { updatedAt: now })
+  })
+}
+
+export async function deleteDeckCascade(deckId: string): Promise<void> {
+  await db.transaction('rw', db.decks, db.concepts, db.reviewLogs, async () => {
+    await db.concepts.where('deckId').equals(deckId).delete()
+    await db.reviewLogs.where('deckId').equals(deckId).delete()
+    await db.decks.delete(deckId)
+  })
 }
 
 export async function persistReviewOutcome(params: {
@@ -174,22 +266,50 @@ export async function persistReviewOutcome(params: {
 }
 
 const SAMPLE_DECK_ID = 'deck_seed_networking2_ospf_vlans'
+const SAMPLE_DECK_TITLE = 'Networking 2 — OSPF & VLANs'
 
 /**
- * Seeds "Networking 2 — OSPF & VLANs" on first run if IndexedDB has no decks yet.
- * Safe to call repeatedly (idempotent).
+ * Seeds "Networking 2 — OSPF & VLANs" on first run if IndexedDB has no decks yet,
+ * and repairs the sample deck if it already exists with 0 concepts.
+ * Safe to call repeatedly (idempotent once cards exist).
  */
 export async function seedSampleDeckIfEmpty(): Promise<string> {
-  const existingCount = await db.decks.count()
-  if (existingCount > 0) {
+  const existingDecks = await db.decks.toArray()
+  let targetDeckId: string | null = null
+  let needsSeedDeck = false
+  let needsSeedConcepts = false
+
+  if (existingDecks.length === 0) {
+    needsSeedDeck = true
+    needsSeedConcepts = true
+    targetDeckId = SAMPLE_DECK_ID
+  } else {
+    const sampleDeck =
+      existingDecks.find((d) => d.id === SAMPLE_DECK_ID) ??
+      existingDecks.find((d) => d.title === SAMPLE_DECK_TITLE)
+
+    if (sampleDeck) {
+      const sampleConceptCount = await db.concepts
+        .where('deckId')
+        .equals(sampleDeck.id)
+        .count()
+      if (sampleConceptCount === 0) {
+        needsSeedConcepts = true
+        targetDeckId = sampleDeck.id
+      }
+    }
+  }
+
+  if (!needsSeedDeck && !needsSeedConcepts) {
     const firstDeck = await db.decks.orderBy('updatedAt').reverse().first()
     return firstDeck?.id ?? SAMPLE_DECK_ID
   }
 
   const now = Date.now()
+  const resolvedTargetId = targetDeckId ?? SAMPLE_DECK_ID
   const sampleDeck: Deck = {
     id: SAMPLE_DECK_ID,
-    title: 'Networking 2 — OSPF & VLANs',
+    title: SAMPLE_DECK_TITLE,
     subjectTag: 'Networking',
     colorAccent: '#F6C445',
     createdAt: now,
@@ -314,14 +434,372 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
   ]
 
   await db.transaction('rw', db.decks, db.concepts, async () => {
-    const countCheck = await db.decks.count()
-    if (countCheck > 0) return
-    await db.decks.add(sampleDeck)
+    const txDecks = await db.decks.toArray()
+    let deckIdForConcepts = SAMPLE_DECK_ID
+
+    if (txDecks.length === 0) {
+      await db.decks.add(sampleDeck)
+    } else {
+      const existingSample =
+        txDecks.find((d) => d.id === SAMPLE_DECK_ID) ??
+        txDecks.find((d) => d.title === SAMPLE_DECK_TITLE)
+      if (!existingSample) return
+      deckIdForConcepts = existingSample.id
+    }
+
+    const conceptCount = await db.concepts
+      .where('deckId')
+      .equals(deckIdForConcepts)
+      .count()
+    if (conceptCount > 0) return
+
     const concepts = sampleDrafts.map((draft, idx) =>
-      buildNewConcept(draft, now - (sampleDrafts.length - idx) * 1000),
+      buildNewConcept(
+        { ...draft, deckId: deckIdForConcepts },
+        now - (sampleDrafts.length - idx) * 1000,
+      ),
     )
     await db.concepts.bulkAdd(concepts)
+    await db.decks.update(deckIdForConcepts, { updatedAt: now })
   })
 
-  return SAMPLE_DECK_ID
+  return resolvedTargetId
+}
+
+/* ==========================================================================
+   Phase 4 — JSON Deck & Library Export / Import (Zod-Validated + Safe ID Remap)
+   ========================================================================== */
+
+export const PURIN_BACKUP_VERSION = 1 as const
+
+export interface PurinBackupPayload {
+  version: typeof PURIN_BACKUP_VERSION
+  app: 'Purin Study'
+  exportedAt: number
+  decks: Deck[]
+  concepts: Concept[]
+}
+
+export interface ExportJsonResult {
+  json: string
+  filename: string
+  deckCount: number
+  conceptCount: number
+}
+
+export interface ImportLibraryResult {
+  importedDecks: number
+  importedConcepts: number
+  deckTitles: string[]
+}
+
+const backupDeckSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  subjectTag: z.string().trim().max(80).default('General'),
+  colorAccent: z.string().trim().max(40).default('#F6C445'),
+  createdAt: z.number().finite().default(() => Date.now()),
+  updatedAt: z.number().finite().default(() => Date.now()),
+})
+
+const backupConceptSchema = z.object({
+  id: z.string().min(1),
+  deckId: z.string().min(1),
+  sourceDocHash: z.string().optional(),
+  coreTerm: z.string().default(''),
+  questionPrompt: z.string().min(1),
+  idealAnswer: z.string().min(1),
+  imageDataUrl: z.string().optional(),
+  cardFormat: z
+    .enum(['qa', 'mcq', 'cloze', 'order', 'match', 'true_false', 'image'])
+    .optional(),
+  orderedItems: z.array(z.string()).optional(),
+  matchPairs: z
+    .array(z.object({ left: z.string(), right: z.string() }))
+    .optional(),
+  isTrueAnswer: z.boolean().optional(),
+  clozeSentence: z.string().default(''),
+  plausibleDistractors: z.array(z.string()).default([]),
+  remediationNote: z.string().default(''),
+  cognitiveLevel: z
+    .enum(['recall', 'application', 'comparison'])
+    .default('recall'),
+  tags: z.array(z.string()).default([]),
+  due: z.number().finite().default(() => Date.now()),
+  stability: z.number().finite().min(0).default(0),
+  difficulty: z.number().finite().min(0).default(0),
+  elapsed_days: z.number().finite().min(0).default(0),
+  scheduled_days: z.number().finite().min(0).default(0),
+  learning_steps: z.number().finite().min(0).optional(),
+  reps: z.number().int().min(0).default(0),
+  lapses: z.number().int().min(0).default(0),
+  state: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).default(0),
+  last_review: z.number().finite().optional(),
+  createdAt: z.number().finite().default(() => Date.now()),
+  updatedAt: z.number().finite().default(() => Date.now()),
+})
+
+const purinBackupSchema = z.object({
+  version: z.literal(PURIN_BACKUP_VERSION).optional().default(PURIN_BACKUP_VERSION),
+  app: z.string().optional(),
+  exportedAt: z.number().finite().optional(),
+  decks: z.array(backupDeckSchema).min(1, 'Backup file must contain at least one deck.'),
+  concepts: z.array(backupConceptSchema).default([]),
+})
+
+export function slugifyForFilename(raw: string): string {
+  const cleaned = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return cleaned || 'deck'
+}
+
+export function formatBackupDateStamp(date = new Date()): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function buildBackupFilename(slug: string, date = new Date()): string {
+  return `purin-study-${slugifyForFilename(slug)}-${formatBackupDateStamp(date)}.json`
+}
+
+/**
+ * Exports a single deck and all of its concepts (including card formats,
+ * images, distractors, remediation notes, and full FSRS scheduling state)
+ * as formatted JSON.
+ */
+export async function exportDeckToJson(deckId: string): Promise<ExportJsonResult> {
+  const deck = await db.decks.get(deckId)
+  if (!deck) {
+    throw new Error('Could not find that deck to export.')
+  }
+  const concepts = await db.concepts.where('deckId').equals(deckId).toArray()
+  const payload: PurinBackupPayload = {
+    version: PURIN_BACKUP_VERSION,
+    app: 'Purin Study',
+    exportedAt: Date.now(),
+    decks: [deck],
+    concepts,
+  }
+  return {
+    json: JSON.stringify(payload, null, 2),
+    filename: buildBackupFilename(deck.title),
+    deckCount: 1,
+    conceptCount: concepts.length,
+  }
+}
+
+/**
+ * Exports the entire local library (all decks and all concepts with full FSRS
+ * state and card metadata) as formatted JSON.
+ */
+export async function exportFullLibraryToJson(): Promise<ExportJsonResult> {
+  const [decks, concepts] = await Promise.all([
+    db.decks.orderBy('updatedAt').reverse().toArray(),
+    db.concepts.toArray(),
+  ])
+  const payload: PurinBackupPayload = {
+    version: PURIN_BACKUP_VERSION,
+    app: 'Purin Study',
+    exportedAt: Date.now(),
+    decks,
+    concepts,
+  }
+  return {
+    json: JSON.stringify(payload, null, 2),
+    filename: buildBackupFilename('full-library'),
+    deckCount: decks.length,
+    conceptCount: concepts.length,
+  }
+}
+
+/**
+ * Imports a Purin Study `.json` deck or full-library backup using strict Zod
+ * validation and safe ID remapping so imported decks never overwrite unrelated
+ * existing decks in IndexedDB.
+ */
+export async function importLibraryFromJson(
+  jsonText: string,
+): Promise<ImportLibraryResult> {
+  let rawJson: unknown
+  try {
+    rawJson = JSON.parse(jsonText)
+  } catch (err) {
+    throw new Error(
+      `That file is not valid JSON: ${err instanceof Error ? err.message : 'parse failed'}`,
+      { cause: err },
+    )
+  }
+
+  const parsed = purinBackupSchema.safeParse(rawJson)
+  if (!parsed.success) {
+    const summary = parsed.error.issues
+      .slice(0, 3)
+      .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+      .join('; ')
+    throw new Error(`Invalid Purin Study backup file (${summary}).`)
+  }
+
+  const now = Date.now()
+  const existingTitles = new Set(
+    (await db.decks.toArray()).map((d) => d.title.trim().toLowerCase()),
+  )
+
+  const deckIdMap = new Map<string, string>()
+  const remappedDecks: Deck[] = parsed.data.decks.map((deck, idx) => {
+    const newId = createId('deck')
+    deckIdMap.set(deck.id, newId)
+    let title = deck.title.trim()
+    if (existingTitles.has(title.toLowerCase())) {
+      title = `${title} (Imported)`
+    }
+    existingTitles.add(title.toLowerCase())
+    return {
+      id: newId,
+      title,
+      subjectTag: deck.subjectTag.trim() || 'General',
+      colorAccent: deck.colorAccent.trim() || '#F6C445',
+      createdAt: deck.createdAt || now + idx,
+      updatedAt: now + idx,
+    }
+  })
+
+  const fallbackDeckId = remappedDecks[0]?.id
+  const remappedConcepts: Concept[] = []
+  for (const concept of parsed.data.concepts) {
+    const targetDeckId = deckIdMap.get(concept.deckId) ?? fallbackDeckId
+    if (!targetDeckId) continue
+    remappedConcepts.push({
+      id: createId('con'),
+      deckId: targetDeckId,
+      sourceDocHash: concept.sourceDocHash,
+      coreTerm: concept.coreTerm.trim(),
+      questionPrompt: concept.questionPrompt.trim(),
+      idealAnswer: concept.idealAnswer.trim(),
+      imageDataUrl: concept.imageDataUrl,
+      cardFormat: concept.cardFormat,
+      orderedItems: concept.orderedItems,
+      matchPairs: concept.matchPairs,
+      isTrueAnswer: concept.isTrueAnswer,
+      clozeSentence: concept.clozeSentence,
+      plausibleDistractors: concept.plausibleDistractors,
+      remediationNote: concept.remediationNote,
+      cognitiveLevel: concept.cognitiveLevel,
+      tags: concept.tags,
+      due: concept.due,
+      stability: concept.stability,
+      difficulty: concept.difficulty,
+      elapsed_days: concept.elapsed_days,
+      scheduled_days: concept.scheduled_days,
+      learning_steps: concept.learning_steps ?? 0,
+      reps: concept.reps,
+      lapses: concept.lapses,
+      state: concept.state,
+      last_review: concept.last_review,
+      createdAt: concept.createdAt,
+      updatedAt: now,
+    })
+  }
+
+  await db.transaction('rw', db.decks, db.concepts, async () => {
+    await db.decks.bulkAdd(remappedDecks)
+    if (remappedConcepts.length > 0) {
+      await db.concepts.bulkAdd(remappedConcepts)
+    }
+  })
+
+  return {
+    importedDecks: remappedDecks.length,
+    importedConcepts: remappedConcepts.length,
+    deckTitles: remappedDecks.map((d) => d.title),
+  }
+}
+
+/* ==========================================================================
+   Phase 4.5 — Clone Shared Deck Snapshot with Fresh IDs & Reset FSRS State
+   ========================================================================== */
+
+export type SharedDeckConceptInput = Omit<NewConceptDraft, 'deckId' | 'sourceDocHash'>
+
+export interface SharedDeckCloneInput {
+  title: string
+  subjectTag: string
+  colorAccent?: string
+  concepts: SharedDeckConceptInput[]
+}
+
+export interface CloneSharedDeckResult {
+  deck: Deck
+  importedConcepts: number
+}
+
+/**
+ * Clones a shared deck snapshot into local Dexie with brand-new IDs and
+ * freshly reset FSRS scheduling (`State.New`, `reps: 0`, `lapses: 0`).
+ */
+export async function cloneSharedDeckToDexie(
+  input: SharedDeckCloneInput,
+): Promise<CloneSharedDeckResult> {
+  const now = Date.now()
+  const existingTitles = new Set(
+    (await db.decks.toArray()).map((d) => d.title.trim().toLowerCase()),
+  )
+
+  let title = input.title.trim() || 'Shared Deck'
+  if (existingTitles.has(title.toLowerCase())) {
+    title = `${title} (Shared)`
+  }
+
+  const newDeck: Deck = {
+    id: createId('deck'),
+    title,
+    subjectTag: input.subjectTag.trim() || 'General',
+    colorAccent: input.colorAccent?.trim() || '#F6C445',
+    createdAt: now,
+    updatedAt: now,
+  }
+
+  const freshConcepts: Concept[] = input.concepts
+    .filter(
+      (c) => c.questionPrompt.trim().length > 0 && c.idealAnswer.trim().length > 0,
+    )
+    .map((c, idx) =>
+      buildNewConcept(
+        {
+          deckId: newDeck.id,
+          coreTerm: c.coreTerm,
+          questionPrompt: c.questionPrompt,
+          idealAnswer: c.idealAnswer,
+          imageDataUrl: c.imageDataUrl,
+          cardFormat: c.cardFormat,
+          orderedItems: c.orderedItems,
+          matchPairs: c.matchPairs,
+          isTrueAnswer: c.isTrueAnswer,
+          clozeSentence: c.clozeSentence,
+          plausibleDistractors: c.plausibleDistractors,
+          remediationNote: c.remediationNote,
+          cognitiveLevel: c.cognitiveLevel,
+          tags: c.tags,
+        },
+        now + idx,
+      ),
+    )
+
+  await db.transaction('rw', db.decks, db.concepts, async () => {
+    await db.decks.add(newDeck)
+    if (freshConcepts.length > 0) {
+      await db.concepts.bulkAdd(freshConcepts)
+    }
+  })
+
+  return {
+    deck: newDeck,
+    importedConcepts: freshConcepts.length,
+  }
 }

@@ -1,0 +1,1305 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { enrichManualCard, formatGeminiError, hasApiKey } from '../ai'
+import type { CardFormat, Concept } from '../db/schema'
+import { CARD_FORMATS, getCardFormatMeta } from '../engine/testModes'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  ImageIcon,
+  PlusIcon,
+  SparklesIcon,
+  TrashIcon,
+} from '../assets/purin'
+import { AiSettingsModal } from './AiSettingsModal'
+import {
+  HighlightNoteEditor,
+  type SingleCardClozeOutput,
+} from './HighlightNoteEditor'
+
+export interface PolymorphicCardValues {
+  coreTerm: string
+  questionPrompt: string
+  idealAnswer: string
+  imageDataUrl?: string
+  cardFormat: CardFormat
+  clozeSentence: string
+  plausibleDistractors: string[]
+  orderedItems?: string[]
+  matchPairs?: Array<{ left: string; right: string }>
+  isTrueAnswer?: boolean
+  remediationNote?: string
+}
+
+interface PolymorphicCardFormProps {
+  initialConcept?: Concept
+  initialFormat?: CardFormat
+  spacious?: boolean
+  submitLabel: string
+  submitIcon?: 'plus' | 'check'
+  resetAfterSubmit?: boolean
+  onSubmit: (values: PolymorphicCardValues) => Promise<void> | void
+  onFormatChange?: (format: CardFormat) => void
+  onCancel?: () => void
+}
+
+function readImageFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result)
+      } else {
+        reject(new Error('Could not read image file'))
+      }
+    }
+    reader.onerror = () => reject(new Error('Failed to read image file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function getInitialDistractors(concept?: Concept): string[] {
+  if (concept?.plausibleDistractors && concept.plausibleDistractors.length > 0) {
+    const filled = [...concept.plausibleDistractors]
+    while (filled.length < 3) filled.push('')
+    return filled
+  }
+  return ['', '', '']
+}
+
+function getInitialOrderedItems(concept?: Concept): string[] {
+  if (concept?.orderedItems && concept.orderedItems.length >= 2) {
+    return [...concept.orderedItems]
+  }
+  return ['', '', '']
+}
+
+function getInitialMatchPairs(
+  concept?: Concept,
+): Array<{ left: string; right: string }> {
+  if (concept?.matchPairs && concept.matchPairs.length >= 2) {
+    return concept.matchPairs.map((p) => ({ left: p.left, right: p.right }))
+  }
+  return [
+    { left: '', right: '' },
+    { left: '', right: '' },
+    { left: '', right: '' },
+  ]
+}
+
+const CLOZE_MARKER_REGEX = /\{\{c\d+::([^}]+)\}\}/g
+
+function getInitialQaAnswerState(concept?: Concept): {
+  initialText: string
+  output: SingleCardClozeOutput
+} {
+  if (!concept) {
+    return {
+      initialText: '',
+      output: { rawText: '', clozeSentence: '', phrases: [] },
+    }
+  }
+  const ideal = concept.idealAnswer.trim()
+  const cloze = concept.clozeSentence.trim()
+  if (cloze) {
+    const phrases: string[] = []
+    for (const match of cloze.matchAll(CLOZE_MARKER_REGEX)) {
+      const phrase = match[1]?.trim()
+      if (phrase) phrases.push(phrase)
+    }
+    const stripped = cloze.replace(CLOZE_MARKER_REGEX, '$1').trim()
+    if (phrases.length > 0 && (!ideal || stripped === ideal)) {
+      return {
+        initialText: cloze,
+        output: {
+          rawText: ideal || stripped,
+          clozeSentence: cloze,
+          phrases,
+        },
+      }
+    }
+  }
+  return {
+    initialText: ideal,
+    output: { rawText: ideal, clozeSentence: '', phrases: [] },
+  }
+}
+
+export function PolymorphicCardForm({
+  initialConcept,
+  initialFormat,
+  spacious = false,
+  submitLabel,
+  submitIcon = 'plus',
+  resetAfterSubmit = false,
+  onSubmit,
+  onFormatChange,
+  onCancel,
+}: PolymorphicCardFormProps) {
+  const [cardFormat, setCardFormat] = useState<CardFormat>(
+    initialConcept?.cardFormat ?? initialFormat ?? 'qa',
+  )
+  const [formatMenuOpen, setFormatMenuOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [isDraggingImage, setIsDraggingImage] = useState(false)
+  const [enriching, setEnriching] = useState(false)
+  const [enrichFeedback, setEnrichFeedback] = useState<{
+    tone: 'matcha' | 'apricot'
+    message: string
+  } | null>(null)
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
+  const [enrichedRemediationNote, setEnrichedRemediationNote] = useState<
+    string | undefined
+  >(initialConcept?.remediationNote)
+  const [enrichedClozeSentence, setEnrichedClozeSentence] = useState<string>(
+    initialConcept?.clozeSentence ?? '',
+  )
+
+  // Shared & format-specific fields
+  const [questionPrompt, setQuestionPrompt] = useState(
+    initialConcept?.questionPrompt ?? '',
+  )
+  const [idealAnswer, setIdealAnswer] = useState(
+    initialConcept?.idealAnswer ?? '',
+  )
+  const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(
+    initialConcept?.imageDataUrl,
+  )
+  const [distractors, setDistractors] = useState<string[]>(() =>
+    getInitialDistractors(initialConcept),
+  )
+  const [orderedItems, setOrderedItems] = useState<string[]>(() =>
+    getInitialOrderedItems(initialConcept),
+  )
+  const [matchPairs, setMatchPairs] = useState<
+    Array<{ left: string; right: string }>
+  >(() => getInitialMatchPairs(initialConcept))
+  const [isTrueAnswer, setIsTrueAnswer] = useState<boolean>(
+    initialConcept?.isTrueAnswer ?? true,
+  )
+  const [clozeEditorKey, setClozeEditorKey] = useState(0)
+  const [clozeOutput, setClozeOutput] = useState<SingleCardClozeOutput>({
+    rawText: initialConcept?.clozeSentence || initialConcept?.idealAnswer || '',
+    clozeSentence: initialConcept?.clozeSentence ?? '',
+    phrases: [],
+  })
+  const [qaAnswerEditorKey, setQaAnswerEditorKey] = useState(0)
+  const [qaAnswerInitialText, setQaAnswerInitialText] = useState<string>(
+    () => getInitialQaAnswerState(initialConcept).initialText,
+  )
+  const [qaAnswerOutput, setQaAnswerOutput] = useState<SingleCardClozeOutput>(
+    () => getInitialQaAnswerState(initialConcept).output,
+  )
+
+  const questionInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const formatMenuRef = useRef<HTMLDivElement | null>(null)
+
+  const activeFormatMeta = getCardFormatMeta(cardFormat)
+
+  // Close format dropdown on outside click or Escape
+  useEffect(() => {
+    if (!formatMenuOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        formatMenuRef.current &&
+        !formatMenuRef.current.contains(event.target as Node)
+      ) {
+        setFormatMenuOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setFormatMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [formatMenuOpen])
+
+  const handleClozeChange = useCallback((output: SingleCardClozeOutput) => {
+    setClozeOutput(output)
+  }, [])
+
+  const handleQaAnswerChange = useCallback((output: SingleCardClozeOutput) => {
+    setQaAnswerOutput(output)
+    setIdealAnswer(output.rawText)
+  }, [])
+
+  const attachImageFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) return
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file)
+      setImageDataUrl(dataUrl)
+    } catch {
+      // Ignore unreadable image file
+    }
+  }
+
+  const handleImageInputChange = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    await attachImageFile(file)
+  }
+
+  const handleImagePaste = (event: React.ClipboardEvent) => {
+    const items = event.clipboardData?.items
+    if (!items) return
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) {
+          event.preventDefault()
+          void attachImageFile(file)
+        }
+        return
+      }
+    }
+  }
+
+  const handleChooseFormat = (nextFormat: CardFormat) => {
+    const wasQaOrImage = cardFormat === 'qa' || cardFormat === 'image'
+    const nextIsQaOrImage = nextFormat === 'qa' || nextFormat === 'image'
+    if (!wasQaOrImage && nextIsQaOrImage && idealAnswer.trim() !== qaAnswerOutput.rawText.trim()) {
+      setQaAnswerInitialText(idealAnswer)
+      setQaAnswerOutput({
+        rawText: idealAnswer.trim(),
+        clozeSentence: '',
+        phrases: [],
+      })
+      setQaAnswerEditorKey((k) => k + 1)
+    }
+    setCardFormat(nextFormat)
+    setFormatMenuOpen(false)
+    onFormatChange?.(nextFormat)
+  }
+
+  const resetDraft = () => {
+    setQuestionPrompt('')
+    setIdealAnswer('')
+    setImageDataUrl(undefined)
+    setDistractors(['', '', ''])
+    setOrderedItems(['', '', ''])
+    setMatchPairs([
+      { left: '', right: '' },
+      { left: '', right: '' },
+      { left: '', right: '' },
+    ])
+    setIsTrueAnswer(true)
+    setClozeOutput({ rawText: '', clozeSentence: '', phrases: [] })
+    setClozeEditorKey((k) => k + 1)
+    setQaAnswerInitialText('')
+    setQaAnswerOutput({ rawText: '', clozeSentence: '', phrases: [] })
+    setQaAnswerEditorKey((k) => k + 1)
+    setEnrichedRemediationNote(undefined)
+    setEnrichedClozeSentence('')
+    setEnrichFeedback(null)
+    requestAnimationFrame(() => {
+      questionInputRef.current?.focus()
+    })
+  }
+
+  const handleAutoFillDistractors = async () => {
+    if (enriching) return
+    if (!questionPrompt.trim() || !idealAnswer.trim()) {
+      setEnrichFeedback({
+        tone: 'apricot',
+        message: 'Enter both a Question and Correct Answer first.',
+      })
+      return
+    }
+    if (!hasApiKey()) {
+      setAiSettingsOpen(true)
+      return
+    }
+
+    setEnriching(true)
+    setEnrichFeedback(null)
+    try {
+      const result = await enrichManualCard({
+        questionPrompt,
+        idealAnswer,
+      })
+      setDistractors([...result.plausibleDistractors])
+      setEnrichedRemediationNote(result.remediationNote)
+      setEnrichedClozeSentence(result.clozeSentence)
+      setEnrichFeedback({
+        tone: 'matcha',
+        message:
+          'Auto-filled 3 distractors, Pudding Break hint & cloze highlight!',
+      })
+    } catch (err) {
+      setEnrichFeedback({
+        tone: 'apricot',
+        message: formatGeminiError(err),
+      })
+    } finally {
+      setEnriching(false)
+    }
+  }
+
+  const hasDraft = Boolean(
+    questionPrompt.trim() ||
+      idealAnswer.trim() ||
+      imageDataUrl ||
+      distractors.some((d) => d.trim()) ||
+      orderedItems.some((s) => s.trim()) ||
+      matchPairs.some((p) => p.left.trim() || p.right.trim()) ||
+      clozeOutput.rawText.trim(),
+  )
+
+  const canSubmit = (() => {
+    if (saving) return false
+    switch (cardFormat) {
+      case 'qa':
+        return Boolean(questionPrompt.trim() && idealAnswer.trim())
+      case 'mcq':
+        return Boolean(questionPrompt.trim() && idealAnswer.trim())
+      case 'cloze':
+        return Boolean(
+          clozeOutput.rawText.trim() && clozeOutput.phrases.length > 0,
+        )
+      case 'order': {
+        const filledSteps = orderedItems.filter((s) => s.trim().length > 0)
+        return Boolean(questionPrompt.trim() && filledSteps.length >= 2)
+      }
+      case 'match': {
+        const filledPairs = matchPairs.filter(
+          (p) => p.left.trim().length > 0 && p.right.trim().length > 0,
+        )
+        return filledPairs.length >= 2
+      }
+      case 'true_false':
+        return Boolean(questionPrompt.trim())
+      case 'image':
+        return Boolean(
+          imageDataUrl && questionPrompt.trim() && idealAnswer.trim(),
+        )
+    }
+  })()
+
+  const buildPayload = (): PolymorphicCardValues => {
+    switch (cardFormat) {
+      case 'qa': {
+        const cleanAnswer = qaAnswerOutput.rawText.trim() || idealAnswer.trim()
+        const hasHighlights = qaAnswerOutput.phrases.length > 0
+        return {
+          coreTerm: questionPrompt.trim().slice(0, 60),
+          questionPrompt: questionPrompt.trim(),
+          idealAnswer: cleanAnswer,
+          imageDataUrl,
+          cardFormat: 'qa',
+          clozeSentence: hasHighlights ? qaAnswerOutput.clozeSentence : '',
+          plausibleDistractors: initialConcept?.plausibleDistractors ?? [],
+          orderedItems: undefined,
+          matchPairs: undefined,
+          isTrueAnswer: undefined,
+          remediationNote: initialConcept?.remediationNote,
+        }
+      }
+      case 'mcq': {
+        const cleanDistractors = distractors
+          .map((d) => d.trim())
+          .filter(Boolean)
+        return {
+          coreTerm: questionPrompt.trim().slice(0, 60),
+          questionPrompt: questionPrompt.trim(),
+          idealAnswer: idealAnswer.trim(),
+          imageDataUrl,
+          cardFormat: 'mcq',
+          clozeSentence: enrichedClozeSentence.trim(),
+          plausibleDistractors: cleanDistractors,
+          orderedItems: undefined,
+          matchPairs: undefined,
+          isTrueAnswer: undefined,
+          remediationNote: enrichedRemediationNote,
+        }
+      }
+      case 'cloze': {
+        const derivedPrompt = clozeOutput.clozeSentence.replace(
+          /\{\{c\d+::([^}]+)\}\}/g,
+          '______',
+        )
+        const derivedAnswer = clozeOutput.phrases.join(', ')
+        return {
+          coreTerm: (clozeOutput.phrases[0] ?? derivedPrompt).slice(0, 60),
+          questionPrompt: derivedPrompt,
+          idealAnswer: derivedAnswer,
+          imageDataUrl,
+          cardFormat: 'cloze',
+          clozeSentence: clozeOutput.clozeSentence,
+          plausibleDistractors: [],
+          orderedItems: undefined,
+          matchPairs: undefined,
+          isTrueAnswer: undefined,
+        }
+      }
+      case 'order': {
+        const cleanSteps = orderedItems.map((s) => s.trim()).filter(Boolean)
+        return {
+          coreTerm: questionPrompt.trim().slice(0, 60),
+          questionPrompt: questionPrompt.trim(),
+          idealAnswer: cleanSteps.join(' → '),
+          imageDataUrl,
+          cardFormat: 'order',
+          clozeSentence: '',
+          plausibleDistractors: [],
+          orderedItems: cleanSteps,
+          matchPairs: undefined,
+          isTrueAnswer: undefined,
+        }
+      }
+      case 'match': {
+        const cleanPairs = matchPairs
+          .map((p) => ({ left: p.left.trim(), right: p.right.trim() }))
+          .filter((p) => p.left.length > 0 && p.right.length > 0)
+        const prompt = questionPrompt.trim() || 'Match the pairs'
+        return {
+          coreTerm: prompt.slice(0, 60),
+          questionPrompt: prompt,
+          idealAnswer: cleanPairs.map((p) => `${p.left}: ${p.right}`).join(' · '),
+          imageDataUrl,
+          cardFormat: 'match',
+          clozeSentence: '',
+          plausibleDistractors: [],
+          orderedItems: undefined,
+          matchPairs: cleanPairs,
+          isTrueAnswer: undefined,
+        }
+      }
+      case 'true_false': {
+        const answerLabel = isTrueAnswer ? 'True' : 'False'
+        return {
+          coreTerm: questionPrompt.trim().slice(0, 60),
+          questionPrompt: questionPrompt.trim(),
+          idealAnswer: answerLabel,
+          imageDataUrl,
+          cardFormat: 'true_false',
+          clozeSentence: '',
+          plausibleDistractors: [],
+          orderedItems: undefined,
+          matchPairs: undefined,
+          isTrueAnswer,
+          remediationNote: initialConcept?.remediationNote ?? '',
+        }
+      }
+      case 'image': {
+        const cleanAnswer = qaAnswerOutput.rawText.trim() || idealAnswer.trim()
+        const hasHighlights = qaAnswerOutput.phrases.length > 0
+        return {
+          coreTerm: questionPrompt.trim().slice(0, 60),
+          questionPrompt: questionPrompt.trim(),
+          idealAnswer: cleanAnswer,
+          imageDataUrl,
+          cardFormat: 'image',
+          clozeSentence: hasHighlights ? qaAnswerOutput.clozeSentence : '',
+          plausibleDistractors: initialConcept?.plausibleDistractors ?? [],
+          orderedItems: undefined,
+          matchPairs: undefined,
+          isTrueAnswer: undefined,
+          remediationNote: initialConcept?.remediationNote,
+        }
+      }
+    }
+  }
+
+  const handleSubmit = async () => {
+    if (!canSubmit) return
+    setSaving(true)
+    try {
+      await onSubmit(buildPayload())
+      if (resetAfterSubmit) {
+        resetDraft()
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault()
+      void handleSubmit()
+    }
+  }
+
+  const moveOrderStep = (index: number, delta: -1 | 1) => {
+    const target = index + delta
+    if (target < 0 || target >= orderedItems.length) return
+    setOrderedItems((prev) => {
+      const next = [...prev]
+      const tmp = next[index]
+      next[index] = next[target]
+      next[target] = tmp
+      return next
+    })
+  }
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--space-4)',
+      }}
+      onKeyDown={handleKeyDown}
+      onPaste={handleImagePaste}
+    >
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => void handleImageInputChange(e)}
+      />
+
+      {/* Unified Gizmo-Style Stationery Card Box */}
+      <div
+        className={`unified-card-box${spacious ? ' unified-card-box--spacious' : ''}`}
+      >
+        {/* FORMAT: IMAGE QUESTION — Large Dropzone at Top */}
+        {cardFormat === 'image' && (
+          <>
+            <div className="unified-card-section">
+              <div className="unified-card-section-header">
+                <span className="unified-card-label">Image</span>
+                {imageDataUrl && (
+                  <button
+                    type="button"
+                    className="btn-stationery"
+                    style={{
+                      minHeight: '30px',
+                      padding: '0 var(--space-3)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                    onClick={() => setImageDataUrl(undefined)}
+                  >
+                    <CloseIcon size={13} />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+
+              {imageDataUrl ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                  }}
+                >
+                  <img
+                    src={imageDataUrl}
+                    alt="Question visual preview"
+                    className="card-attached-image"
+                  />
+                  <button
+                    type="button"
+                    className="btn-stationery"
+                    style={{
+                      minHeight: '34px',
+                      padding: '0 var(--space-3)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                    onClick={() => imageInputRef.current?.click()}
+                  >
+                    <ImageIcon size={15} />
+                    <span>Replace Image</span>
+                  </button>
+                </div>
+              ) : (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="image-dropzone"
+                  data-dragging={isDraggingImage ? 'true' : 'false'}
+                  onClick={() => imageInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      imageInputRef.current?.click()
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setIsDraggingImage(true)
+                  }}
+                  onDragLeave={() => setIsDraggingImage(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setIsDraggingImage(false)
+                    const file = e.dataTransfer.files?.[0]
+                    if (file) void attachImageFile(file)
+                  }}
+                >
+                  <ImageIcon size={28} />
+                  <div
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 800,
+                      fontSize: 'var(--text-sm)',
+                      color: 'var(--ink-primary)',
+                    }}
+                  >
+                    Click to upload, drag an image, or paste (Ctrl+V)
+                  </div>
+                  <div style={{ fontSize: 'var(--text-xs)' }}>
+                    PNG, JPG, WebP, or GIF diagrams &amp; screenshots
+                  </div>
+                </div>
+              )}
+            </div>
+            <hr className="unified-card-divider" />
+          </>
+        )}
+
+        {/* FORMAT: Q&A OR IMAGE QUESTION */}
+        {(cardFormat === 'qa' || cardFormat === 'image') && (
+          <>
+            <div className="unified-card-section">
+              <div className="unified-card-section-header">
+                <label
+                  className="unified-card-label"
+                  htmlFor="poly-card-question"
+                >
+                  Question
+                </label>
+
+                {cardFormat === 'qa' && (
+                  <button
+                    type="button"
+                    className="btn-stationery"
+                    style={{
+                      minHeight: '32px',
+                      padding: '0 var(--space-3)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                    onClick={() => imageInputRef.current?.click()}
+                  >
+                    <ImageIcon size={15} />
+                    <span>{imageDataUrl ? 'Replace Photo' : 'Photo'}</span>
+                  </button>
+                )}
+              </div>
+
+              {cardFormat === 'qa' && imageDataUrl && (
+                <div className="image-upload-preview">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 'var(--space-3)',
+                      minWidth: 0,
+                    }}
+                  >
+                    <img
+                      src={imageDataUrl}
+                      alt="Attached question visual"
+                      className="image-upload-thumb"
+                    />
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontWeight: 800,
+                        fontSize: 'var(--text-xs)',
+                        color: 'var(--ink-secondary)',
+                      }}
+                    >
+                      Photo attached
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: '32px', height: '32px', minWidth: '32px' }}
+                    aria-label="Remove attached photo"
+                    title="Remove photo"
+                    onClick={() => setImageDataUrl(undefined)}
+                  >
+                    <CloseIcon size={14} />
+                  </button>
+                </div>
+              )}
+
+              <textarea
+                ref={questionInputRef}
+                id="poly-card-question"
+                className="unified-card-textarea"
+                value={questionPrompt}
+                onChange={(e) => setQuestionPrompt(e.target.value)}
+                placeholder="Type or paste a question..."
+              />
+            </div>
+
+            <hr className="unified-card-divider" />
+
+            <div className="unified-card-section">
+              <HighlightNoteEditor
+                key={qaAnswerEditorKey}
+                mode="answer"
+                initialText={qaAnswerInitialText}
+                placeholder="Type or paste an answer..."
+                onClozeChange={handleQaAnswerChange}
+              />
+            </div>
+          </>
+        )}
+
+        {/* FORMAT: MULTIPLE CHOICE */}
+        {cardFormat === 'mcq' && (
+          <>
+            <div className="unified-card-section">
+              <label
+                className="unified-card-label"
+                htmlFor="poly-mcq-question"
+              >
+                Question
+              </label>
+              <textarea
+                ref={questionInputRef}
+                id="poly-mcq-question"
+                className="unified-card-textarea"
+                value={questionPrompt}
+                onChange={(e) => setQuestionPrompt(e.target.value)}
+                placeholder="Type or paste a question..."
+              />
+            </div>
+
+            <hr className="unified-card-divider" />
+
+            <div className="unified-card-section">
+              <label className="unified-card-label" htmlFor="poly-mcq-correct">
+                Correct Answer
+              </label>
+              <input
+                id="poly-mcq-correct"
+                type="text"
+                className="input-stationery"
+                style={{ borderColor: 'var(--state-matcha)' }}
+                value={idealAnswer}
+                onChange={(e) => setIdealAnswer(e.target.value)}
+                placeholder="Type or paste an answer..."
+              />
+
+              <div
+                className="unified-card-section-header"
+                style={{ marginTop: 'var(--space-2)', flexWrap: 'wrap', gap: 'var(--space-2)' }}
+              >
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 'var(--space-2)',
+                  }}
+                >
+                  <span className="unified-card-label">
+                    Distractor Options (Optional)
+                  </span>
+                  <button
+                    type="button"
+                    className="ai-enrich-btn"
+                    disabled={enriching}
+                    onClick={() => void handleAutoFillDistractors()}
+                    title="Generate 3 plausible distractors, hint & cloze with gemini-3.5-flash-lite (Free Tier)"
+                  >
+                    <SparklesIcon size={13} />
+                    <span>
+                      {enriching ? 'Generating...' : 'Auto-Fill Distractors'}
+                    </span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn-stationery"
+                  style={{
+                    minHeight: '30px',
+                    padding: '0 10px',
+                    fontSize: 'var(--text-xs)',
+                  }}
+                  onClick={() => setDistractors((prev) => [...prev, ''])}
+                >
+                  <PlusIcon size={14} />
+                  <span>Add option</span>
+                </button>
+              </div>
+
+              {enrichFeedback && (
+                <div
+                  className={
+                    enrichFeedback.tone === 'matcha'
+                      ? 'pill-matcha'
+                      : 'pill-apricot'
+                  }
+                  style={{
+                    whiteSpace: 'normal',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '6px 10px',
+                    fontFamily: 'var(--font-body)',
+                    fontWeight: 600,
+                  }}
+                  role="status"
+                >
+                  {enrichFeedback.message}
+                </div>
+              )}
+
+              <p
+                style={{
+                  margin: '2px 0 var(--space-1)',
+                  fontSize: 'var(--text-xs)',
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                Use Auto-Fill Distractors (free Gemini Flash-Lite) or leave blank
+                to auto-fill from your deck
+              </p>
+
+              <div className="poly-row-list">
+                {distractors.map((val, idx) => (
+                  <div key={idx} className="poly-row">
+                    <input
+                      type="text"
+                      className="input-stationery"
+                      value={val}
+                      onChange={(e) => {
+                        const next = [...distractors]
+                        next[idx] = e.target.value
+                        setDistractors(next)
+                      }}
+                      placeholder={`Distractor ${idx + 1} (optional)...`}
+                      aria-label={`Distractor option ${idx + 1} (optional)`}
+                    />
+                    {distractors.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          minWidth: '36px',
+                        }}
+                        aria-label={`Remove distractor ${idx + 1}`}
+                        onClick={() =>
+                          setDistractors((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                      >
+                        <CloseIcon size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* FORMAT: FILL THE BLANKS (Embeds HighlightNoteEditor) */}
+        {cardFormat === 'cloze' && (
+          <div className="unified-card-section">
+            <HighlightNoteEditor
+              key={clozeEditorKey}
+              mode="single_card"
+              initialText={
+                initialConcept?.clozeSentence || initialConcept?.idealAnswer || ''
+              }
+              onClozeChange={handleClozeChange}
+            />
+          </div>
+        )}
+
+        {/* FORMAT: ORDER ITEMS */}
+        {cardFormat === 'order' && (
+          <>
+            <div className="unified-card-section">
+              <label
+                className="unified-card-label"
+                htmlFor="poly-order-prompt"
+              >
+                Prompt
+              </label>
+              <textarea
+                ref={questionInputRef}
+                id="poly-order-prompt"
+                className="unified-card-textarea"
+                style={{ minHeight: '64px' }}
+                value={questionPrompt}
+                onChange={(e) => setQuestionPrompt(e.target.value)}
+                placeholder="Type or paste a question (e.g., Put these steps in order)..."
+              />
+            </div>
+
+            <hr className="unified-card-divider" />
+
+            <div className="unified-card-section">
+              <div className="unified-card-section-header">
+                <span className="unified-card-label">
+                  Correct Sequence Steps
+                </span>
+                <button
+                  type="button"
+                  className="btn-stationery"
+                  style={{
+                    minHeight: '30px',
+                    padding: '0 10px',
+                    fontSize: 'var(--text-xs)',
+                  }}
+                  onClick={() => setOrderedItems((prev) => [...prev, ''])}
+                >
+                  <PlusIcon size={14} />
+                  <span>Add step</span>
+                </button>
+              </div>
+
+              <div className="poly-row-list">
+                {orderedItems.map((step, idx) => (
+                  <div key={idx} className="poly-row">
+                    <span className="mcq-index-badge">{idx + 1}.</span>
+                    <input
+                      type="text"
+                      className="input-stationery"
+                      value={step}
+                      onChange={(e) => {
+                        const next = [...orderedItems]
+                        next[idx] = e.target.value
+                        setOrderedItems(next)
+                      }}
+                      placeholder={`Step ${idx + 1}...`}
+                      aria-label={`Step ${idx + 1}`}
+                    />
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        minWidth: '34px',
+                        fontSize: 'var(--text-sm)',
+                        fontWeight: 800,
+                      }}
+                      disabled={idx === 0}
+                      aria-label={`Move step ${idx + 1} up`}
+                      title="Move up"
+                      onClick={() => moveOrderStep(idx, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        minWidth: '34px',
+                        fontSize: 'var(--text-sm)',
+                        fontWeight: 800,
+                      }}
+                      disabled={idx === orderedItems.length - 1}
+                      aria-label={`Move step ${idx + 1} down`}
+                      title="Move down"
+                      onClick={() => moveOrderStep(idx, 1)}
+                    >
+                      ↓
+                    </button>
+                    {orderedItems.length > 2 && (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        style={{
+                          width: '34px',
+                          height: '34px',
+                          minWidth: '34px',
+                        }}
+                        aria-label={`Remove step ${idx + 1}`}
+                        onClick={() =>
+                          setOrderedItems((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                      >
+                        <CloseIcon size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* FORMAT: MATCH PAIRS */}
+        {cardFormat === 'match' && (
+          <>
+            <div className="unified-card-section">
+              <label
+                className="unified-card-label"
+                htmlFor="poly-match-prompt"
+              >
+                Topic Prompt
+              </label>
+              <input
+                id="poly-match-prompt"
+                type="text"
+                className="input-stationery"
+                value={questionPrompt}
+                onChange={(e) => setQuestionPrompt(e.target.value)}
+                placeholder="Type a topic prompt (e.g., Match each term with its definition)..."
+              />
+            </div>
+
+            <hr className="unified-card-divider" />
+
+            <div className="unified-card-section">
+              <div className="unified-card-section-header">
+                <span className="unified-card-label">
+                  Term ↔ Definition Pairs
+                </span>
+                <button
+                  type="button"
+                  className="btn-stationery"
+                  style={{
+                    minHeight: '30px',
+                    padding: '0 10px',
+                    fontSize: 'var(--text-xs)',
+                  }}
+                  onClick={() =>
+                    setMatchPairs((prev) => [...prev, { left: '', right: '' }])
+                  }
+                >
+                  <PlusIcon size={14} />
+                  <span>Add pair</span>
+                </button>
+              </div>
+
+              <div className="poly-row-list">
+                {matchPairs.map((pair, idx) => (
+                  <div key={idx} className="poly-pair-row">
+                    <input
+                      type="text"
+                      className="input-stationery"
+                      value={pair.left}
+                      onChange={(e) => {
+                        const next = [...matchPairs]
+                        next[idx] = { ...next[idx], left: e.target.value }
+                        setMatchPairs(next)
+                      }}
+                      placeholder={`Term ${idx + 1}...`}
+                      aria-label={`Pair ${idx + 1} term`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontWeight: 800,
+                        color: 'var(--ink-muted)',
+                      }}
+                    >
+                      ↔
+                    </span>
+                    <input
+                      type="text"
+                      className="input-stationery"
+                      value={pair.right}
+                      onChange={(e) => {
+                        const next = [...matchPairs]
+                        next[idx] = { ...next[idx], right: e.target.value }
+                        setMatchPairs(next)
+                      }}
+                      placeholder={`Definition ${idx + 1}...`}
+                      aria-label={`Pair ${idx + 1} definition`}
+                    />
+                    {matchPairs.length > 2 ? (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        style={{
+                          width: '34px',
+                          height: '34px',
+                          minWidth: '34px',
+                        }}
+                        aria-label={`Remove pair ${idx + 1}`}
+                        onClick={() =>
+                          setMatchPairs((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                      >
+                        <CloseIcon size={14} />
+                      </button>
+                    ) : (
+                      <span style={{ width: '34px' }} aria-hidden="true" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* FORMAT: TRUE OR FALSE */}
+        {cardFormat === 'true_false' && (
+          <>
+            <div className="unified-card-section">
+              <label
+                className="unified-card-label"
+                htmlFor="poly-tf-statement"
+              >
+                Statement
+              </label>
+              <textarea
+                ref={questionInputRef}
+                id="poly-tf-statement"
+                className="unified-card-textarea"
+                value={questionPrompt}
+                onChange={(e) => setQuestionPrompt(e.target.value)}
+                placeholder="Type or paste a statement to judge as True or False..."
+              />
+            </div>
+
+            <hr className="unified-card-divider" />
+
+            <div className="unified-card-section">
+              <span className="unified-card-label">Correct Answer</span>
+              <div
+                className="tf-toggle-grid"
+                role="radiogroup"
+                aria-label="Statement truth value"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isTrueAnswer}
+                  className="tf-toggle-pill"
+                  data-value="true"
+                  data-selected={isTrueAnswer ? 'true' : 'false'}
+                  onClick={() => setIsTrueAnswer(true)}
+                >
+                  {isTrueAnswer && <CheckIcon size={16} />}
+                  <span>True</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!isTrueAnswer}
+                  className="tf-toggle-pill"
+                  data-value="false"
+                  data-selected={!isTrueAnswer ? 'true' : 'false'}
+                  onClick={() => setIsTrueAnswer(false)}
+                >
+                  {!isTrueAnswer && <CheckIcon size={16} />}
+                  <span>False</span>
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Unified Card Footer: Format Dropdown (bottom-left) + Clear Draft Trash (bottom-right) */}
+        <div
+          className={`unified-card-footer${formatMenuOpen ? ' dropdown-elevated' : ''}`}
+        >
+          <div
+            className="mode-switcher-wrap"
+            data-open={formatMenuOpen ? 'true' : 'false'}
+            ref={formatMenuRef}
+          >
+            <button
+              type="button"
+              className="mode-switcher-pill"
+              aria-haspopup="menu"
+              aria-expanded={formatMenuOpen}
+              aria-label={`Card format: ${activeFormatMeta.shortLabel}`}
+              onClick={() => setFormatMenuOpen((v) => !v)}
+            >
+              <span>{activeFormatMeta.shortLabel}</span>
+              <ChevronDownIcon size={14} />
+            </button>
+
+            {formatMenuOpen && (
+              <div
+                className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
+                role="menu"
+                aria-label="Select card format"
+              >
+                <div className="mode-switcher-list">
+                  {CARD_FORMATS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={cardFormat === item.id}
+                      className="mode-switcher-item"
+                      data-active={cardFormat === item.id ? 'true' : 'false'}
+                      onClick={() => handleChooseFormat(item.id)}
+                    >
+                      <span>{item.label}</span>
+                      {cardFormat === item.id && <CheckIcon size={14} />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ width: '36px', height: '36px', minWidth: '36px' }}
+            disabled={!hasDraft}
+            onClick={resetDraft}
+            aria-label="Clear card draft"
+            title="Clear draft"
+          >
+            <TrashIcon size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Action Row Below Unified Card */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: 'var(--space-3)',
+        }}
+      >
+        {onCancel && (
+          <button type="button" className="btn-stationery" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn-pudding"
+          disabled={!canSubmit}
+          onClick={() => void handleSubmit()}
+        >
+          {submitIcon === 'check' ? (
+            <CheckIcon size={18} />
+          ) : (
+            <PlusIcon size={18} />
+          )}
+          <span>{submitLabel}</span>
+          <span className="keycap">Ctrl+↵</span>
+        </button>
+      </div>
+
+      {aiSettingsOpen && (
+        <AiSettingsModal onClose={() => setAiSettingsOpen(false)} />
+      )}
+    </div>
+  )
+}

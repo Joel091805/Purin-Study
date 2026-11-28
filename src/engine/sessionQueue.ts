@@ -1,4 +1,5 @@
 import type { Concept, ReviewRating } from '../db/schema'
+import type { CardScope } from '../platform'
 
 export interface QueueItem {
   /** Unique key per occurrence in the session queue */
@@ -26,28 +27,56 @@ export interface SessionState {
 
 const REINSERT_SLOTS_AHEAD = 3
 
+function shuffleArray<T>(items: readonly T[]): T[] {
+  const result = [...items]
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const tmp = result[i]
+    result[i] = result[j]
+    result[j] = tmp
+  }
+  return result
+}
+
 export function createSessionState(
   deckId: string,
   concepts: Concept[],
   now = Date.now(),
   includeAllIfNoneDue = false,
+  scope?: CardScope,
 ): SessionState {
-  const dueConcepts = concepts.filter((c) => c.due <= now)
-  const selected =
-    dueConcepts.length > 0
-      ? dueConcepts
-      : includeAllIfNoneDue
-        ? concepts
-        : []
+  let ordered: Concept[]
 
-  // Sort: overdue/due earlier first, then higher lapses, then newest created
-  const sorted = [...selected].sort((a, b) => {
-    if (a.due !== b.due) return a.due - b.due
-    if (a.lapses !== b.lapses) return b.lapses - a.lapses
-    return a.createdAt - b.createdAt
-  })
+  if (scope === 'all') {
+    ordered = [...concepts].sort((a, b) => a.createdAt - b.createdAt)
+  } else if (scope === 'shuffle_all') {
+    ordered = shuffleArray(concepts)
+  } else if (scope === 'due') {
+    ordered = concepts
+      .filter((c) => c.due <= now)
+      .sort((a, b) => {
+        if (a.due !== b.due) return a.due - b.due
+        if (a.lapses !== b.lapses) return b.lapses - a.lapses
+        return a.createdAt - b.createdAt
+      })
+  } else {
+    const dueConcepts = concepts.filter((c) => c.due <= now)
+    const selected =
+      dueConcepts.length > 0
+        ? dueConcepts
+        : includeAllIfNoneDue
+          ? concepts
+          : []
 
-  const items: QueueItem[] = sorted.map((concept, idx) => ({
+    // Sort: overdue/due earlier first, then higher lapses, then newest created
+    ordered = [...selected].sort((a, b) => {
+      if (a.due !== b.due) return a.due - b.due
+      if (a.lapses !== b.lapses) return b.lapses - a.lapses
+      return a.createdAt - b.createdAt
+    })
+  }
+
+  const items: QueueItem[] = ordered.map((concept, idx) => ({
     entryId: `${concept.id}_init_${idx}`,
     conceptId: concept.id,
     sessionLapses: 0,
@@ -60,7 +89,7 @@ export function createSessionState(
     items,
     currentIndex: 0,
     clearedConceptIds: [],
-    initialConceptCount: sorted.length,
+    initialConceptCount: ordered.length,
     streak: 0,
     totalReviews: 0,
     puddingBreakActive: false,

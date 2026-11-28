@@ -9,7 +9,25 @@ export type ExtractionLens =
 
 export type ReviewRating = 1 | 2 | 3 | 4
 
-export type RenderMode = 'mcq' | 'cloze' | 'typed'
+export type TestMode =
+  | 'qa'
+  | 'mcq'
+  | 'fill_blanks'
+  | 'match_pairs'
+  | 'true_false'
+  | 'order_items'
+  | 'image_question'
+
+export type CardFormat =
+  | 'qa'
+  | 'mcq'
+  | 'cloze'
+  | 'order'
+  | 'match'
+  | 'true_false'
+  | 'image'
+
+export type RenderMode = TestMode | 'cloze' | 'typed'
 
 export interface Deck {
   id: string
@@ -29,7 +47,12 @@ export interface Concept {
   coreTerm: string
   questionPrompt: string
   idealAnswer: string
-  clozeSentence: string // Must contain {{c1::target}} when used in Cloze mode
+  imageDataUrl?: string // Optional attached image for Image question mode
+  cardFormat?: CardFormat // Optional native authoring format
+  orderedItems?: string[] // Ordered sequence steps for 'order' format
+  matchPairs?: Array<{ left: string; right: string }> // Term-definition pairs for 'match' format
+  isTrueAnswer?: boolean // Truth value for 'true_false' statement cards
+  clozeSentence: string // Optional {{c1::target}} sentence
   plausibleDistractors: string[] // 3 realistic misconceptions for MCQ
   remediationNote: string // 1-2 sentence hint shown on miss
   cognitiveLevel: CognitiveLevel

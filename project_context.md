@@ -11,8 +11,25 @@
   * **Phase 1 — "Soul Anchor" UI, Core State Machine & Manual Studio**
   * **Phase 2 — Full Pompompurin Shell, Recall Ladder & Tactile Polish**
   * **Phase 2.5 — Visual & Mobile Polish**
-* **Next Up:** **Phase 3 — Any-File Ingestion & Mandatory Free-Tier AI Pipeline** (not started yet)
-* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 2.5 edits.
+  * **Phase 2.6 — Gizmo-Style Information Architecture Refactor & QA Bug Fixes**
+  * **Phase 2.7 — Gizmo Test Mode Selector & Anki-Bloat Removal**
+  * **Phase 2.8 — Full-Screen Desktop Layout, Gizmo Mode Dropdown & Complete Delete/Deck Management**
+  * **Phase 2.9 — Dropdown Z-Index Fix, Full-Size Polymorphic Card Workspace & Highlight-to-Answer**
+  * **Phase 2.9.1 — Test Mode Dropdown Polish & Card Creator Cleanup**
+  * **Phase 2.9.2 — Study Stage Spacing, Mode-Specific Layouts & Mobile Sheet Fix**
+  * **Phase 2.9.4 — Gizmo Quiz Settings Modal & Auto-Filled Multiple Choice Distractors**
+  * **Phase 2.9.5 — Gizmo Answer Highlighting & Typed Q&A Active Recall**
+  * **Phase 3 — Any-File Ingestion & Mandatory $0-Cost Free-Tier AI Pipeline**
+  * **Phase 3.1 — Valid Gemini Free-Tier Model IDs & Phase 3 UX/Mobile Polish**
+  * **Phase 3.2 — Gemini 3.5 Model Routing, Zero-RPD Key Validation & Clean Error Formatting**
+  * **Phase 3.3 — Single-Shot First Extraction & Macro-Chunk Deduplication**
+  * **Phase 3.4 — Comprehensive Reviewer Coverage & Per-Card Chapter Provenance**
+  * **Phase 3.5 — Chapter-Aware Macro-Batching & 100% Reviewer Item Coverage**
+  * **Phase 3.6 — 100% Verbatim Reviewer Importer, Column-Aware PDF Extraction & Fast AI Timeout Failover**
+  * **Phase 4 — Feynman "Teach-Back" Mode, Weekly "Boss Rounds", JSON Deck Export/Import & Optional Firebase Cloud Sync**
+  * **Phase 4.5 — Multi-User Deck Share Codes, Zero-Config Firebase Sign-In & Production PWA Hosting Setup**
+* **Next Up:** **Phase 5 — Native App Packaging (Capacitor)** (not started yet)
+* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 4.5 edits.
 
 ---
 
@@ -25,11 +42,11 @@
 | **PWA** | `vite-plugin-pwa` | `^2.0.0` | Workbox SW generation (`registerSW.js`, `manifest.webmanifest`) |
 | **Local Database** | `dexie`, `dexie-react-hooks` | `^4.4.7`, `^4.4.0` | Wired in Phase 1 (`src/db/schema.ts`, `src/db/dexie.ts`, `useLiveQuery`) |
 | **Spaced Repetition** | `ts-fsrs` | `^6.0.1` | Wired in Phase 1 (`src/engine/fsrsScheduler.ts` + interval previews) |
-| **AI & Validation** | `@google/genai`, `zod` | `^3.6.1`, `^4.6.7` | Installed; extraction pipeline to be wired in Phase 3 |
+| **AI & Validation** | `@google/genai`, `zod` | `^3.6.1`, `^4.6.7` | Wired in Phase 3 (`src/ai/` free-tier extraction & card enrichment) |
+| **Client File Parsers** | `pdfjs-dist`, `mammoth`, `jszip` | `^6.5.438`, `^1.13.0`, `^3.10.2` | Wired in Phase 3 (`src/parsers/` offline PDF, DOCX, PPTX, TXT/MD/CSV & image ingestion) |
+| **Optional Cloud Sync** | `firebase` | `^13.4.0` | Wired in Phase 4 (`src/platform/backupSync.ts` strictly modular `firebase/app`, `firebase/auth`, `firebase/firestore`) |
 
 ### Deferred Dependencies (Not Installed Yet)
-* **Phase 3 (File Parsers):** `pdfjs-dist`, `mammoth`, `jszip`
-* **Phase 4 (Cloud Sync):** `firebase`
 * **Phase 5 (Native App):** `@capacitor/core`, `@capacitor/ios`, `@capacitor/android`, `@capacitor/haptics`
 
 ---
@@ -121,6 +138,259 @@
    * Grouped optional fields (**Core Term**, **Pudding Break Hint**, **Cloze Sentence**) in [`src/components/ManualDeckStudio.tsx`](src/components/ManualDeckStudio.tsx) behind a collapsible **Advanced (Cloze & Hint)** toggle (`.btn-advanced-toggle`) so **Save & Next Card** stays visible above the fold on mobile.
    * Added `@media (min-width: 900px)` rules keeping `ActiveRecallStage` centered at `640px` while widening `StudyHub`, `ManualDeckStudio`, and `StatsView` to `920px` (`.purin-stage--wide`), with a 2-column `.deck-folder-grid` on Decks and a side-by-side `.studio-workbench-grid` (Quick Card form + sticky Live Flashcard Preview) in Studio.
 
+## 3.8. Changes Made in Phase 2.6 (Gizmo-Style IA Refactor & QA Bug Fixes)
+
+1. **QA Fix — Empty Seeded Deck Repair (`src/db/dexie.ts`):**
+   * Upgraded `seedSampleDeckIfEmpty()` to verify whether `"Networking 2 — OSPF & VLANs"` actually has concepts in `db.concepts` (rather than stopping at `db.decks.count() > 0`). If the sample deck exists with `0` concepts, it transactionally populates the 6 OSPF/VLAN sample concepts while remaining idempotent once cards exist.
+2. **2-Tab Navigation + Full-Screen Study Overlay (`src/App.tsx`, `src/components/ActiveRecallStage.tsx`):**
+   * Simplified top-level desktop and mobile navigation from 4 tabs (`Study | Decks | Studio | Stats`) to **2 tabs**: **`Decks`** (Home) and **`Stats`**, alongside top-chrome audio mute and Day/Night theme toggles.
+   * Converted `ActiveRecallStage` into a **full-screen study overlay** launched from a deck or the daily review banner, with a top-left `CloseIcon` (`X`) returning directly to the previous screen (eliminating the empty `Study` tab dead-end). Updated `persistReviewOutcome()` to log against `currentConcept.deckId` so cross-deck Daily Review sessions persist accurately.
+3. **Unified Deck-Centric Flow (`src/components/StudyHub.tsx`, `src/components/DeckDetailView.tsx`):**
+   * Refactored [`src/components/StudyHub.tsx`](src/components/StudyHub.tsx) into a compact daily header card (with `PeekingPurinHead` + `PeekingPurinPaws`, daily streak, due count, inline **New Deck** creator, and **Review Due Cards** CTA when `dueCount > 0`) above the clickable **Deck Folder Card** grid, replacing raw `0.0d / 21d` decimals with **Mastery %** (`Math.min(100, Math.round((avgStability / 21) * 100))`).
+   * Created [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx) with a top `← All Decks` button, deck title, subject tag, **Mastery %** progress bar, primary **Study Now** + **+ Add Cards** action row, and the full deck **Card List** with inline Edit (`InlineCardEditorModal`) and Delete actions on every card.
+4. **Contextual Card Creator (`src/components/AddCardsModal.tsx`):**
+   * Replaced `src/components/ManualDeckStudio.tsx` with [`src/components/AddCardsModal.tsx`](src/components/AddCardsModal.tsx) (pre-bound to the active `deckId`, removing the global `<select>` dropdown, right-hand Live Preview pane, and duplicate `Ctrl+↵` badges).
+   * Features **Quick Card** and **Bulk Paste** mode pills (structured via `ADD_CARD_MODES` so a Phase 3 **Import File** pill slots in cleanly) and student-friendly labels (**Question**, **Answer**, and collapsible **Optional: Topic Tag, Hint & Cloze**) so **Save & Add Another** (`Ctrl/Cmd + Enter`) stays visible above the fold on mobile.
+5. **Visual Breathing Room & Border Hierarchy (`src/styles/primitives.css`, `src/components/StatsView.tsx`, `src/components/InlineCardEditorModal.tsx`):**
+   * Defined `--border-caramel` (`#DEC39A` Day / `#543D2E` Night) and introduced `.surface-panel` and `.card-list-row` with `1.5px solid var(--border-caramel)` and no drop shadow for passive layout containers (KPI stat cards, form wrappers, deck headers, and card list rows), reserving heavy `2px solid var(--border-ink-color)` + hard offset shadows (`0 4px 0`) strictly for interactive buttons and active study flashcards.
+
+## 3.9. Changes Made in Phase 2.7 (Gizmo Test Mode Selector & Anki-Bloat Removal)
+
+1. **User-Selected Test Modes Engine (`src/engine/testModes.ts`, `src/db/schema.ts`, `src/db/dexie.ts`):**
+   * Removed automatic `stability`-based mode switching (`src/engine/recallLadder.ts`) and replaced it with [`src/engine/testModes.ts`](src/engine/testModes.ts), supporting 7 user-selectable `TestMode` options: **Q&A (Default)** (`qa`), **Multiple Choice** (`mcq`), **Fill the blanks** (`fill_blanks`), **Match pairs** (`match_pairs`), **True or False** (`true_false`), **Order items** (`order_items`), and **Image question** (`image_question`).
+   * Added optional `imageDataUrl?: string` to `Concept` in [`src/db/schema.ts`](src/db/schema.ts) and wired it into `NewConceptDraft`, `buildNewConcept()`, and `updateConceptContent()` in [`src/db/dexie.ts`](src/db/dexie.ts). Expanded `RenderMode` to include all `TestMode` values while staying backward-compatible with existing `ReviewLog` entries.
+   * Updated [`src/components/StatsView.tsx`](src/components/StatsView.tsx) and [`src/components/StudyHub.tsx`](src/components/StudyHub.tsx) to import `MASTERY_STABILITY_DAYS` from `testModes.ts`, replacing the old Recall Ladder distribution section with **Card Mastery Breakdown** (`New & Learning`, `Familiar`, `Mastered`).
+2. **Gizmo-Style Test Mode Selector & Quick Mode Switcher (`src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`, `src/App.tsx`):**
+   * Added **"How do you want to test yourself?"** radio selector styled in the Pompompurin stationery theme directly on [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx), passing the chosen `TestMode` when launching **Study Now**.
+   * Added a quick mode switcher pill (`.mode-switcher-pill` + popover menu) inside [`src/components/ActiveRecallStage.tsx`](src/components/ActiveRecallStage.tsx) so learners can switch between all 7 test modes mid-session.
+3. **2-Button Binary Dock & Auto-Graded Interactive Quiz Modes (`src/components/ActiveRecallStage.tsx`, `src/styles/primitives.css`):**
+   * Eliminated the 4-button `Again / Hard / Good / Easy` rating dock and all raw day-interval counters (`10m`, `8d`, `9d`, `13d`).
+   * For **Q&A (Default)** and **Image question** flip cards, rendered only **2 tactile buttons** (`.rating-grid--binary`): **Still Learning** (FSRS rating `1` + Pudding Break) and **Got It!** (FSRS rating `3`).
+   * For **Multiple Choice**, **Fill the blanks**, **Match pairs**, **True or False**, and **Order items**, answers are **auto-graded immediately**—persisting FSRS rating `3` and auto-advancing on correct recall, or persisting rating `1` and unfolding the inline Pudding Break drawer on miss.
+4. **Essential-Only Manual Card Creation (`src/components/AddCardsModal.tsx`, `src/components/InlineCardEditorModal.tsx`, `src/assets/purin/NavIcons.tsx`):**
+   * Stripped the `Optional: Topic Tag, Hint & Cloze` accordion, `Topic Tag`, `Hint`, `Cloze Sentence`, and `Wrap {{c1::word}}` button completely from both [`src/components/AddCardsModal.tsx`](src/components/AddCardsModal.tsx) and [`src/components/InlineCardEditorModal.tsx`](src/components/InlineCardEditorModal.tsx).
+   * Kept only **Question**, **Answer**, and an optional **Attach Image** button (with `ImageIcon`, thumbnail preview, and remove/replace controls) alongside the **Bulk Paste** tab.
+
+## 3.10. Changes Made in Phase 2.8 (Full-Screen Desktop Layout, Gizmo Mode Dropdown & Complete Delete/Deck Management)
+
+1. **Full-Screen Desktop Layout (`src/styles/primitives.css`):**
+   * Widened `.purin-stage--wide` and `.purin-top-chrome` on desktop (`@media (min-width: 1024px)`) from `920px` to `min(1360px, 94vw)` so `StudyHub`, `DeckDetailView`, and `StatsView` utilize full desktop screen real estate cleanly.
+   * Updated `.deck-folder-grid` to scale across **3 columns** on wide desktop (`repeat(auto-fill, minmax(320px, 1fr))`).
+   * Kept `ActiveRecallStage` centered at `max-width: 720px` (`.study-overlay-shell .purin-top-chrome--study`, `.purin-stage`, `.purin-bottom-dock`) for optimal reading ergonomics during active study sessions.
+2. **Gizmo Compact Test Mode Dropdown (`src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`, `src/styles/primitives.css`):**
+   * Removed the 7-box "How do you want to test yourself?" radio card wall from [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx) and replaced it with a compact, tactile **Test Mode Dropdown (`Mode: Q&A (Default) ▾`)** positioned right beside **Study Now**, supporting all 7 modes with image counts and active checkmarks.
+   * Mirrored the `Mode: <Label> ▾` dropdown format in the top bar of [`src/components/ActiveRecallStage.tsx`](src/components/ActiveRecallStage.tsx).
+3. **Gizmo Unified Card Authoring Box (`src/components/AddCardsModal.tsx`, `src/components/InlineCardEditorModal.tsx`, `src/styles/primitives.css`):**
+   * Replaced the two separate textareas in [`src/components/AddCardsModal.tsx`](src/components/AddCardsModal.tsx) with **one unified stationery card container** (`.unified-card-box`) separated by a subtle dashed divider (`Question` on top with a top-right `Photo` button, `Answer` on bottom).
+   * Added a compact **Card Format / Test Mode dropdown** in the bottom-left footer and a **Clear Draft** button (`TrashIcon`) in the bottom-right footer, with **`Save Card (Ctrl+↵)`** below and the **Bulk Paste** mode toggle at the top.
+   * Replaced hardcoded OSPF networking placeholders with generic `"Type or paste a question..."` and `"Type or paste an answer..."` across card authoring and editing modals.
+4. **Complete Delete & Deck Management (`src/db/dexie.ts`, `src/components/StudyHub.tsx`, `src/components/DeckDetailView.tsx`, `src/assets/purin/NavIcons.tsx`):**
+   * Added transactional `deleteDeckCascade(deckId)` (deletes deck, `concepts`, and `reviewLogs` in one Dexie transaction), `renameDeck(deckId, title)`, `deleteAllConceptsInDeck(deckId)`, and `resetDeckProgress(deckId)` (resets FSRS fields back to `State.New` without deleting cards) in [`src/db/dexie.ts`](src/db/dexie.ts).
+   * Added `TrashIcon`, `ResetIcon`, and `MoreIcon` (`2.5px` rounded stroke) to [`src/assets/purin/NavIcons.tsx`](src/assets/purin/NavIcons.tsx).
+   * Surfaced **Rename Deck**, **Reset Progress**, **Clear All Cards**, and **Delete Deck** (with clean stationery confirmation dialogs) in a **Manage** menu on [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx), plus a quick delete button with confirmation dialog on each deck folder card in [`src/components/StudyHub.tsx`](src/components/StudyHub.tsx).
+
+## 3.11. Changes Made in Phase 2.9 (Dropdown Z-Index Fix, Full-Size Polymorphic Card Workspace & Highlight-to-Answer)
+
+1. **Dropdown Stacking Fix & Clean Empty Deck State (`src/styles/primitives.css`, `src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`):**
+   * Added `.dropdown-elevated` (`position: relative; z-index: 60`) and elevated `.mode-switcher-menu` to `z-index: 100` so `Mode: Q&A (Default) ▾`, `Manage ▾`, and card-format menus always paint above sibling `.surface-panel.anim-pop-in` containers and cards, with click-outside and `Escape` dismissal across all dropdowns.
+   * Kept `Study Now` disabled when `concepts.length === 0` and removed the duplicate `+ Add Cards` button inside the Sleeping Purin empty-deck card in [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx) so there is one clear `+ Add Cards` CTA.
+2. **Structured Card Schema, Dexie Helpers & Native Study Renderer (`src/db/schema.ts`, `src/db/dexie.ts`, `src/engine/testModes.ts`, `src/components/ActiveRecallStage.tsx`):**
+   * Exported `CardFormat` (`'qa' | 'mcq' | 'cloze' | 'order' | 'match' | 'true_false' | 'image'`) and added optional `cardFormat`, `orderedItems`, `matchPairs`, and `isTrueAnswer` fields to `Concept` in [`src/db/schema.ts`](src/db/schema.ts), wired through `NewConceptDraft`, `buildNewConcept()`, and `updateConceptContent()` in [`src/db/dexie.ts`](src/db/dexie.ts).
+   * Added `CARD_FORMATS`, `resolveEffectiveTestMode()`, and `buildConceptMatchPairsBoard()` in [`src/engine/testModes.ts`](src/engine/testModes.ts) and updated [`src/components/ActiveRecallStage.tsx`](src/components/ActiveRecallStage.tsx) so structured cards (`order`, `match`, `true_false`, `mcq`, `cloze`, `image`) render natively in default mode while preserving session-wide mode overrides.
+3. **Full-Width Add Cards Workspace (`src/components/AddCardsWorkspace.tsx`, `src/components/DeckDetailView.tsx`):**
+   * Replaced `AddCardsModal.tsx` with [`src/components/AddCardsWorkspace.tsx`](src/components/AddCardsWorkspace.tsx) (`max-width: 1120px` desktop container with `24px` card padding; full-screen sheet on mobile), single **`← Back to Deck`** header button, prominent **`Save Card (Ctrl+↵)`** action, three tabs (**Quick Card**, **Highlight Notes**, **Bulk Paste** — ready for Phase 3 **Import File**), and a live **Recently Added in This Session** sidebar/panel.
+4. **Shared Polymorphic Card Form (`src/components/PolymorphicCardForm.tsx`, `src/components/InlineCardEditorModal.tsx`):**
+   * Built [`src/components/PolymorphicCardForm.tsx`](src/components/PolymorphicCardForm.tsx) shared by both [`src/components/AddCardsWorkspace.tsx`](src/components/AddCardsWorkspace.tsx) and [`src/components/InlineCardEditorModal.tsx`](src/components/InlineCardEditorModal.tsx), dynamically morphing the unified Gizmo-style stationery card box across **Q&A**, **Multiple Choice**, **Fill the blanks**, **Order items**, **Match pairs**, **True or False**, and **Image question** (with click/drag/paste image dropzone).
+5. **Gizmo-Style "Highlight-to-Answer" (`src/components/HighlightNoteEditor.tsx`):**
+   * Built [`src/components/HighlightNoteEditor.tsx`](src/components/HighlightNoteEditor.tsx) used in both the **Highlight Notes** tab and the **Fill the blanks** card format, rendering text as interactive word tokens with warm custard highlighter styling (`#FDECC8` fill + `2px` `#F6C445` bottom border), desktop mouse drag-selection, mobile tap-to-toggle, automatic adjacent-word phrase merging, and one-click **`Create X Cards from Highlights`** generation into Dexie.
+
+## 3.12. Changes Made in Phase 2.9.1 (Test Mode Dropdown Polish & Card Creator Cleanup)
+
+1. **Unified `2.5px`-Stroke Test Mode Icons (`src/assets/purin/NavIcons.tsx`, `src/assets/purin/index.ts`):**
+   * Added `QaModeIcon`, `McqModeIcon`, `FillBlanksIcon`, `MatchPairsIcon`, `TrueFalseIcon`, and `OrderItemsIcon` matching the Purin rounded `2.5px`-stroke SVG kit alongside `ImageIcon`, and exported them from [`src/assets/purin/index.ts`](src/assets/purin/index.ts).
+2. **Test Mode Dropdown Polish (`src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`, `src/styles/primitives.css`):**
+   * **Trigger-to-Menu Width Alignment:** Added `.mode-switcher-wrap--toolbar` and `.mode-switcher-menu--match-trigger` so the `Mode: Q&A (Default) ▾` trigger sits as a compact pill beside **Study Now** on desktop (and full-width on narrow mobile) with its open popover matching the trigger width symmetrically.
+   * **Mobile Height Overflow & Corner Clipping Fix:** Set `overflow: hidden` on the outer `.mode-switcher-menu` container and moved `max-height: min(65vh, 420px); overflow-y: auto; overscroll-behavior: contain;` with thin caramel scrollbar styling onto an inner `.mode-switcher-list` wrapper so all 7 options fit cleanly inside `390×844` mobile viewports and scrollbars never overlap the rounded `2px` border.
+   * **Left Mode Icons & Image-Only Disabling:** Rendered each mode's `2.5px`-stroke icon on the left side of every option row in both [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx) and [`src/components/ActiveRecallStage.tsx`](src/components/ActiveRecallStage.tsx). Kept all 6 standard test modes (`Q&A`, `Multiple Choice`, `Fill the blanks`, `Match pairs`, `True or False`, `Order items`) permanently enabled at full contrast regardless of card count, disabling only **Image question** when `imageCount === 0` (while keeping **Study Now** disabled when `concepts.length === 0`).
+3. **Card Creator Cleanup (`src/components/PolymorphicCardForm.tsx`):**
+   * **Fill Blanks:** Removed `OPTIONAL QUESTION / CONTEXT` so only the sentence input and interactive `HighlightNoteEditor` word-blanking highlighter remain, deriving `questionPrompt` automatically from the blanked sentence on save.
+   * **True / False:** Removed `OPTIONAL EXPLANATION (SHOWN ON PUDDING BREAK)` so only the **Statement** input and **True / False** toggle buttons remain, preserving `remediationNote` in `src/db/schema.ts` and existing card records for Phase 3 AI extraction.
+
+## 3.13. Changes Made in Phase 2.9.2 (Study Stage Spacing, Mode-Specific Layouts & Mobile Sheet Fix)
+
+1. **Content-Hugging, Optically Centered Flashcard Stage (`src/styles/primitives.css`, `src/styles/animations.css`, `src/components/ActiveRecallStage.tsx`):**
+   * Vertically centered the study flashcard inside `.study-overlay-shell .purin-stage` (`display: flex; flex-direction: column; justify-content: center; gap: 20px;`) and converted `.flip-card` / `.flip-face` (using a `grid-template-areas: "face"` stack) and `.study-quiz-card` to natural content-hugging proportions (`min-height: clamp(250px, 36dvh, 320px); height: auto; padding: clamp(20px, 4vw, 32px);`).
+   * Added `.study-prompt-centered` (`text-align: center; font-size: clamp(1.2rem, 2.4vw, 1.65rem); line-height: 1.45; max-width: 46ch; margin-inline: auto;`) for optically centered prompts across `Q&A`, `True or False`, `Fill the blanks`, `Multiple Choice`, and `Image question`.
+   * Removed the duplicate bottom-right `E Edit` footer bar from the flashcard front face so only the top-right pencil edit button remains (keeping the desktop `E` shortcut active), and hid `.keycap` badges automatically on touch devices via `@media (hover: none)`.
+2. **Mode-Specific Internal Spacing for All 7 Test Types (`src/components/ActiveRecallStage.tsx`, `src/styles/primitives.css`):**
+   * **Q&A (Default):** Centered prompt on front; back shows subtly muted question (`0.9rem`, `.qa-back-question`), `1.5px` dashed caramel divider (`margin: 16px 0`, `.qa-back-divider`), and centered answer below (`.qa-back-answer`).
+   * **Multiple Choice:** Centered question prompt (`margin-bottom: 20px`) above a `12px`-gap stack of `.mcq-option` pills (`padding: 14px 18px`) with left `A / B / C / D` badges.
+   * **Fill the blanks:** Eliminated redundant stacked answer boxes; renders the centered prompt sentence with inline `.pill-cloze` blanks, centered input (`max-width: 420px`) below, and a single consolidated `.fill-feedback-card` after grading (matcha `"Got It — Next"` if right; compact soft apricot `"Your answer: ..."` + `"Correct: ..."` box if wrong).
+   * **Match pairs:** Balanced 2-column grid (`grid-template-columns: 1fr 1fr; gap: 12px`) with equal-height `.match-tile` buttons (`min-height: 56px; padding: 12px 14px;`).
+   * **True or False:** Centered statement above two equal-width side-by-side tactile buttons (`grid-template-columns: 1fr 1fr; gap: 16px; min-height: 60px`).
+   * **Order items:** Visually separated numbered **Your Sequence** slots (`gap: 10px`) on top from the **Tap to Order** chip pool below (`margin-top: 16px; padding-top: 16px; border-top: 1.5px dashed var(--border-caramel)`).
+   * **Image question:** Centered attached image frame (`max-height: 220px; width: auto; max-width: 100%; object-fit: contain; border-radius: 12px; margin-bottom: 16px`) above the prompt.
+3. **Post-Miss Primary Button Copy (`src/components/ActiveRecallStage.tsx`):**
+   * Updated the bottom dock primary button during Pudding Break (missed card) from `"Got it — Next Card"` to **`Try Again Later`**, reserving **`Got It — Next`** strictly for correct answers.
+4. **Mobile Bottom-Sheet Mode Selector (`src/styles/primitives.css`, `src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`):**
+   * On viewports `< 768px`, open `.mode-switcher-menu` popovers render as a fixed bottom sheet (`position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 220; max-height: 72dvh;`) with a dimmed `.mode-switcher-backdrop` (`z-index: 210`), clearing `.purin-mobile-nav` without clipping while preserving standard anchored popovers on desktop (`>= 768px`).
+
+## 3.14. Changes Made in Phase 2.9.4 (Gizmo Quiz Settings Modal & Auto-Filled Multiple Choice Distractors)
+
+1. **Gizmo-Style `Quiz Settings` Modal & `localStorage` Persistence (`src/platform/quizSettings.ts`, `src/components/QuizSettingsModal.tsx`, `src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`, `src/App.tsx`, `src/styles/primitives.css`):**
+   * Added [`src/platform/quizSettings.ts`](src/platform/quizSettings.ts) (`QuizSettings`, `QuestionStylePreference`, `CardScope`, `loadQuizSettings()`, `saveQuizSettings()`) persisted under `localStorage` key `purin_quiz_settings_v1` and exported from [`src/platform/index.ts`](src/platform/index.ts).
+   * Added unified `2.5px`-stroke `SettingsIcon` (gear) and `SparklesIcon` to [`src/assets/purin/NavIcons.tsx`](src/assets/purin/NavIcons.tsx) and [`src/assets/purin/index.ts`](src/assets/purin/index.ts).
+   * Built [`src/components/QuizSettingsModal.tsx`](src/components/QuizSettingsModal.tsx) (bottom sheet on mobile `< 768px`, centered `.card-stationery` modal on desktop `>= 768px`) with two Gizmo-style radio groups:
+     * **Preferred question style:** `Mixed` (authored `cardFormat`, or blends `qa`, `mcq`, `fill_blanks`, and `true_false` for general cards), `Multiple choice only`, `Typing preferred` (typed `Q&A` with fuzzy grading via `evaluateTypedQa()` + `Fill the blanks`), and `Flashcards only` (classic 3D flip cards with `Still Learning` / `Got It!`).
+     * **Card scope (Spaced repetition):** `All cards (N)`, `Shuffle all cards (N)`, and `Due cards (N)` (`due <= now`), wired into `createSessionState()` in [`src/engine/sessionQueue.ts`](src/engine/sessionQueue.ts) with an empty-due-scope state offering 1-click fallback to `All cards`.
+   * Added a tactile **Settings (Gear)** icon button beside **Study Now** in [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx) and in the top bar of [`src/components/ActiveRecallStage.tsx`](src/components/ActiveRecallStage.tsx), applying changes immediately to active sessions.
+2. **Optional & 3-Tier Auto-Filled Multiple Choice Distractors (`src/components/PolymorphicCardForm.tsx`, `src/engine/testModes.ts`, `src/App.tsx`):**
+   * Updated the `Multiple Choice` form in [`src/components/PolymorphicCardForm.tsx`](src/components/PolymorphicCardForm.tsx) so all distractor inputs are clearly marked optional with the helper note *"Leave blank to auto-fill distractors from your deck"* and a disabled preview **`AI Distractors (Phase 3)`** badge (`SparklesIcon`).
+   * Upgraded `buildMcqChoices()` in [`src/engine/testModes.ts`](src/engine/testModes.ts) with a 3-tier offline fallback guaranteeing 4 distinct choices: (1) saved `concept.plausibleDistractors`, (2) other concepts in the same deck then across all decks in Dexie (`allConcepts` passed from `App.tsx`), and (3) deterministic offline structural distractors (perturbed numbers/dates, polarity/antonym swaps, and fallback study choices).
+
+## 3.15. Changes Made in Phase 2.9.5 (Gizmo Answer Highlighting & Typed Q&A Active Recall)
+
+1. **Answer Highlighting in Q&A & Image Authoring (`src/components/HighlightNoteEditor.tsx`, `src/components/PolymorphicCardForm.tsx`, `src/components/InlineCardEditorModal.tsx`):**
+   * Extended [`src/components/HighlightNoteEditor.tsx`](src/components/HighlightNoteEditor.tsx) with Unicode-aware word tokenization (`\p{L}\p{N}`) and an `'answer'` mode integrated into the **Answer** section of [`src/components/PolymorphicCardForm.tsx`](src/components/PolymorphicCardForm.tsx) for `qa` and `image` cards, enabling desktop drag-highlighting, mobile tap-to-toggle, and automatic adjacent-word phrase merging.
+   * Stored the clean plain-text answer in `idealAnswer` and serialized highlighted target phrases with `{{c1::...}}` markers into `clozeSentence` (leaving `clozeSentence` empty `""` when no words are highlighted so the full `idealAnswer` is graded).
+   * Restored existing `{{c1::...}}` highlights when editing `qa` or `image` cards in [`src/components/InlineCardEditorModal.tsx`](src/components/InlineCardEditorModal.tsx) while preserving any existing `remediationNote` on save.
+2. **Target Extraction & Diacritic-Safe Multi-Target Grading (`src/engine/testModes.ts`):**
+   * Exported `extractQaTargetPhrases(concept: Concept): string[]` extracting all `{{c1::...}}` highlighted phrases from `concept.clozeSentence` with fallback to `[concept.idealAnswer]`.
+   * Upgraded `normalizeForComparison()` to Unicode NFD diacritic/accent stripping (`José` ↔ `Jose`) with Unicode letter/number preservation, and upgraded `evaluateTypedQa()` to grade typed answers against `extractQaTargetPhrases(concept)` with fuzzy typo tolerance and order-independent multi-target matching (comma/`and`-separated or sliding-window sentence match), leaving `buildMcqChoices()` untouched.
+3. **Unified Typed Q&A & Flashcards-Only Study Modes (`src/components/ActiveRecallStage.tsx`):**
+   * Preserved classic 3D flip cards (`Reveal Answer` → `Still Learning` / `Got It!`) when `QuizSettings.questionStyle === 'flashcards_only'`.
+   * Rendered `qa` and `image` cards across **`Q&A (Default)`**, **`Image question`**, **`Mixed`**, and **`Typing preferred`** as **Typed Active Recall**: centered question prompt (plus image frame when attached) above an auto-focused **Type your answer...** input (`Enter` to submit), with **Don't Know** and **Check Answer** buttons in the bottom dock prior to submission.
+   * After submission, displays the full `idealAnswer` with highlighted target phrases emphasized as custard `.pill-cloze` badges, a single consolidated match/miss verdict box (without duplicate answer text), and a primary bottom dock CTA set to **Got It — Next** (FSRS rating `3`) on match or **Try Again Later** (FSRS rating `1` + Pudding Break) on miss/skip.
+
+## 3.16. Changes Made in Phase 3 (Any-File Ingestion & Mandatory $0-Cost Free-Tier AI Pipeline)
+
+1. **Offline Client File Parsers, SHA-256 Cache & Semantic Chunker (`src/parsers/`):**
+   * Installed `pdfjs-dist` (`^6.5.438`), `mammoth` (`^1.13.0`), and `jszip` (`^3.10.2`), bundling the `pdfjs-dist` worker locally via Vite `?url` import (`import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'`) for 100% offline PWA PDF parsing.
+   * [`src/parsers/documentHash.ts`](src/parsers/documentHash.ts): Web Crypto `SHA-256` hashing (`computeSha256Hex()`) with Dexie `db.cachedDocuments` lookup/persistence (`getCachedDocument()`, `saveCachedDocument()`).
+   * [`src/parsers/chunker.ts`](src/parsers/chunker.ts): `chunkDocumentSections()` splitting document sections into ~1,500–2,500 token (~6,000–9,500 character) semantic chunks preserving paragraph/slide boundaries and prepending a 2-line context header (`Source: <fileName> | Section: <sectionLabel>`).
+   * [`src/parsers/fileParsers.ts`](src/parsers/fileParsers.ts): `parseUploadedFile(file)` supporting PDF (page-by-page), DOCX (`mammoth.extractRawText`), PPTX (`jszip` + browser-native `DOMParser` reading `<a:t>` runs in numeric slide order), TXT/MD/CSV (`file.text()`), and images (`.png`, `.jpg`, `.jpeg`, `.webp`) downscaled via `<canvas>` (max `1600px`, JPEG `0.85`) for multimodal Gemini extraction.
+2. **Mandatory $0-Cost Free-Tier AI Pipeline (`src/ai/`):**
+   * [`src/ai/modelRouter.ts`](src/ai/modelRouter.ts): Strict `FreeTierModel = 'gemini-3.8-flash' | 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen'` guardrail, BYOK Google AI Studio key stored strictly in `localStorage` (`purin_gemini_api_key_v1`), lightweight key validation (`validateGeminiApiKey()`), and local-date `YYYY-MM-DD` daily free-tier RPD tracking (`purin_gemini_rpd_v1`). Never enables paid tools.
+   * [`src/ai/workerPool.ts`](src/ai/workerPool.ts): Bounded concurrent runner (`CONCURRENCY = 3`) with exponential backoff + jitter on HTTP `429` / rate-limit errors, per-section progress callbacks (`queued | processing | done | error`), and single-section retry (`runSingleWithRetry()`).
+   * [`src/ai/conceptExtractor.ts`](src/ai/conceptExtractor.ts): `@google/genai` extraction using `'gemini-3.8-flash'` with structured JSON `responseSchema`, `ExtractionLens` tailoring (`exam_prep`, `deep_mechanism`, `syntax_procedures`), strict `zod` `safeParse()` validation + 1 automatic JSON-repair retry, supporting both text chunks (`extractConceptsFromChunk()`) and multimodal image uploads (`extractConceptsFromImage()`).
+   * [`src/ai/cardEnricher.ts`](src/ai/cardEnricher.ts): `enrichManualCard()` using `'gemini-3.5-flash-lite'` with Zod validation + auto-repair to generate 3 distinct `plausibleDistractors`, a concise `remediationNote`, and `{{c1::target}}` `clozeSentence`.
+3. **AI Settings, Live-Streaming Import Tab, Distractor Auto-Fill & Metadata Preservation (`src/components/`, `src/App.tsx`, `src/db/dexie.ts`):**
+   * [`src/components/AiSettingsModal.tsx`](src/components/AiSettingsModal.tsx) & [`src/App.tsx`](src/App.tsx): Added compact **AI Key** pill (`SparklesIcon`) in the top chrome (and inside `FileImportTab`) opening a stationery modal to save/validate/clear the BYOK key and inspect today's free-tier RPD meters.
+   * [`src/components/FileImportTab.tsx`](src/components/FileImportTab.tsx) & [`src/components/AddCardsWorkspace.tsx`](src/components/AddCardsWorkspace.tsx): Added 4th **`Import File`** tab with drag-and-drop/file picker, *"Loaded from local SHA-256 cache"* badge, **Extraction Lens** selector pills, live-streaming **Staging Drawer** with per-section progress pills & **Retry** buttons, inline card editing/removal, and bulk save via `addConceptsBulk()` (`buildNewConcept()`) preserving `sourceDocHash`.
+   * [`src/components/PolymorphicCardForm.tsx`](src/components/PolymorphicCardForm.tsx): Activated **Auto-Fill Distractors** (`SparklesIcon`) on Multiple Choice cards wired to `enrichManualCard()` (`gemini-3.5-flash-lite`), populating distractors plus `remediationNote` and `clozeSentence`.
+   * [`src/db/dexie.ts`](src/db/dexie.ts) & [`src/components/InlineCardEditorModal.tsx`](src/components/InlineCardEditorModal.tsx): Updated `updateConceptContent()` and inline edit saves to preserve existing `remediationNote` and `sourceDocHash` unless explicitly overwritten.
+
+## 3.17. Changes Made in Phase 3.1 (Valid Gemini Free-Tier Model IDs & Phase 3 UX/Mobile Polish)
+
+1. **Valid Google AI Studio Free-Tier Model IDs (`src/ai/modelRouter.ts`, `src/ai/conceptExtractor.ts`, `src/ai/cardEnricher.ts`, `src/components/AiSettingsModal.tsx`, `src/components/FileImportTab.tsx`, `src/components/PolymorphicCardForm.tsx`):**
+   * Replaced placeholder model IDs (`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`) with active Google AI Studio free-tier models: `FreeTierModel = 'gemini-2.5-flash' | 'gemini-2.5-flash-lite'`.
+   * Routed document/image extraction & future mastery grading to `'gemini-2.5-flash'` (`250 RPD`) and instant card enrichment / distractors / key validation to `'gemini-2.5-flash-lite'` (`1000 RPD`), updating RPD tracking keys, `validateGeminiApiKey()` (with offline detection), and the `AiSettingsModal.tsx` quota meters.
+2. **Streamlined AI Settings & File Import UX (`src/components/AiSettingsModal.tsx`, `src/components/FileImportTab.tsx`, `src/styles/primitives.css`):**
+   * Removed the redundant **Save Key** button in [`src/components/AiSettingsModal.tsx`](src/components/AiSettingsModal.tsx), leaving **Clear** and a single primary **Validate & Save** button that validates online and still saves gracefully to `localStorage` when temporarily offline.
+   * Added an external **"Get a free API key from Google AI Studio ↗"** link (`https://aistudio.google.com/apikey`) directly beneath the API key input.
+   * Aligned the [`src/components/FileImportTab.tsx`](src/components/FileImportTab.tsx) header pill label to **AI Key** and added a warm custard `.ai-key-notice-banner` above the dropzone whenever no API key is configured yet.
+3. **Mobile Header Compaction & Offline PWA Worker Precaching (`src/App.tsx`, `src/styles/primitives.css`, `vite.config.ts`):**
+   * Added `@media (max-width: 479px)` compaction for `.ai-key-pill--header` (icon + `"AI"`) and `.purin-top-chrome` spacing so `Purin Study`, `AI`, `Mute`, and `Theme` never overflow on `360px–390px` viewports.
+   * Configured `workbox.globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2}']` in [`vite.config.ts`](vite.config.ts) so the bundled `pdfjs-dist` `.mjs` worker is precached for 100% offline PWA PDF parsing.
+
+## 3.18. Changes Made in Phase 3.2 (Gemini 3.5 Model Routing, Zero-RPD Key Validation & Clean Error Formatting)
+
+1. **Gemini 3.5 Free-Tier Routing, Dynamic `404` Fallback & Accurate RPD Accounting (`src/ai/modelRouter.ts`, `src/ai/index.ts`):**
+   * Updated `FreeTierModel` to `'gemini-3.5-flash' | 'gemini-3.5-flash-lite'` (`250 RPD` / `1000 RPD`) and added `resolveCandidateModels()` + `executeWithFreeTierModel()` to prioritize project-available Flash / Flash-Lite models cached in `localStorage` (`purin_gemini_available_models_v1`) and automatically fall back to `'gemini-2.5-flash'` / `'gemini-3.5-flash-lite'` / `'gemini-2.5-flash-lite'` if a model variant returns `404 NOT_FOUND`.
+   * Rewrote `validateGeminiApiKey()` to query Google's model listing endpoint (`GET https://generativelanguage.googleapis.com/v1beta/models?key=...`), validating keys with **0 RPD usage** and caching the project's available Flash / Flash-Lite model IDs.
+   * Updated `getDailyRpdUsage()` to cleanly reset stale `2.5` entries in `purin_gemini_rpd_v1`, and ensured RPD counters increment strictly on successful API responses or HTTP `429` rate-limit responses (never on `400`, `401`, `403`, or `404` configuration errors).
+   * Exported `formatGeminiError(err: unknown): string` to parse raw `@google/genai` / REST JSON error payloads into clean, human-readable UI messages.
+2. **Updated AI Modules & Clean UI Error Display (`src/ai/conceptExtractor.ts`, `src/ai/cardEnricher.ts`, `src/ai/workerPool.ts`, `src/components/AiSettingsModal.tsx`, `src/components/FileImportTab.tsx`, `src/components/PolymorphicCardForm.tsx`):**
+   * Routed document/image extraction in [`src/ai/conceptExtractor.ts`](src/ai/conceptExtractor.ts) through `executeWithFreeTierModel('gemini-3.5-flash', ...)` and manual card enrichment / distractors in [`src/ai/cardEnricher.ts`](src/ai/cardEnricher.ts) through `executeWithFreeTierModel('gemini-3.5-flash-lite', ...)`.
+   * Wired `formatGeminiError()` across [`src/ai/workerPool.ts`](src/ai/workerPool.ts), [`src/components/AiSettingsModal.tsx`](src/components/AiSettingsModal.tsx), [`src/components/FileImportTab.tsx`](src/components/FileImportTab.tsx) (including an inline alert banner for failed sections), and [`src/components/PolymorphicCardForm.tsx`](src/components/PolymorphicCardForm.tsx), and updated `AiSettingsModal.tsx` quota meters to `gemini-3.5-flash` and `gemini-3.5-flash-lite`.
+
+## 3.19. Changes Made in Phase 3.3 (Single-Shot First Extraction & Macro-Chunk Deduplication)
+
+1. **Single-Shot First Chunking (`src/parsers/chunker.ts`):**
+   * Raised the single-pass threshold (`SINGLE_PASS_MAX_CHARS`) in `chunkDocumentSections()` from `6,000–9,500` characters to **`45,000` characters** (~11,000 tokens / ~15–25 pages) and added `isSinglePass: boolean` to `SemanticChunk`.
+   * Combined all sections of documents `<= 45,000` characters into **1 unified chunk** with inline `[Section: <sectionLabel>]` markers so the entire reviewer generates all flashcards in one single API call without cross-page duplicates.
+   * Partitioned only documents exceeding `45,000` characters into large macro-chapters (`38,000–42,000` characters each) along section/page/slide boundaries.
+2. **Cross-Chapter Deduplication & Flash Candidate Fallback (`src/ai/modelRouter.ts`, `src/ai/conceptExtractor.ts`):**
+   * Kept `FreeTierModel = 'gemini-3.5-flash' | 'gemini-3.5-flash-lite'`, `validateGeminiApiKey()`, `executeWithFreeTierModel()`, and `AiSettingsModal.tsx` RPD quota meters intact while adding `'gemini-3.6-flash'` alongside `'gemini-3.5-flash'` and `'gemini-2.5-flash'` in `resolveCandidateModels()` and `classifyAvailableModels()`.
+   * Extended `extractConceptsFromChunk()` with an optional `existingTerms?: string[]` parameter that injects already-extracted `coreTerm` titles with a strict no-duplicates directive for macro-chapters, raised `extractionEnvelopeSchema` max cards to `60` for full-document passes, and instructed Gemini to cover all distinct high-yield concepts across single-pass documents without repeating definitions.
+3. **Unified Single-Pass Staging UI & Sequential Multi-Chapter Deduplication (`src/components/FileImportTab.tsx`):**
+   * When `chunks.length === 1`, replaced multi-partition chunk pills with a cohesive **"Generating flashcards from your reviewer..."** progress indicator inside the Staging Drawer, alongside an inline error banner + **Retry** button on failure.
+   * When `chunks.length > 1` (large textbooks `> 45,000` chars), switched extraction to sequential macro-chapter execution passing accumulated `coreTerm` strings into `existingTerms` (including on single-chapter retries) while preserving per-chapter progress pills and **Retry** buttons.
+
+## 3.20. Changes Made in Phase 3.4 (Comprehensive Reviewer Coverage & Per-Card Chapter Provenance)
+
+1. **Exhaustive, Non-Truncated Extraction (`src/ai/conceptExtractor.ts`):**
+   * Removed the card-count ceiling on `extractionEnvelopeSchema` (`.min(1)` with no low cap) and raised `maxOutputTokens` to **`32768`** (`EXTRACTION_MAX_OUTPUT_TOKENS`) across chunk extraction, image extraction, and JSON repair requests so dense multi-chapter reviewers never truncate.
+   * Updated `exam_prep` and general extraction system instructions to mandate exhaustive coverage of every distinct concept, term, identification item, matching pair, and factual question across the entire provided text (e.g., 60–100+ cards for a 100+ item reviewer) rather than a brief summary.
+   * Added explicit prompt directives to deduplicate exact repeats across chapters (merging repeated characters, works, or terms into one richer card) and convert `FALSE` True/False items into accurate positive factual questions rather than discarding them.
+2. **Per-Card Chapter / Section Provenance (`src/ai/conceptExtractor.ts`, `src/components/FileImportTab.tsx`):**
+   * Added a required `sectionLabel: string` property to `CONCEPT_RESPONSE_SCHEMA`, `ExtractedConceptSchema`, and `ExtractedConceptDraft` in [`src/ai/conceptExtractor.ts`](src/ai/conceptExtractor.ts), instructing Gemini to populate each card's specific chapter, heading, or page (e.g., `"Chapter 5"`, `"Chapter 6 — Return to Europe"`, or `"Page 3"`) read from inline `[Section: ...]` markers.
+   * Updated [`src/components/FileImportTab.tsx`](src/components/FileImportTab.tsx) to preserve each card's `sectionLabel` (falling back to `chunkSectionLabel` if empty) on staged card badges so single-pass imports display accurate chapter/page provenance instead of `"Page 1 – Page 9"`.
+
+## 3.21. Changes Made in Phase 3.5 (Chapter-Aware Macro-Batching & 100% Reviewer Item Coverage)
+
+1. **Chapter-Aware Macro-Batching (`src/parsers/chunker.ts`):**
+   * Tuned `chunkDocumentSections()` to a **`7,500`-character** target (`MACRO_BATCH_TARGET_CHARS`) with a **`9,000`-character** hard ceiling (`MACRO_BATCH_MAX_CHARS`, `SINGLE_PASS_MAX_CHARS = 9_000`), splitting cleanly at `[Section: ...]` / chapter / page boundaries so a dense 9-page, 4-chapter reviewer partitions into **2 balanced macro-batches** (~40–45 cards per batch) instead of stalling at a single-turn JSON ceiling.
+2. **High-Capacity Free-Tier Flash Priority (`src/ai/modelRouter.ts`):**
+   * Updated `resolveCandidateModels()` and `classifyAvailableModels()` so Flash extraction prioritizes `'gemini-3.8-flash'` and `'gemini-3.6-flash'` first, followed by `'gemini-3.5-flash'` and `'gemini-2.5-flash'` (plus any other cached full Flash models), reserving `'gemini-3.5-flash-lite'` / `'gemini-2.5-flash-lite'` strictly as last-resort fallback.
+3. **1-to-1 Reviewer Exhaustiveness & Cross-Batch Deduplication (`src/ai/conceptExtractor.ts`):**
+   * Added an explicit **Reviewer Exhaustiveness Rule** to `exam_prep` instructions requiring 1-to-1 extraction of every non-duplicate numbered item across `IDENTIFICATION`, `TRUE OR FALSE`, `MATCHING TYPE`, and `ENUMERATION` lists—including converting every `FALSE` True/False statement into an accurate positive factual question (or `true_false` card) rather than skipping it.
+   * Strengthened `existingTerms` cross-batch deduplication directives so later batches strictly skip any character, person, poem, literary work, term, or event already extracted in earlier batches while covering 100% of remaining unique items.
+4. **Unified Progress Bar & Live-Streaming Staging Drawer (`src/components/FileImportTab.tsx`):**
+   * Removed per-page/per-chapter progress pills and unified extraction progress behind **one cohesive progress bar** in the Staging Drawer (`"Generating flashcards (Part 1 of 2)..."` for multi-batch, streaming cards live as each batch finishes), while retaining the inline error banner and **Retry** button (`handleRetryFailedTasks()`) if any batch fails.
+
+## 3.22. Changes Made in Phase 3.6 (100% Verbatim Reviewer Importer, Column-Aware PDF Extraction & Fast AI Timeout Failover)
+
+1. **Column-Aware PDF Text Ordering (`src/parsers/fileParsers.ts`):**
+   * Upgraded `parsePdfSections()` to inspect each PDF text item's `(x, y)` coordinates (`item.transform[4]`, `item.transform[5]`), widths, and page viewport width.
+   * Added `extractOrderedPdfPageLines()` to detect two-column layouts (`x < pageWidth * 0.48` vs `x >= pageWidth * 0.48` with vertical overlap) and emit full-width headers/banners first, followed by the **entire left column top-to-bottom**, then the **entire right column top-to-bottom** so two-column reviewers never interleave questions across columns.
+   * Versioned the PDF Dexie cache key (`pdf-col-v2:<sha256>`) so previously cached interleaved PDFs automatically re-parse with column-aware ordering while preserving raw `sha256` on `ParsedDocumentResult` and `Concept.sourceDocHash`.
+2. **100% Verbatim Offline Reviewer Parser (`src/parsers/reviewerParser.ts`, `src/parsers/index.ts`):**
+   * Built `parseVerbatimReviewer(sections)` to deterministically extract pre-written reviewer items word-for-word with **zero AI calls and zero paraphrasing**:
+     * Tracks active chapter/heading titles (`CHAPTER 5`, `CHAPTER 6`, etc.) and subsection types (`IDENTIFICATION`, `TRUE OR FALSE`, `MATCHING TYPE`, `ENUMERATION`, etc.) into `sectionLabel` (e.g. `"Chapter 5 • Identification"`).
+     * Extracts numbered Answer + `Question:` blocks (`1. Crisostomo Ibarra` → `Question: ...`) into `cardFormat: 'qa'`, stripping optional matching-type letter prefixes (`1. W. Doña Victoria` → `"Doña Victoria"`) while preserving personal initials (`J. P. Rizal`).
+     * Extracts numbered `TRUE` / `FALSE` + `Question:` blocks into native `cardFormat: 'true_false'` cards with `isTrueAnswer: true | false`, exact verbatim `questionPrompt`, and `idealAnswer: 'True' | 'False'`.
+     * Supports standard `Q:` / `A:` and `Question:` / `Answer:` blocks and normalizes soft PDF line-wrap breaks into clean single spaces while preserving every word intact.
+3. **Two Explicit Import Modes & Live Elapsed Timer (`src/components/FileImportTab.tsx`, `src/styles/primitives.css`):**
+   * Added a tactile 2-option **Import Mode** switcher (`.import-mode-grid` / `.import-mode-card`) at the top of [`src/components/FileImportTab.tsx`](src/components/FileImportTab.tsx):
+     1. **Exact Reviewer (Verbatim)** — auto-selected when parsed sections match verbatim reviewer blocks, populating the Staging Drawer immediately (`< 1s`, offline, 0 AI quota) with a live matcha count badge (`"N verbatim cards ready"`).
+     2. **Generate from Notes / Slides (AI)** — shows the **Extraction Lens** pills (`Exam Prep`, `Deep Mechanism`, `Syntax & Procedures`), connects to Gemini Free Tier, and displays a live elapsed-seconds timer (`"Generating flashcards (Part 1 of 4 • 12s)..."`).
+   * Kept Staging Drawer card editing (including `True` / `False` toggles for native `true_false` cards), deletion, and **Save X Cards to Deck** (now persisting `isTrueAnswer`) unified across both modes.
+4. **Hardened AI Timeout & Instant Failover (`src/ai/modelRouter.ts`, `src/ai/workerPool.ts`, `src/ai/conceptExtractor.ts`, `src/ai/cardEnricher.ts`, `src/parsers/chunker.ts`, `src/ai/index.ts`):**
+   * Wrapped every model call inside `executeWithFreeTierModel()` with an `AbortController` timeout (`PER_ATTEMPT_TIMEOUT_MS = 45_000`) passed via `config.abortSignal` and raced against a timeout rejection (plus forwarding external user `Stop` signals).
+   * Enabled immediate failover across `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-2.5-flash-lite` (then remaining Flash variants) on `404`, `429`, `503` ("temporarily busy"), or timeout, and tightened `runSingleWithRetry()` in [`src/ai/workerPool.ts`](src/ai/workerPool.ts) so busy endpoints never stall for minutes.
+   * Updated [`src/ai/conceptExtractor.ts`](src/ai/conceptExtractor.ts) to pass `thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL }` (stripping `thinkingConfig` automatically if a fallback model rejects it) and `maxOutputTokens: 16384`, added `isTrueAnswer?: boolean` to `ExtractedConceptDraft`, and tuned [`src/parsers/chunker.ts`](src/parsers/chunker.ts) to `MACRO_BATCH_TARGET_CHARS = 4_500` / `MACRO_BATCH_MAX_CHARS = 5_500`.
+
+## 3.23. Changes Made in Phase 4 (Feynman "Teach-Back" Mode, Weekly "Boss Rounds", JSON Deck Export/Import & Optional Firebase Cloud Sync)
+
+1. **Modular Firebase SDK (`package.json`, `vite.config.ts`):**
+   * Installed `firebase` (`^13.4.0`), using strictly tree-shakeable modular imports (`firebase/app`, `firebase/auth`, `firebase/firestore`) with zero `firebase/compat/*` usage.
+2. **Feynman "Teach-Back" Mode (`src/ai/feynmanGrader.ts`, `src/components/FeynmanTeachBackModal.tsx`, `src/components/DeckDetailView.tsx`, `src/components/ActiveRecallStage.tsx`):**
+   * [`src/ai/feynmanGrader.ts`](src/ai/feynmanGrader.ts): Added `gradeFeynmanTeachBack()` routed through `executeWithFreeTierModel('gemini-3.5-flash', ...)` with structured JSON `responseSchema`, `ThinkingLevel.MINIMAL` (with automatic fallback if unsupported), `maxOutputTokens: 4096`, `zod` `safeParse()` validation + 1 auto-repair retry, and `pickRelatedDeckConcepts()` for 2–3 concept clusters. Returns `{ score, nailed, missed, misstated, coachingTip }`.
+   * [`src/components/FeynmanTeachBackModal.tsx`](src/components/FeynmanTeachBackModal.tsx): Built Pompompurin stationery modal/sheet launched from `DeckDetailView` (**Teach-Back**) and the session completion screen of `ActiveRecallStage`. Supports cycling/selecting concepts or toggling 2–3 related concept clusters, typing plain-language explanations, viewing structured feedback cards (**What you nailed** in matcha, **What you missed** in custard, **What you misstated** in soft apricot), and 1-click **"Practice Missed Card"** launching a focused practice session on that card.
+3. **Weekly "Boss Rounds" (`src/ai/bossRoundGenerator.ts`, `src/components/BossRoundStage.tsx`, `src/components/StudyHub.tsx`, `src/App.tsx`):**
+   * [`src/ai/bossRoundGenerator.ts`](src/ai/bossRoundGenerator.ts): Added `selectBossRoundConcepts()` (up to 10 concepts ranked by highest `lapses` then lowest `stability`), `countWeakSpotConcepts()`, `generateBossRound()` (calling `executeWithFreeTierModel('gemini-3.5-flash', ...)` + Zod validation + 1 repair retry when online with an API key), and deterministic offline fallback `buildOfflineBossRoundQuestions()` powered by `buildMcqChoices()` so Boss Rounds work 100% offline or without an API key.
+   * [`src/components/BossRoundStage.tsx`](src/components/BossRoundStage.tsx) & [`src/components/StudyHub.tsx`](src/components/StudyHub.tsx): Surfaced a tactile **"Weekly Boss Round"** card on `StudyHub` whenever the library has `>= 4` cards (showing targeted `lapses > 0` weak-spot count), launching a full-screen Boss Round overlay with `PeekingPurinHead`, `PeekingPurinPaws`, `PuddingMeter`, scenario MCQ cards (`1–4` + `Space` shortcuts), immediate explanation feedback, FSRS logging via `persistReviewOutcome()`, and a Boss Round Victory summary.
+4. **JSON Backup/Export/Import & Optional Firebase Cloud Sync (`src/db/dexie.ts`, `src/platform/backupSync.ts`, `src/components/BackupSyncModal.tsx`, `src/components/DeckDetailView.tsx`, `src/App.tsx`, `src/assets/purin/NavIcons.tsx`, `src/styles/primitives.css`):**
+   * [`src/db/dexie.ts`](src/db/dexie.ts): Added `exportDeckToJson(deckId)`, `exportFullLibraryToJson()`, and `importLibraryFromJson(jsonText)` with Zod schema validation and safe ID remapping (preserving all `Deck` and `Concept` fields including `cardFormat`, `clozeSentence`, `isTrueAnswer`, `orderedItems`, `matchPairs`, `plausibleDistractors`, `remediationNote`, `imageDataUrl`, and full FSRS scheduling state).
+   * [`src/platform/backupSync.ts`](src/platform/backupSync.ts) & [`src/components/BackupSyncModal.tsx`](src/components/BackupSyncModal.tsx): Added downloadable `.json` backup helpers (`purin-study-<slug>-YYYY-MM-DD.json`) and optional non-blocking Firebase Auth (`GoogleAuthProvider` + `signInWithPopup`) + Firestore sync (`users/{uid}/decks` & `users/{uid}/concepts`, `updatedAt` last-write-wins merge, omitting `imageDataUrl` payloads `> 500 KB` to stay under Firestore's 1 MB document limit) supporting `import.meta.env.VITE_FIREBASE_*` or pasted config JSON in `localStorage` (`purin_firebase_config_v1`).
+   * Added **Export Deck (.json)** inside the **Manage** menu of `DeckDetailView`, a **Backup / Sync** pill in top chrome (`App.tsx`) with silent non-blocking boot sync when signed in, and unified `2.5px`-stroke SVG icons (`DownloadIcon`, `CloudSyncIcon`, `TeachBackIcon`, `CrownIcon`) in [`src/assets/purin/NavIcons.tsx`](src/assets/purin/NavIcons.tsx).
+
+## 3.24. Changes Made in Phase 4.5 (Multi-User Deck Share Codes, Zero-Config Firebase Sign-In & Production PWA Hosting Setup)
+
+1. **Zero-Config Firebase Auth & Standalone-Safe Mobile Sign-In (`src/platform/backupSync.ts`, `src/components/BackupSyncModal.tsx`, `src/App.tsx`):**
+   * Prioritized `import.meta.env.VITE_FIREBASE_*` environment variables (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`) as the default zero-setup Firebase configuration in [`src/platform/backupSync.ts`](src/platform/backupSync.ts) (falling back to or allowing explicit overrides via `localStorage` under a collapsed **"Advanced: Custom Firebase Config"** toggle in [`src/components/BackupSyncModal.tsx`](src/components/BackupSyncModal.tsx)).
+   * Upgraded `signInWithGoogle()` to use `signInWithPopup` on desktop browsers and automatically fall back to `signInWithRedirect` when running in mobile standalone PWA mode (`(display-mode: standalone)` / iOS `navigator.standalone`), on iOS/Android mobile browsers, or when popups are blocked, paired with deduplicated `completeFirebaseRedirectSignIn()` (`getRedirectResult()`) executed on app boot in [`src/App.tsx`](src/App.tsx).
+2. **1-Click Firestore Deck Share Codes & Deep-Link URL Import (`src/platform/backupSync.ts`, `src/db/dexie.ts`, `src/components/ShareDeckModal.tsx`, `src/components/DeckDetailView.tsx`, `src/components/BackupSyncModal.tsx`, `src/App.tsx`, `src/assets/purin/NavIcons.tsx`, `src/styles/primitives.css`):**
+   * Added `publishDeckShareCode(deckId)`, `fetchSharedDeckByCode(code)`, `importSharedDeckByCode(code)`, and `normalizeShareCode(input)` in [`src/platform/backupSync.ts`](src/platform/backupSync.ts) writing collision-checked 6-character uppercase alphanumeric codes (excluding ambiguous `0/O` and `1/I`) to Firestore `sharedDecks/{code}` with `{ code, title, subjectTag, colorAccent, ownerUid, createdAt, cardCount, concepts }`, stripping `imageDataUrl` payloads over `400 KB` (and enforcing a total document ceiling safely under Firestore's 1 MB limit), and generating `${window.location.origin}/?deck=${code}` links.
+   * Added `cloneSharedDeckToDexie()` in [`src/db/dexie.ts`](src/db/dexie.ts) cloning shared deck snapshots into IndexedDB with fresh IDs and reset FSRS scheduling (`State.New`, `reps: 0`, `lapses: 0`).
+   * Added unified `2.5px`-stroke `ShareIcon` and `LinkIcon` to [`src/assets/purin/NavIcons.tsx`](src/assets/purin/NavIcons.tsx) & [`src/assets/purin/index.ts`](src/assets/purin/index.ts), surfaced **Share Deck Code** inside the **Manage** menu of [`src/components/DeckDetailView.tsx`](src/components/DeckDetailView.tsx) launching [`src/components/ShareDeckModal.tsx`](src/components/ShareDeckModal.tsx) (large `JetBrains Mono` code display, **Copy Code**, **Copy Share Link**, and fallback **Backup / Sync** sign-in prompt).
+   * Added **"Import Shared Deck Code"** + **Clone Deck** at the top of [`src/components/BackupSyncModal.tsx`](src/components/BackupSyncModal.tsx) (usable by both signed-in and signed-out users), and wired `?deck=<CODE>` deep-link detection in [`src/App.tsx`](src/App.tsx) showing a confirmation modal with deck title & card count, 1-tap cloning into Dexie, and URL cleanup via `window.history.replaceState`.
+3. **Production Hosting Configs, `.env.example` & Firestore Rules (`.env.example`, `vercel.json`, `public/_redirects`, `firestore.rules`):**
+   * Created [`.env.example`](.env.example) documenting the six `VITE_FIREBASE_*` keys with an explicit warning not to add any Gemini API key to public environment variables.
+   * Created [`vercel.json`](vercel.json) with SPA fallback rewrite (`/(.*)` → `/index.html`) and `Cache-Control: public, max-age=0, must-revalidate` headers on `/index.html` and `/sw.js`, plus [`public/_redirects`](public/_redirects) (`/* /index.html 200`) for Netlify / Cloudflare Pages compatibility.
+   * Created [`firestore.rules`](firestore.rules) securing `users/{uid}/{document=**}` to authenticated owners (`request.auth != null && request.auth.uid == uid`), allowing public read and authenticated create/update on `sharedDecks/{code}`, and denying all other paths by default.
+
 ### Exact Exported Interfaces & Types (`src/db/schema.ts`)
 
 ```typescript
@@ -135,7 +405,25 @@ export type ExtractionLens =
 
 export type ReviewRating = 1 | 2 | 3 | 4
 
-export type RenderMode = 'mcq' | 'cloze' | 'typed'
+export type TestMode =
+  | 'qa'
+  | 'mcq'
+  | 'fill_blanks'
+  | 'match_pairs'
+  | 'true_false'
+  | 'order_items'
+  | 'image_question'
+
+export type CardFormat =
+  | 'qa'
+  | 'mcq'
+  | 'cloze'
+  | 'order'
+  | 'match'
+  | 'true_false'
+  | 'image'
+
+export type RenderMode = TestMode | 'cloze' | 'typed'
 
 export interface Deck {
   id: string
@@ -153,6 +441,11 @@ export interface Concept {
   coreTerm: string
   questionPrompt: string
   idealAnswer: string
+  imageDataUrl?: string
+  cardFormat?: CardFormat
+  orderedItems?: string[]
+  matchPairs?: Array<{ left: string; right: string }>
+  isTrueAnswer?: boolean
   clozeSentence: string
   plausibleDistractors: string[]
   remediationNote: string
@@ -194,6 +487,30 @@ export interface CachedDocument {
 }
 ```
 
+### Exact Concept Builder Signatures (`src/db/dexie.ts`)
+
+```typescript
+export interface NewConceptDraft {
+  deckId: string
+  coreTerm: string
+  questionPrompt: string
+  idealAnswer: string
+  imageDataUrl?: string
+  cardFormat?: CardFormat
+  orderedItems?: string[]
+  matchPairs?: Array<{ left: string; right: string }>
+  isTrueAnswer?: boolean
+  clozeSentence?: string
+  plausibleDistractors?: string[]
+  remediationNote?: string
+  cognitiveLevel?: CognitiveLevel
+  tags?: string[]
+  sourceDocHash?: string
+}
+
+export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Concept
+```
+
 ---
 
 ## 4. Architecture & Alignment Notes for Planner
@@ -204,7 +521,7 @@ export interface CachedDocument {
   * No `bg-white`, `text-gray-*`, blurry shadows (`shadow-sm`/`shadow-md`), or raw Unicode emojis in core UI chrome.
   * Preserve `tokens.css` variables, `2px solid var(--border-ink-color)` outlines, hard-offset shadows, `prefers-reduced-motion` degradation, and zero layout shift (`CLS = 0`) bands.
 * **Non-Negotiable $0 Cost AI Guardrails (`purinstudy_implementation_plan.md`):**
-  * Strict `FreeTierModel` union (`"gemini-3.8-flash" | "gemini-3.5-flash-lite" | "gemini-4-hydrogen"`).
+  * Strict `FreeTierModel` union (`"gemini-3.5-flash" | "gemini-3.5-flash-lite"`) with automatic `404` fallback to `"gemini-2.5-flash"` / `"gemini-3.5-flash-lite"` and 0-RPD key validation via `GET /v1beta/models`.
   * BYOK API key stored only in `localStorage` / Capacitor Preferences; never commit keys to Git or enable paid tools like Google Search Grounding.
 * **TypeScript Coding Constraints (`erasableSyntaxOnly` & `verbatimModuleSyntax`):**
   * Because `tsconfig.app.json` enables `erasableSyntaxOnly` and `verbatimModuleSyntax` (on TypeScript `~6.0.3`), `enum` declarations, `namespace`s with runtime code, and constructor parameter properties (e.g. `constructor(private db: Dexie)`) will fail `tsc -b`.
@@ -228,14 +545,14 @@ export interface CachedDocument {
   * Level 3 (`Strong` / `stability >= 10d`): Cold Typed Recall with normalized fuzzy matching.
 * **Sensory & Ergonomics (`src/platform/`):** Web Audio API synthesized chimes (`audio.ts`) with mute toggle, `haptics.ts` fallback, `storagePersist.ts` (`navigator.storage.persist()`), persistent Day/Night theme preference, and full desktop keyboard shortcuts (`Space`, `1–4`, `E`).
 
-### Phase 3 — Any-File Ingestion & Mandatory Free-Tier AI Pipeline
+### Phase 3 — Any-File Ingestion & Mandatory Free-Tier AI Pipeline *(Completed)*
 * **Client Parsers (`src/parsers/`):** Install `pdfjs-dist`, `mammoth`, `jszip`; implement PDF, DOCX, PPTX (`DOMParser`), TXT/MD/CSV, and multimodal image ingestion, plus Web Crypto `SHA-256` `CachedDocument` deduplication and semantic chunker (1,500–2,500 tokens with 2-line context headers).
 * **AI Pipeline (`src/ai/`):** `modelRouter.ts`, `workerPool.ts` (`CONCURRENCY = 3` + `429` exponential backoff), `conceptExtractor.ts` (`@google/genai` `responseSchema` + Zod `safeParse()` validation + 1 auto-repair retry), live-streaming **Staging Drawer** with per-section retry, **Extraction Lens** selector (`exam_prep`, `deep_mechanism`, `syntax_procedures`), manual **"Enrich Card"** (`gemini-3.5-flash-lite`), and **Settings → AI Engine** (BYOK key + daily RPD quota tracker).
 
-### Phase 4 — Mastery Modes & Background Cloud Sync
-* **Feynman "Teach-Back" Mode (`src/ai/feynmanGrader.ts`):** Post-deck open explanation graded on **What you nailed**, **What you missed**, and **What you misstated**.
-* **Weekly "Boss Rounds" (`src/ai/bossRoundGenerator.ts`):** Cross-topic scenario quiz synthesizing top 10 highest-`lapses` concepts.
-* **Backup & Sync:** Optional Firebase Auth + Firestore non-blocking background sync and JSON deck export/import.
+### Phase 4 — Mastery Modes & Background Cloud Sync *(Completed)*
+* **Feynman "Teach-Back" Mode (`src/ai/feynmanGrader.ts` & `src/components/FeynmanTeachBackModal.tsx`):** Open plain-language explanation graded on **What you nailed**, **What you missed**, and **What you misstated**, with 1-click **Practice Missed Card**.
+* **Weekly "Boss Rounds" (`src/ai/bossRoundGenerator.ts` & `src/components/BossRoundStage.tsx`):** Cross-topic scenario quiz targeting up to 10 highest-`lapses` / lowest-`stability` concepts with AI scenarios + 100% offline fallback and FSRS logging.
+* **Backup & Sync (`src/db/dexie.ts`, `src/platform/backupSync.ts`, `src/components/BackupSyncModal.tsx`):** Portable `.json` deck/library export & Zod-validated import with safe ID remapping, plus optional modular Firebase Auth + Firestore `updatedAt` last-write-wins background sync.
 
 ### Phase 5 — Native App Packaging (Capacitor)
 * Wrap Vite `dist/` with `@capacitor/core`, `@capacitor/ios`, `@capacitor/android`, and `@capacitor/haptics`.

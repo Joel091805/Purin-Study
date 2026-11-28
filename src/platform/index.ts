@@ -12,3 +12,54 @@ export { requestPersistentStorage } from './storagePersist'
 export type { StoragePersistResult } from './storagePersist'
 export { applyTheme, getInitialTheme } from './theme'
 export type { ThemeMode } from './theme'
+export {
+  DEFAULT_QUIZ_SETTINGS,
+  loadQuizSettings,
+  saveQuizSettings,
+} from './quizSettings'
+export type {
+  CardScope,
+  QuestionStylePreference,
+  QuizSettings,
+} from './quizSettings'
+export {
+  clearPastedFirebaseConfig,
+  cloneSharedDeckToDexie,
+  completeFirebaseRedirectSignIn,
+  downloadDeckBackup,
+  downloadFullLibraryBackup,
+  exportDeckToJson,
+  exportFullLibraryToJson,
+  fetchSharedDeckByCode,
+  FIREBASE_CONFIG_STORAGE_KEY,
+  FIREBASE_LAST_SYNC_KEY,
+  formatFirebaseSyncError,
+  getActiveFirebaseConfigInfo,
+  getCurrentCloudUser,
+  getLastSyncTimestamp,
+  importLibraryFromJson,
+  importSharedDeckByCode,
+  MAX_FIRESTORE_IMAGE_BYTES,
+  MAX_SHARED_DECK_IMAGE_BYTES,
+  normalizeShareCode,
+  publishDeckShareCode,
+  readStoredFirebaseConfig,
+  savePastedFirebaseConfig,
+  signInWithGoogle,
+  signOutFromFirebase,
+  subscribeFirebaseAuth,
+  syncLibraryWithFirestore,
+  triggerJsonFileDownload,
+} from './backupSync'
+export type {
+  CloneSharedDeckResult,
+  CloudSyncSummary,
+  CloudUserSummary,
+  ExportJsonResult,
+  FirebaseConfigSummary,
+  GoogleSignInResult,
+  ImportLibraryResult,
+  ImportSharedDeckResult,
+  PublishShareCodeResult,
+  SharedDeckSnapshot,
+} from './backupSync'
