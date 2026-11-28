@@ -41,6 +41,7 @@ export {
   getLastSyncTimestamp,
   importLibraryFromJson,
   importSharedDeckByCode,
+  isNativeCapacitorApp,
   MAX_FIRESTORE_IMAGE_BYTES,
   MAX_SHARED_DECK_IMAGE_BYTES,
   normalizeShareCode,

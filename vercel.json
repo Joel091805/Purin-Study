@@ -5,7 +5,7 @@
       "destination": "https://purin-study.firebaseapp.com/__/auth/$1"
     },
     {
-      "source": "/((?!__/auth/|assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest|favicon\\.svg).*)",
+      "source": "/((?!__/auth/|assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest|favicon\\.svg|apple-touch-icon\\.png|pwa-192x192\\.png|pwa-512x512\\.png).*)",
       "destination": "/index.html"
     }
   ],

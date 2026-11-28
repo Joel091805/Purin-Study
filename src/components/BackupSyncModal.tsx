@@ -9,6 +9,7 @@ import {
   getLastSyncTimestamp,
   importLibraryFromJson,
   importSharedDeckByCode,
+  isNativeCapacitorApp,
   normalizeShareCode,
   readStoredFirebaseConfig,
   savePastedFirebaseConfig,
@@ -822,9 +823,11 @@ export function BackupSyncModal({
                   lineHeight: 'var(--leading-relaxed)',
                 }}
               >
-                Sign in with Google to sync your decks across devices and create
-                6-character share codes for friends. If Safari prompts to open a
-                popup, tap <strong>Allow</strong>.
+                {isNativeCapacitorApp()
+                  ? 'Unsigned native builds may block Google OAuth popups inside the WebView. If sign-in is blocked, use a 6-character Share Code or Local .json Backup above.'
+                  : 'Sign in with Google to sync your decks across devices and create 6-character share codes for friends. If Safari prompts to open a popup, tap '}
+                {!isNativeCapacitorApp() && <strong>Allow</strong>}
+                {!isNativeCapacitorApp() && '.'}
               </p>
               <button
                 type="button"

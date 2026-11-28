@@ -1,0 +1,94 @@
+name: Build iOS Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Unsigned IPA (AltStore / Sideloadly)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Verify Xcode toolchain
+        run: xcodebuild -version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+        run: npm run build
+
+      - name: Initialize and sync Capacitor iOS project
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Apply Pompompurin App Icon to iOS asset catalog
+        run: |
+          ICON_DEST="ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
+          if [ -f "public/pwa-512x512.png" ] && [ -f "$ICON_DEST" ]; then
+            sips -z 1024 1024 public/pwa-512x512.png --out "$ICON_DEST"
+          fi
+
+      - name: Archive unsigned iOS app
+        run: |
+          ARCHIVE_PATH="$RUNNER_TEMP/PurinStudy.xcarchive"
+          if [ -f "ios/App/Podfile" ] && [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -archivePath "$ARCHIVE_PATH" \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO \
+              archive
+          else
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -archivePath "$ARCHIVE_PATH" \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO \
+              archive
+          fi
+
+      - name: Package unsigned Payload/App.app into IPA
+        run: |
+          STAGE_DIR="$RUNNER_TEMP/ipa-stage"
+          mkdir -p "$STAGE_DIR/Payload"
+          cp -R "$RUNNER_TEMP/PurinStudy.xcarchive/Products/Applications/App.app" "$STAGE_DIR/Payload/App.app"
+          cd "$STAGE_DIR"
+          zip -qry "$GITHUB_WORKSPACE/PurinStudy-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/PurinStudy-unsigned.ipa"
+
+      - name: Upload unsigned iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: purin-study-ios-ipa
+          path: PurinStudy-unsigned.ipa
+          if-no-files-found: error

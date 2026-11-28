@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core'
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
+
 export type HapticKind = 'light' | 'medium' | 'success' | 'warning'
 
 const WEB_VIBRATION_MS: Record<HapticKind, number | number[]> = {
@@ -7,17 +10,54 @@ const WEB_VIBRATION_MS: Record<HapticKind, number | number[]> = {
   warning: [18, 24, 18],
 }
 
+function isNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform()
+  } catch {
+    return false
+  }
+}
+
 /**
- * Capacitor-ready haptics adapter.
- * Uses subtle navigator.vibrate on supported mobile browsers and safely no-ops
- * on desktop/Safari web. Phase 5 will swap in @capacitor/haptics here.
+ * Native Taptic Engine & Android Haptics adapter powered by @capacitor/haptics.
+ * Uses native Haptics.impact / Haptics.notification on Capacitor iOS & Android
+ * while preserving the subtle navigator.vibrate / silent no-op fallback on web.
  */
 export function triggerHaptic(kind: HapticKind): void {
+  if (isNativePlatform()) {
+    try {
+      switch (kind) {
+        case 'light':
+          void Haptics.impact({ style: ImpactStyle.Light }).catch(
+            () => undefined,
+          )
+          return
+        case 'medium':
+          void Haptics.impact({ style: ImpactStyle.Medium }).catch(
+            () => undefined,
+          )
+          return
+        case 'success':
+          void Haptics.notification({ type: NotificationType.Success }).catch(
+            () => undefined,
+          )
+          return
+        case 'warning':
+          void Haptics.notification({ type: NotificationType.Warning }).catch(
+            () => undefined,
+          )
+          return
+      }
+    } catch {
+      return
+    }
+  }
+
   if (typeof navigator === 'undefined') return
   if (typeof navigator.vibrate !== 'function') return
   try {
     navigator.vibrate(WEB_VIBRATION_MS[kind])
   } catch {
-    // Web no-op fallback
+    // Silent web/desktop no-op fallback
   }
 }

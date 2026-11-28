@@ -12,6 +12,7 @@ import {
   getActiveFirebaseConfigInfo,
   getInitialTheme,
   isAudioMuted,
+  isNativeCapacitorApp,
   loadQuizSettings,
   normalizeShareCode,
   requestPersistentStorage,
@@ -19,6 +20,7 @@ import {
   subscribeFirebaseAuth,
   syncLibraryWithFirestore,
   toggleAudioMuted,
+  triggerHaptic,
   type QuizSettings,
   type SharedDeckSnapshot,
   type ThemeMode,
@@ -130,6 +132,17 @@ function App() {
     applyTheme(theme)
   }, [theme])
 
+  // Tag document platform ('native' vs 'web') for Capacitor WebView styling/diagnostics
+  useEffect(() => {
+    try {
+      document.documentElement.dataset.platform = isNativeCapacitorApp()
+        ? 'native'
+        : 'web'
+    } catch {
+      // Ignore read-only document errors
+    }
+  }, [])
+
   // Request durable IndexedDB storage and seed/repair sample deck on boot
   useEffect(() => {
     let mounted = true
@@ -152,7 +165,9 @@ function App() {
     let unsubscribe: (() => void) | undefined
     try {
       if (!getActiveFirebaseConfigInfo().configured) return
-      void completeFirebaseRedirectSignIn().catch(() => undefined)
+      if (!isNativeCapacitorApp()) {
+        void completeFirebaseRedirectSignIn().catch(() => undefined)
+      }
       let didAutoSync = false
       unsubscribe = subscribeFirebaseAuth((user) => {
         setCloudSignedIn(Boolean(user))
@@ -272,6 +287,7 @@ function App() {
   }, [allConcepts, decks, studyOverlay])
 
   const handleToggleMute = () => {
+    triggerHaptic('light')
     setMuted(toggleAudioMuted())
   }
 
@@ -281,6 +297,7 @@ function App() {
   }
 
   const handleSelectTab = (tab: ActiveTab) => {
+    triggerHaptic('light')
     setActiveTab(tab)
     if (tab === 'decks') {
       setSelectedDeckId(null)
@@ -292,6 +309,7 @@ function App() {
     testMode: TestMode = DEFAULT_TEST_MODE,
     focusConceptId?: string,
   ) => {
+    triggerHaptic('medium')
     setStudyOverlay({
       kind: 'deck',
       deckId,
@@ -302,6 +320,7 @@ function App() {
   }
 
   const handleLaunchDailyReview = (testMode: TestMode = DEFAULT_TEST_MODE) => {
+    triggerHaptic('medium')
     setStudyOverlay({ kind: 'daily', testMode, sessionKey: Date.now() })
   }
 

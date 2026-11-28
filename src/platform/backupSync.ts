@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import {
   deleteApp,
   getApps,
@@ -61,6 +62,16 @@ const FIRESTORE_BATCH_LIMIT = 400
 const SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // Excludes ambiguous 0/O and 1/I
 const SHARE_CODE_LENGTH = 6
 const SHARE_CODE_MAX_ATTEMPTS = 8
+const NATIVE_OAUTH_BLOCKED_MESSAGE =
+  'Google sign-in popups are blocked inside this native app WebView. You can still import or transfer decks right now using a 6-character Share Code or a Local .json Backup above.'
+
+export function isNativeCapacitorApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform()
+  } catch {
+    return false
+  }
+}
 
 export interface FirebaseConfigSummary {
   configured: boolean
@@ -489,6 +500,7 @@ function getPopupFallbackReason(
  * swallowing it silently.
  */
 export async function completeFirebaseRedirectSignIn(): Promise<CloudUserSummary | null> {
+  if (isNativeCapacitorApp()) return null
   const services = ensureFirebaseServices()
   if (!services) return null
   if (!pendingRedirectCheck) {
@@ -542,6 +554,9 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   } catch (err) {
     if (isPopupCancelledError(err)) {
       return { status: 'cancelled' }
+    }
+    if (isNativeCapacitorApp()) {
+      throw new Error(NATIVE_OAUTH_BLOCKED_MESSAGE, { cause: err })
     }
     const fallbackReason = getPopupFallbackReason(err)
     if (fallbackReason) {
@@ -888,6 +903,14 @@ export function formatFirebaseSyncError(err: unknown): string {
 
   if (/auth\/popup-closed-by-user|auth\/cancelled-popup-request/i.test(combined)) {
     return 'Google sign-in popup was closed before completing.'
+  }
+  if (
+    isNativeCapacitorApp() &&
+    /auth\/popup-blocked|auth\/operation-not-supported-in-this-environment|auth\/unauthorized-domain|disallowed_useragent/i.test(
+      combined,
+    )
+  ) {
+    return NATIVE_OAUTH_BLOCKED_MESSAGE
   }
   if (/auth\/popup-blocked/i.test(combined)) {
     return 'Sign-in popup was blocked (auth/popup-blocked). Tap "Allow" if Safari prompts to open a popup, or allow popups for this site and try again.'

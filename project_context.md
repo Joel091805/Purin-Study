@@ -30,8 +30,9 @@
   * **Phase 4.5 — Multi-User Deck Share Codes, Zero-Config Firebase Sign-In & Production PWA Hosting Setup**
   * **Phase 4.6 — iOS Safari / Standalone PWA Boot Fix, Lazy Parser Loading & Startup Error Boundary**
   * **Phase 4.7 — iOS Safari & Standalone PWA Google Sign-In Fix**
-* **Next Up:** **Phase 5 — Native App Packaging (Capacitor)** (not started yet)
-* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 4.7 edits.
+  * **Phase 5 — Custom Pompompurin App Icons, Capacitor Native Packaging, Taptic Haptics & GitHub Actions Build Workflows**
+* **Next Up:** Native device QA & optional App Store / Play Store signing (all planned Phases 0–5 complete)
+* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 5 edits.
 
 ---
 
@@ -47,9 +48,10 @@
 | **AI & Validation** | `@google/genai`, `zod` | `^3.6.1`, `^4.6.7` | Wired in Phase 3 (`src/ai/` free-tier extraction & card enrichment) |
 | **Client File Parsers** | `pdfjs-dist`, `mammoth`, `jszip` | `^6.5.438`, `^1.13.0`, `^3.10.2` | Wired in Phase 3 (`src/parsers/` offline PDF, DOCX, PPTX, TXT/MD/CSV & image ingestion) |
 | **Optional Cloud Sync** | `firebase` | `^13.4.0` | Wired in Phase 4 (`src/platform/backupSync.ts` strictly modular `firebase/app`, `firebase/auth`, `firebase/firestore`) |
+| **Native Packaging** | `@capacitor/core`, `@capacitor/ios`, `@capacitor/android`, `@capacitor/haptics`, `@capacitor/cli` | `^8.6.3` (`haptics` `^8.0.2`) | Wired in Phase 5 (`capacitor.config.ts`, `src/platform/haptics.ts`, `src/platform/backupSync.ts`, GitHub Actions `.apk` & `.ipa` workflows) |
 
-### Deferred Dependencies (Not Installed Yet)
-* **Phase 5 (Native App):** `@capacitor/core`, `@capacitor/ios`, `@capacitor/android`, `@capacitor/haptics`
+### Deferred Dependencies
+* None — all planned Phase 0–5 dependencies are installed.
 
 ---
 
@@ -422,6 +424,25 @@
    * Added `{ "source": "/__/auth/(.*)", "destination": "https://purin-study.firebaseapp.com/__/auth/$1" }` before the SPA catch-all rewrite in [`vercel.json`](vercel.json) (and excluded `__/auth/` from the catch-all negative lookahead) so Firebase auth handler assets are reachable first-party on `purin-study.vercel.app`.
    * Added `navigateFallbackDenylist: [/^\/__\/auth\//]` in [`vite.config.ts`](vite.config.ts) Workbox config so the PWA Service Worker does not intercept `/__/auth/*` navigations with `index.html`.
 
+## 3.27. Changes Made in Phase 5 (Custom Pompompurin App Icons, Capacitor Native Packaging, Taptic Haptics & GitHub Actions Build Workflows)
+
+1. **Custom Pompompurin App Icons & Placeholder Cleanup (`public/`, `scripts/generate-icons.mjs`, `vite.config.ts`, `index.html`, `vercel.json`):**
+   * Deleted unused Vite template placeholders `src/assets/hero.png`, `src/assets/react.svg`, and `src/assets/vite.svg`.
+   * Replaced [`public/favicon.svg`](public/favicon.svg) with a crisp Pompompurin custard & beret-brown vector icon (`#FFF9E6` canvas, `#F6C445` pudding head & floppy ear silhouette, `#5C3A21` beret & ink outline, `#F4A28C` rosy cheeks).
+   * Created zero-dependency Node icon generator [`scripts/generate-icons.mjs`](scripts/generate-icons.mjs) using built-in `node:zlib` + `node:fs` with an anti-aliased 2D SDF renderer to generate real raster PNG icons on disk: [`public/apple-touch-icon.png`](public/apple-touch-icon.png) (`180×180`), [`public/pwa-192x192.png`](public/pwa-192x192.png) (`192×192`), and [`public/pwa-512x512.png`](public/pwa-512x512.png) (`512×512`).
+   * Updated [`vite.config.ts`](vite.config.ts) `VitePWA` `includeAssets` and `manifest.icons` to reference `/pwa-192x192.png` (`192x192`, `image/png`, `any maskable`) and `/pwa-512x512.png` (`512x512`, `image/png`, `any maskable`), linked `<link rel="apple-touch-icon" href="/apple-touch-icon.png" />` in [`index.html`](index.html), and excluded the PNG icon paths from the SPA rewrite catch-all in [`vercel.json`](vercel.json).
+2. **Capacitor Native Bridge Configuration (`package.json`, `capacitor.config.ts`, `tsconfig.node.json`, `eslint.config.js`):**
+   * Installed `@capacitor/core`, `@capacitor/ios`, `@capacitor/android` (`^8.6.3`), `@capacitor/haptics` (`^8.0.2`), and `@capacitor/cli` (`^8.6.3` devDependency).
+   * Created [`capacitor.config.ts`](capacitor.config.ts) with `appId: 'com.purin.study'`, `appName: 'Purin Study'`, `webDir: 'dist'`, and `server: { androidScheme: 'https', iosScheme: 'capacitor' }`, included it in [`tsconfig.node.json`](tsconfig.node.json), and ignored generated `android/` and `ios/` directories in [`eslint.config.js`](eslint.config.js).
+   * Added convenience scripts `cap:sync`, `cap:android`, and `cap:ios` to [`package.json`](package.json).
+3. **Native Taptic Engine Haptics & Capacitor WebView Guards (`src/platform/haptics.ts`, `src/platform/backupSync.ts`, `src/platform/index.ts`, `src/components/BackupSyncModal.tsx`, `src/App.tsx`):**
+   * Upgraded `triggerHaptic('light' | 'medium' | 'success' | 'warning')` in [`src/platform/haptics.ts`](src/platform/haptics.ts) to invoke `@capacitor/haptics` (`Haptics.impact` for `Light`/`Medium` and `Haptics.notification` for `Success`/`Warning`) whenever `Capacitor.isNativePlatform()` is true while preserving the silent web/desktop fallback.
+   * Exported `isNativeCapacitorApp()` from [`src/platform/backupSync.ts`](src/platform/backupSync.ts) (re-exported via [`src/platform/index.ts`](src/platform/index.ts)), kept web/PWA `signInWithPopup` untouched, skipped redirect checks inside native WebViews, and added a `Capacitor.isNativePlatform()` guard that surfaces a clear, friendly message reminding users they can transfer decks via a 6-character Share Code or `.json` backup whenever native WebView blocks OAuth popups (with matching native guidance in [`src/components/BackupSyncModal.tsx`](src/components/BackupSyncModal.tsx)).
+   * Wired `document.documentElement.dataset.platform` (`'native' | 'web'`), native redirect-check skip, and subtle `triggerHaptic` navigation/study feedback in [`src/App.tsx`](src/App.tsx).
+4. **GitHub Actions CI Workflows for `.apk` & `.ipa` Artifacts (`.github/workflows/build-android.yml`, `.github/workflows/build-ios.yml`):**
+   * Created [`.github/workflows/build-android.yml`](.github/workflows/build-android.yml) (`workflow_dispatch` + pushes to `main` touching `src/**` or `package.json`) setting up Node 22 + Java 21, running `npm ci` + `npm run build`, initializing/syncing Capacitor Android, assembling `app-debug.apk` via `./gradlew assembleDebug`, and uploading the `purin-study-android-apk` artifact.
+   * Created [`.github/workflows/build-ios.yml`](.github/workflows/build-ios.yml) (`workflow_dispatch` on `macos-latest`) setting up Node 22 + Xcode, running `npm ci` + `npm run build`, initializing/syncing Capacitor iOS, applying the Pompompurin icon via `sips`, building an unsigned `.xcarchive` (`CODE_SIGNING_ALLOWED=NO`, supporting both Xcodeproj/SPM and CocoaPods workspaces), packaging `Payload/App.app` into `PurinStudy-unsigned.ipa` for AltStore/Sideloadly sideloading, and uploading the `purin-study-ios-ipa` artifact.
+
 ### Exact Exported Interfaces & Types (`src/db/schema.ts`)
 
 ```typescript
@@ -547,7 +568,7 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
 ## 4. Architecture & Alignment Notes for Planner
 
 * **Directory Path Alignment:** In `purinstudy_implementation_plan.md` (Section 8), parsers and UI components were sketched under `src/ingestion/parsers/` and `src/ui/components/`. Per Phase 0 instructions, the active canonical paths in the repo are **`src/parsers/`** and **`src/components/`** directly under `src/`. Subsequent phases should target these created directories.
-* **Placeholder Assets:** `public/favicon.svg` and `src/assets/{hero.png,react.svg,vite.svg}` from the initial Vite template are still present on disk (unreferenced by `App.tsx`). Replace `public/favicon.svg` and add proper `192×192` / `512×512` PNG PWA icons alongside the 5-piece Purin SVG kit in `src/assets/purin/` during Phases 1–2.
+* **App Icons:** Custom Pompompurin vector (`public/favicon.svg`) and raster PNG icons (`public/apple-touch-icon.png` 180×180, `public/pwa-192x192.png`, `public/pwa-512x512.png`, generated via `node scripts/generate-icons.mjs`) replaced the Vite template placeholders in Phase 5.
 * **Non-Negotiable Design Rules (`purinstudy_design_system.md`):**
   * No `bg-white`, `text-gray-*`, blurry shadows (`shadow-sm`/`shadow-md`), or raw Unicode emojis in core UI chrome.
   * Preserve `tokens.css` variables, `2px solid var(--border-ink-color)` outlines, hard-offset shadows, `prefers-reduced-motion` degradation, and zero layout shift (`CLS = 0`) bands.
@@ -585,6 +606,6 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
 * **Weekly "Boss Rounds" (`src/ai/bossRoundGenerator.ts` & `src/components/BossRoundStage.tsx`):** Cross-topic scenario quiz targeting up to 10 highest-`lapses` / lowest-`stability` concepts with AI scenarios + 100% offline fallback and FSRS logging.
 * **Backup & Sync (`src/db/dexie.ts`, `src/platform/backupSync.ts`, `src/components/BackupSyncModal.tsx`):** Portable `.json` deck/library export & Zod-validated import with safe ID remapping, plus optional modular Firebase Auth + Firestore `updatedAt` last-write-wins background sync.
 
-### Phase 5 — Native App Packaging (Capacitor)
-* Wrap Vite `dist/` with `@capacitor/core`, `@capacitor/ios`, `@capacitor/android`, and `@capacitor/haptics`.
-* Wire native Taptic Engine feedback, persistent native storage, iOS Share Sheet imports, and GitHub Actions workflows for `.ipa` / `.apk` builds.
+### Phase 5 — Native App Packaging (Capacitor) *(Completed)*
+* Replaced Vite placeholder assets with custom Pompompurin SVG & raster PNG icons (`180×180`, `192×192`, `512×512`) generated via zero-dependency `scripts/generate-icons.mjs` and wired into `vite.config.ts` & `index.html`.
+* Installed `@capacitor/core`, `@capacitor/ios`, `@capacitor/android`, `@capacitor/haptics`, and `@capacitor/cli`; configured `capacitor.config.ts`, `package.json` (`cap:sync`, `cap:android`, `cap:ios`), native Taptic Engine haptics (`src/platform/haptics.ts`), Capacitor WebView OAuth guards (`src/platform/backupSync.ts`), and GitHub Actions `.apk` & unsigned `.ipa` workflows (`.github/workflows/build-android.yml` & `build-ios.yml`).
