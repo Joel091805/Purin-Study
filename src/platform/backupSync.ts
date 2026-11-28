@@ -79,7 +79,11 @@ export interface CloudUserSummary {
 
 export type GoogleSignInResult =
   | { status: 'signed_in'; user: CloudUserSummary }
-  | { status: 'redirecting' }
+  | {
+      status: 'redirecting'
+      fallbackReason?: 'popup-blocked' | 'unsupported-environment'
+    }
+  | { status: 'cancelled' }
 
 export interface CloudSyncSummary {
   pushedDecks: number
@@ -241,9 +245,40 @@ export function getActiveFirebaseConfigInfo(): FirebaseConfigSummary {
 let cachedApp: FirebaseApp | null = null
 let cachedConfigFingerprint = ''
 let pendingRedirectCheck: Promise<CloudUserSummary | null> | null = null
+let lastRedirectAuthError: string | null = null
+const redirectErrorListeners = new Set<(message: string | null) => void>()
+
+function setLastRedirectAuthError(message: string | null): void {
+  lastRedirectAuthError = message
+  for (const listener of redirectErrorListeners) {
+    try {
+      listener(message)
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
+export function getLastRedirectAuthError(): string | null {
+  return lastRedirectAuthError
+}
+
+export function clearLastRedirectAuthError(): void {
+  setLastRedirectAuthError(null)
+}
+
+export function subscribeRedirectAuthError(
+  callback: (message: string | null) => void,
+): () => void {
+  redirectErrorListeners.add(callback)
+  return () => {
+    redirectErrorListeners.delete(callback)
+  }
+}
 
 async function resetFirebaseInstance(): Promise<void> {
   pendingRedirectCheck = null
+  setLastRedirectAuthError(null)
   if (cachedApp) {
     try {
       await deleteApp(cachedApp)
@@ -408,72 +443,82 @@ export function getCurrentCloudUser(): CloudUserSummary | null {
   }
 }
 
-function shouldUseRedirectSignIn(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    const isStandaloneMedia =
-      typeof window.matchMedia === 'function' &&
-      Boolean(window.matchMedia('(display-mode: standalone)')?.matches)
-    const nav = typeof navigator !== 'undefined' ? navigator : undefined
-    const isIosStandalone =
-      typeof nav === 'object' &&
-      nav !== null &&
-      (nav as Navigator & { standalone?: boolean }).standalone === true
-    const isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(
-      nav?.userAgent ?? '',
-    )
-    return isStandaloneMedia || isIosStandalone || isMobileBrowser
-  } catch {
-    return false
+function getFirebaseErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return String((err as { code?: unknown }).code ?? '')
   }
+  return ''
 }
 
-function isPopupBlockedError(err: unknown): boolean {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code)
-      : ''
+function isPopupCancelledError(err: unknown): boolean {
+  const code = getFirebaseErrorCode(err)
   if (
-    code === 'auth/popup-blocked' ||
-    code === 'auth/operation-not-supported-in-this-environment'
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request'
   ) {
     return true
   }
   const msg = err instanceof Error ? err.message : String(err)
-  return /auth\/popup-blocked|operation-not-supported-in-this-environment/i.test(
-    msg,
-  )
+  return /auth\/popup-closed-by-user|auth\/cancelled-popup-request/i.test(msg)
+}
+
+function getPopupFallbackReason(
+  err: unknown,
+): 'popup-blocked' | 'unsupported-environment' | null {
+  const code = getFirebaseErrorCode(err)
+  if (code === 'auth/popup-blocked') {
+    return 'popup-blocked'
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return 'unsupported-environment'
+  }
+  const msg = err instanceof Error ? err.message : String(err)
+  if (/auth\/popup-blocked/i.test(msg)) {
+    return 'popup-blocked'
+  }
+  if (/auth\/operation-not-supported-in-this-environment/i.test(msg)) {
+    return 'unsupported-environment'
+  }
+  return null
 }
 
 /**
- * Completes any pending mobile/standalone OAuth redirect sign-in on boot.
+ * Completes any pending OAuth redirect sign-in on boot.
  * Safe to invoke multiple times (deduplicated across React StrictMode mounts)
- * and hardened against iOS WebKit storage partitioning errors.
+ * and records any redirect auth error in a readable status string instead of
+ * swallowing it silently.
  */
 export async function completeFirebaseRedirectSignIn(): Promise<CloudUserSummary | null> {
   const services = ensureFirebaseServices()
   if (!services) return null
   if (!pendingRedirectCheck) {
-    try {
-      pendingRedirectCheck = Promise.resolve(getRedirectResult(services.auth))
-        .then((result) => toCloudUserSummary(result?.user ?? null))
-        .catch((err) => {
-          console.warn(
-            '[PurinStudy] Firebase redirect sign-in check skipped:',
-            err,
-          )
-          pendingRedirectCheck = null
-          return null
-        })
-    } catch (err) {
-      console.warn('[PurinStudy] Firebase redirect sign-in unavailable:', err)
-      pendingRedirectCheck = null
-      return null
-    }
+    pendingRedirectCheck = (async () => {
+      try {
+        const result = await getRedirectResult(services.auth)
+        const summary = toCloudUserSummary(result?.user ?? null)
+        if (summary) {
+          setLastRedirectAuthError(null)
+        }
+        return summary
+      } catch (err) {
+        const readable = formatFirebaseSyncError(err)
+        console.warn('[PurinStudy] Firebase redirect sign-in failed:', readable, err)
+        setLastRedirectAuthError(readable)
+        pendingRedirectCheck = null
+        return null
+      }
+    })()
   }
   return pendingRedirectCheck
 }
 
+/**
+ * Popup-first Google Sign-In across all platforms (including iOS Safari and
+ * mobile standalone PWAs). Executes synchronously up to `signInWithPopup()`
+ * with zero preceding `await` calls so iOS Safari preserves user-gesture
+ * activation. Falls back to `signInWithRedirect()` only if the browser blocks
+ * popups or does not support popups in the current environment.
+ */
 export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   const services = ensureFirebaseServices()
   if (!services) {
@@ -483,29 +528,32 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   }
   const provider = new GoogleAuthProvider()
   provider.setCustomParameters({ prompt: 'select_account' })
+  setLastRedirectAuthError(null)
 
-  if (shouldUseRedirectSignIn()) {
-    await signInWithRedirect(services.auth, provider)
-    return { status: 'redirecting' }
-  }
+  const popupPromise = signInWithPopup(services.auth, provider)
 
   try {
-    const credential = await signInWithPopup(services.auth, provider)
+    const credential = await popupPromise
     const summary = toCloudUserSummary(credential.user)
     if (!summary) {
       throw new Error('Google sign-in did not return an active user account.')
     }
     return { status: 'signed_in', user: summary }
   } catch (err) {
-    if (isPopupBlockedError(err)) {
+    if (isPopupCancelledError(err)) {
+      return { status: 'cancelled' }
+    }
+    const fallbackReason = getPopupFallbackReason(err)
+    if (fallbackReason) {
       await signInWithRedirect(services.auth, provider)
-      return { status: 'redirecting' }
+      return { status: 'redirecting', fallbackReason }
     }
     throw err
   }
 }
 
 export async function signOutFromFirebase(): Promise<void> {
+  setLastRedirectAuthError(null)
   const services = ensureFirebaseServices()
   if (!services) return
   await signOut(services.auth)
@@ -829,26 +877,31 @@ export async function syncLibraryWithFirestore(
 }
 
 export function formatFirebaseSyncError(err: unknown): string {
+  const code = getFirebaseErrorCode(err)
   const message =
     err instanceof Error
       ? err.message
       : typeof err === 'string'
         ? err
         : 'Unexpected cloud sync error.'
+  const combined = `${code} ${message}`
 
-  if (/auth\/popup-closed-by-user/i.test(message)) {
+  if (/auth\/popup-closed-by-user|auth\/cancelled-popup-request/i.test(combined)) {
     return 'Google sign-in popup was closed before completing.'
   }
-  if (/auth\/popup-blocked/i.test(message)) {
-    return 'Browser blocked the sign-in popup. Allow popups for this site and try again.'
+  if (/auth\/popup-blocked/i.test(combined)) {
+    return 'Sign-in popup was blocked (auth/popup-blocked). Tap "Allow" if Safari prompts to open a popup, or allow popups for this site and try again.'
   }
-  if (/auth\/unauthorized-domain/i.test(message)) {
-    return 'This domain is not authorized in your Firebase Authentication settings yet.'
+  if (/auth\/unauthorized-domain/i.test(combined)) {
+    return 'This domain is not authorized for Google sign-in yet (auth/unauthorized-domain). Add this domain under Firebase Authentication → Settings → Authorized domains.'
   }
-  if (/permission-denied|PERMISSION_DENIED/i.test(message)) {
+  if (/auth\/operation-not-supported-in-this-environment/i.test(combined)) {
+    return 'Sign-in popups are not supported in this browser environment (auth/operation-not-supported-in-this-environment). Try opening Purin Study directly in Safari or Chrome.'
+  }
+  if (/permission-denied|PERMISSION_DENIED/i.test(combined)) {
     return 'Firestore permission denied. Ensure your Firestore rules allow authenticated users to read/write users/{uid}/**.'
   }
-  if (/network-request-failed|offline|unavailable/i.test(message)) {
+  if (/network-request-failed|offline|unavailable/i.test(combined)) {
     return 'Could not reach Firebase. Your local decks are safe — try syncing again when online.'
   }
   return message

@@ -1,7 +1,11 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest|favicon\\.svg).*)",
+      "source": "/__/auth/(.*)",
+      "destination": "https://purin-study.firebaseapp.com/__/auth/$1"
+    },
+    {
+      "source": "/((?!__/auth/|assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],

@@ -29,8 +29,9 @@
   * **Phase 4 — Feynman "Teach-Back" Mode, Weekly "Boss Rounds", JSON Deck Export/Import & Optional Firebase Cloud Sync**
   * **Phase 4.5 — Multi-User Deck Share Codes, Zero-Config Firebase Sign-In & Production PWA Hosting Setup**
   * **Phase 4.6 — iOS Safari / Standalone PWA Boot Fix, Lazy Parser Loading & Startup Error Boundary**
+  * **Phase 4.7 — iOS Safari & Standalone PWA Google Sign-In Fix**
 * **Next Up:** **Phase 5 — Native App Packaging (Capacitor)** (not started yet)
-* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 4.6 edits.
+* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 4.7 edits.
 
 ---
 
@@ -406,6 +407,20 @@
    * Verified [`vercel.json`](vercel.json) uses `"rewrites"` (not `"routes"`) and narrowed the SPA fallback pattern to `"/((?!assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest|favicon\\.svg).*)"` so static JS/MJS/SW files always receive JavaScript MIME types and stale chunk paths never silently return `index.html`.
 4. **Pompompurin Startup `<ErrorBoundary>` & Pre-Mount Error Capture (`src/main.tsx`):**
    * Added pre-mount `window` `error` / `unhandledrejection` listeners and wrapped `<App />` in a React class `ErrorBoundary` (plus a DOM fallback around `createRoot(...).render(...)`) in [`src/main.tsx`](src/main.tsx) rendering a Day Custard stationery card (`#FFF9E6` / `#FFFDF7`, `2px solid #5C3A21`, hard `#7B4B2A` offset shadow) with the exact error message, **Reload App**, and **Clear Cache & Reload** (`caches.keys()` + `navigator.serviceWorker.getRegistrations()` reset without deleting local IndexedDB decks).
+
+## 3.26. Changes Made in Phase 4.7 (iOS Safari & Standalone PWA Google Sign-In Fix)
+
+1. **Synchronous Popup-First Google Sign-In & Readable Redirect Errors (`src/platform/backupSync.ts`, `src/platform/index.ts`):**
+   * Removed mobile/standalone redirect-first branching (`shouldUseRedirectSignIn()`) so `signInWithGoogle()` calls `signInWithPopup(auth, provider)` immediately and synchronously on all platforms (including iOS Safari and mobile standalone PWAs) with `provider.setCustomParameters({ prompt: 'select_account' })` and zero preceding `await` calls.
+   * Added clean handling for `auth/popup-closed-by-user` and `auth/cancelled-popup-request` (`{ status: 'cancelled' }`), falling back to `signInWithRedirect(auth, provider)` only when `signInWithPopup` throws `auth/popup-blocked` or `auth/operation-not-supported-in-this-environment`.
+   * Wrapped `getRedirectResult(auth)` inside `completeFirebaseRedirectSignIn()` in a `try/catch` that stores any redirect auth failure in a readable status string (`getLastRedirectAuthError()`, `clearLastRedirectAuthError()`, `subscribeRedirectAuthError()`) via `formatFirebaseSyncError()` instead of swallowing it silently.
+   * Upgraded `formatFirebaseSyncError()` to inspect both Firebase error `.code` and `.message`, providing explicit guidance for `auth/popup-blocked` (including tapping **"Allow"** if Safari prompts to open a popup) and `auth/unauthorized-domain`.
+2. **Synchronous Click Trigger & Clear Status Feedback (`src/components/BackupSyncModal.tsx`):**
+   * Refactored the **Sign in with Google** button `onClick` (`handleGoogleSignIn`) to invoke `signInWithGoogle()` synchronously before scheduling React loading state updates (`setAuthBusy(true)`), preserving iOS Safari user-gesture popup activation.
+   * Surfaced boot redirect auth errors and `auth/popup-blocked` / `auth/unauthorized-domain` messages directly in the modal's status banner, along with a clear Safari **"Allow"** popup hint.
+3. **First-Party Firebase Auth Proxy Rewrite & SW Denylist (`vercel.json`, `vite.config.ts`):**
+   * Added `{ "source": "/__/auth/(.*)", "destination": "https://purin-study.firebaseapp.com/__/auth/$1" }` before the SPA catch-all rewrite in [`vercel.json`](vercel.json) (and excluded `__/auth/` from the catch-all negative lookahead) so Firebase auth handler assets are reachable first-party on `purin-study.vercel.app`.
+   * Added `navigateFallbackDenylist: [/^\/__\/auth\//]` in [`vite.config.ts`](vite.config.ts) Workbox config so the PWA Service Worker does not intercept `/__/auth/*` navigations with `index.html`.
 
 ### Exact Exported Interfaces & Types (`src/db/schema.ts`)
 

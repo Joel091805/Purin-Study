@@ -23,6 +23,7 @@ export type {
   QuizSettings,
 } from './quizSettings'
 export {
+  clearLastRedirectAuthError,
   clearPastedFirebaseConfig,
   cloneSharedDeckToDexie,
   completeFirebaseRedirectSignIn,
@@ -36,6 +37,7 @@ export {
   formatFirebaseSyncError,
   getActiveFirebaseConfigInfo,
   getCurrentCloudUser,
+  getLastRedirectAuthError,
   getLastSyncTimestamp,
   importLibraryFromJson,
   importSharedDeckByCode,
@@ -48,6 +50,7 @@ export {
   signInWithGoogle,
   signOutFromFirebase,
   subscribeFirebaseAuth,
+  subscribeRedirectAuthError,
   syncLibraryWithFirestore,
   triggerJsonFileDownload,
 } from './backupSync'

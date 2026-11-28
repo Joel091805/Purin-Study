@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  clearLastRedirectAuthError,
   clearPastedFirebaseConfig,
   downloadFullLibraryBackup,
   formatFirebaseSyncError,
   getActiveFirebaseConfigInfo,
+  getLastRedirectAuthError,
   getLastSyncTimestamp,
   importLibraryFromJson,
   importSharedDeckByCode,
@@ -13,6 +15,7 @@ import {
   signInWithGoogle,
   signOutFromFirebase,
   subscribeFirebaseAuth,
+  subscribeRedirectAuthError,
   syncLibraryWithFirestore,
   type CloudSyncSummary,
   type CloudUserSummary,
@@ -95,7 +98,10 @@ export function BackupSyncModal({
   const [cloudBanner, setCloudBanner] = useState<{
     tone: 'matcha' | 'apricot' | 'sky'
     message: string
-  } | null>(null)
+  } | null>(() => {
+    const redirectErr = getLastRedirectAuthError()
+    return redirectErr ? { tone: 'apricot', message: redirectErr } : null
+  })
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -111,11 +117,22 @@ export function BackupSyncModal({
   }, [onClose])
 
   useEffect(() => {
+    return subscribeRedirectAuthError((errorMessage) => {
+      if (errorMessage) {
+        setCloudBanner({ tone: 'apricot', message: errorMessage })
+      }
+    })
+  }, [])
+
+  useEffect(() => {
     if (!configInfo.configured) {
       return
     }
     const unsubscribe = subscribeFirebaseAuth((user) => {
       setCloudUser(user)
+      if (user) {
+        clearLastRedirectAuthError()
+      }
       onSyncStatusChange?.(Boolean(user))
     })
     return () => unsubscribe()
@@ -279,31 +296,42 @@ export function BackupSyncModal({
     }
   }
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = () => {
     if (authBusy) return
+    // Invoke signInWithGoogle() immediately on the synchronous click tick before
+    // updating React state so iOS Safari preserves user-gesture popup activation.
+    const signInPromise = signInWithGoogle()
     setAuthBusy(true)
     setCloudBanner(null)
-    try {
-      const outcome = await signInWithGoogle()
-      if (outcome.status === 'redirecting') {
-        setCloudBanner({
-          tone: 'sky',
-          message: 'Redirecting to Google sign-in...',
-        })
-        return
-      }
-      setCloudUser(outcome.user)
-      onSyncStatusChange?.(true)
-      // Trigger non-blocking initial background sync right after sign-in
-      void runSync(outcome.user.uid)
-    } catch (err) {
-      setCloudBanner({
-        tone: 'apricot',
-        message: formatFirebaseSyncError(err),
+    void signInPromise
+      .then((outcome) => {
+        if (outcome.status === 'cancelled') {
+          return
+        }
+        if (outcome.status === 'redirecting') {
+          setCloudBanner({
+            tone: outcome.fallbackReason === 'popup-blocked' ? 'apricot' : 'sky',
+            message:
+              outcome.fallbackReason === 'popup-blocked'
+                ? 'Popup was blocked (auth/popup-blocked) — redirecting to Google sign-in. Tip: tap "Allow" if Safari prompts to open a popup.'
+                : 'Redirecting to Google sign-in...',
+          })
+          return
+        }
+        setCloudUser(outcome.user)
+        onSyncStatusChange?.(true)
+        // Trigger non-blocking initial background sync right after sign-in
+        void runSync(outcome.user.uid)
       })
-    } finally {
-      setAuthBusy(false)
-    }
+      .catch((err) => {
+        setCloudBanner({
+          tone: 'apricot',
+          message: formatFirebaseSyncError(err),
+        })
+      })
+      .finally(() => {
+        setAuthBusy(false)
+      })
   }
 
   const handleSignOut = async () => {
@@ -795,14 +823,15 @@ export function BackupSyncModal({
                 }}
               >
                 Sign in with Google to sync your decks across devices and create
-                6-character share codes for friends.
+                6-character share codes for friends. If Safari prompts to open a
+                popup, tap <strong>Allow</strong>.
               </p>
               <button
                 type="button"
                 className="btn-pudding"
                 style={{ width: '100%' }}
                 disabled={authBusy}
-                onClick={() => void handleGoogleSignIn()}
+                onClick={handleGoogleSignIn}
               >
                 <CloudSyncIcon size={17} />
                 <span>{authBusy ? 'Signing in...' : 'Sign in with Google'}</span>
