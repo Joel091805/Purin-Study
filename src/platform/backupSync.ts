@@ -189,6 +189,7 @@ function readEnvFirebaseConfig(): FirebaseOptions | null {
 
 export function readStoredFirebaseConfig(): FirebaseOptions | null {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
     const raw = window.localStorage.getItem(FIREBASE_CONFIG_STORAGE_KEY)
     if (!raw) return null
     const parsedJson: unknown = JSON.parse(raw)
@@ -200,29 +201,33 @@ export function readStoredFirebaseConfig(): FirebaseOptions | null {
 }
 
 export function getActiveFirebaseConfigInfo(): FirebaseConfigSummary {
-  const fromEnv = readEnvFirebaseConfig()
-  const stored = readStoredFirebaseConfig()
+  try {
+    const fromEnv = readEnvFirebaseConfig()
+    const stored = readStoredFirebaseConfig()
 
-  // Prioritize VITE_FIREBASE_* environment variables as the zero-config default.
-  // Only use localStorage when the user explicitly saved a custom override.
-  if (fromEnv && !stored) {
-    return {
-      configured: true,
-      source: 'env',
-      hasEnvDefault: true,
-      projectId: fromEnv.projectId,
-      config: fromEnv,
+    // Prioritize VITE_FIREBASE_* environment variables as the zero-config default.
+    // Only use localStorage when the user explicitly saved a custom override.
+    if (fromEnv && !stored) {
+      return {
+        configured: true,
+        source: 'env',
+        hasEnvDefault: true,
+        projectId: fromEnv.projectId,
+        config: fromEnv,
+      }
     }
-  }
 
-  if (stored) {
-    return {
-      configured: true,
-      source: 'localStorage',
-      hasEnvDefault: Boolean(fromEnv),
-      projectId: stored.projectId,
-      config: stored,
+    if (stored) {
+      return {
+        configured: true,
+        source: 'localStorage',
+        hasEnvDefault: Boolean(fromEnv),
+        projectId: stored.projectId,
+        config: stored,
+      }
     }
+  } catch {
+    // Fall through to unconfigured state if storage or env reads fail
   }
 
   return {
@@ -330,24 +335,31 @@ function ensureFirebaseServices(): {
   auth: Auth
   firestore: Firestore
 } | null {
-  const info = getActiveFirebaseConfigInfo()
-  if (!info.configured || !info.config) return null
+  try {
+    const info = getActiveFirebaseConfigInfo()
+    if (!info.configured || !info.config) return null
 
-  const fingerprint = JSON.stringify(info.config)
-  if (!cachedApp || cachedConfigFingerprint !== fingerprint) {
-    const existing = getApps().find((a) => a.name === PURIN_FIREBASE_APP_NAME)
-    if (existing) {
-      cachedApp = existing
-    } else {
-      cachedApp = initializeApp(info.config, PURIN_FIREBASE_APP_NAME)
+    const fingerprint = JSON.stringify(info.config)
+    if (!cachedApp || cachedConfigFingerprint !== fingerprint) {
+      const existing = getApps().find((a) => a.name === PURIN_FIREBASE_APP_NAME)
+      if (existing) {
+        cachedApp = existing
+      } else {
+        cachedApp = initializeApp(info.config, PURIN_FIREBASE_APP_NAME)
+      }
+      cachedConfigFingerprint = fingerprint
     }
-    cachedConfigFingerprint = fingerprint
-  }
 
-  return {
-    app: cachedApp,
-    auth: getAuth(cachedApp),
-    firestore: getFirestore(cachedApp),
+    return {
+      app: cachedApp,
+      auth: getAuth(cachedApp),
+      firestore: getFirestore(cachedApp),
+    }
+  } catch (err) {
+    console.warn('[PurinStudy] Firebase initialization unavailable:', err)
+    cachedApp = null
+    cachedConfigFingerprint = ''
+    return null
   }
 }
 
@@ -369,30 +381,51 @@ export function subscribeFirebaseAuth(
     callback(null)
     return () => undefined
   }
-  return onAuthStateChanged(services.auth, (user) => {
-    callback(toCloudUserSummary(user))
-  })
+  try {
+    return onAuthStateChanged(
+      services.auth,
+      (user) => {
+        callback(toCloudUserSummary(user))
+      },
+      () => {
+        callback(null)
+      },
+    )
+  } catch (err) {
+    console.warn('[PurinStudy] Firebase auth listener unavailable:', err)
+    callback(null)
+    return () => undefined
+  }
 }
 
 export function getCurrentCloudUser(): CloudUserSummary | null {
-  const services = ensureFirebaseServices()
-  if (!services) return null
-  return toCloudUserSummary(services.auth.currentUser)
+  try {
+    const services = ensureFirebaseServices()
+    if (!services) return null
+    return toCloudUserSummary(services.auth.currentUser)
+  } catch {
+    return null
+  }
 }
 
 function shouldUseRedirectSignIn(): boolean {
   if (typeof window === 'undefined') return false
-  const isStandaloneMedia =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(display-mode: standalone)').matches
-  const isIosStandalone =
-    typeof window.navigator === 'object' &&
-    (window.navigator as Navigator & { standalone?: boolean }).standalone ===
-      true
-  const isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(
-    window.navigator.userAgent ?? '',
-  )
-  return isStandaloneMedia || isIosStandalone || isMobileBrowser
+  try {
+    const isStandaloneMedia =
+      typeof window.matchMedia === 'function' &&
+      Boolean(window.matchMedia('(display-mode: standalone)')?.matches)
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined
+    const isIosStandalone =
+      typeof nav === 'object' &&
+      nav !== null &&
+      (nav as Navigator & { standalone?: boolean }).standalone === true
+    const isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(
+      nav?.userAgent ?? '',
+    )
+    return isStandaloneMedia || isIosStandalone || isMobileBrowser
+  } catch {
+    return false
+  }
 }
 
 function isPopupBlockedError(err: unknown): boolean {
@@ -414,18 +447,29 @@ function isPopupBlockedError(err: unknown): boolean {
 
 /**
  * Completes any pending mobile/standalone OAuth redirect sign-in on boot.
- * Safe to invoke multiple times (deduplicated across React StrictMode mounts).
+ * Safe to invoke multiple times (deduplicated across React StrictMode mounts)
+ * and hardened against iOS WebKit storage partitioning errors.
  */
 export async function completeFirebaseRedirectSignIn(): Promise<CloudUserSummary | null> {
   const services = ensureFirebaseServices()
   if (!services) return null
   if (!pendingRedirectCheck) {
-    pendingRedirectCheck = getRedirectResult(services.auth)
-      .then((result) => toCloudUserSummary(result?.user ?? null))
-      .catch((err) => {
-        pendingRedirectCheck = null
-        throw err
-      })
+    try {
+      pendingRedirectCheck = Promise.resolve(getRedirectResult(services.auth))
+        .then((result) => toCloudUserSummary(result?.user ?? null))
+        .catch((err) => {
+          console.warn(
+            '[PurinStudy] Firebase redirect sign-in check skipped:',
+            err,
+          )
+          pendingRedirectCheck = null
+          return null
+        })
+    } catch (err) {
+      console.warn('[PurinStudy] Firebase redirect sign-in unavailable:', err)
+      pendingRedirectCheck = null
+      return null
+    }
   }
   return pendingRedirectCheck
 }

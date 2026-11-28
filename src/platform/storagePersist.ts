@@ -8,15 +8,16 @@ export interface StoragePersistResult {
  * to reduce the risk of browser eviction on mobile Safari / PWA installs.
  */
 export async function requestPersistentStorage(): Promise<StoragePersistResult> {
-  if (
-    typeof navigator === 'undefined' ||
-    !navigator.storage ||
-    typeof navigator.storage.persist !== 'function'
-  ) {
-    return { supported: false, persisted: false }
-  }
-
   try {
+    if (
+      typeof navigator === 'undefined' ||
+      !('storage' in navigator) ||
+      !navigator.storage ||
+      typeof navigator.storage.persist !== 'function'
+    ) {
+      return { supported: false, persisted: false }
+    }
+
     const alreadyPersisted =
       typeof navigator.storage.persisted === 'function'
         ? await navigator.storage.persisted()
@@ -25,8 +26,8 @@ export async function requestPersistentStorage(): Promise<StoragePersistResult> 
       return { supported: true, persisted: true }
     }
     const granted = await navigator.storage.persist()
-    return { supported: true, persisted: granted }
+    return { supported: true, persisted: Boolean(granted) }
   } catch {
-    return { supported: true, persisted: false }
+    return { supported: false, persisted: false }
   }
 }

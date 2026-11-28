@@ -98,22 +98,31 @@ function App() {
   const [bossRoundOpen, setBossRoundOpen] = useState(false)
   const [initialShareParam] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null
-    return new URLSearchParams(window.location.search).get('deck')
+    try {
+      return new URLSearchParams(window.location.search).get('deck')
+    } catch {
+      return null
+    }
   })
   const [deepLinkImport, setDeepLinkImport] =
     useState<DeepLinkImportState | null>(() => {
       if (typeof window === 'undefined') return null
-      const raw = new URLSearchParams(window.location.search).get('deck')
-      if (!raw) return null
-      const normalized = normalizeShareCode(raw)
-      if (!normalized) {
-        return {
-          status: 'error',
-          code: raw.trim().toUpperCase(),
-          message: 'That share link does not contain a valid 6-character deck code.',
+      try {
+        const raw = new URLSearchParams(window.location.search).get('deck')
+        if (!raw) return null
+        const normalized = normalizeShareCode(raw)
+        if (!normalized) {
+          return {
+            status: 'error',
+            code: raw.trim().toUpperCase(),
+            message:
+              'That share link does not contain a valid 6-character deck code.',
+          }
         }
+        return { status: 'loading', code: normalized }
+      } catch {
+        return null
       }
-      return { status: 'loading', code: normalized }
     })
 
   // Sync theme to <html data-theme>, <meta name="theme-color">, and localStorage
@@ -124,11 +133,15 @@ function App() {
   // Request durable IndexedDB storage and seed/repair sample deck on boot
   useEffect(() => {
     let mounted = true
-    void requestPersistentStorage()
-    void seedSampleDeckIfEmpty().then(() => {
-      if (!mounted) return
-      setSeedReady(true)
-    })
+    void requestPersistentStorage().catch(() => undefined)
+    void seedSampleDeckIfEmpty()
+      .catch((err) => {
+        console.warn('[PurinStudy] Sample deck seed failed:', err)
+      })
+      .finally(() => {
+        if (!mounted) return
+        setSeedReady(true)
+      })
     return () => {
       mounted = false
     }
@@ -136,28 +149,43 @@ function App() {
 
   // Optional non-blocking Firebase redirect completion + auth listener + boot sync
   useEffect(() => {
-    if (!getActiveFirebaseConfigInfo().configured) return
-    void completeFirebaseRedirectSignIn().catch(() => undefined)
-    let didAutoSync = false
-    const unsubscribe = subscribeFirebaseAuth((user) => {
-      setCloudSignedIn(Boolean(user))
-      if (user && !didAutoSync) {
-        didAutoSync = true
-        void syncLibraryWithFirestore(user.uid).catch(() => undefined)
+    let unsubscribe: (() => void) | undefined
+    try {
+      if (!getActiveFirebaseConfigInfo().configured) return
+      void completeFirebaseRedirectSignIn().catch(() => undefined)
+      let didAutoSync = false
+      unsubscribe = subscribeFirebaseAuth((user) => {
+        setCloudSignedIn(Boolean(user))
+        if (user && !didAutoSync) {
+          didAutoSync = true
+          void syncLibraryWithFirestore(user.uid).catch(() => undefined)
+        }
+      })
+    } catch (err) {
+      console.warn('[PurinStudy] Cloud sync boot skipped:', err)
+    }
+    return () => {
+      try {
+        unsubscribe?.()
+      } catch {
+        // Ignore auth listener cleanup errors
       }
-    })
-    return () => unsubscribe()
+    }
   }, [])
 
   // Detect ?deck=<CODE> deep-link on app load, clean URL via replaceState, and preview shared deck
   useEffect(() => {
     if (!initialShareParam) return
-    const params = new URLSearchParams(window.location.search)
-    if (params.has('deck')) {
-      params.delete('deck')
-      const remaining = params.toString()
-      const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`
-      window.history.replaceState(window.history.state, '', cleanUrl)
+    try {
+      const params = new URLSearchParams(window.location.search)
+      if (params.has('deck')) {
+        params.delete('deck')
+        const remaining = params.toString()
+        const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`
+        window.history.replaceState(window.history.state, '', cleanUrl)
+      }
+    } catch {
+      // Ignore history/URL API restrictions in standalone WebKit contexts
     }
 
     const code = normalizeShareCode(initialShareParam)

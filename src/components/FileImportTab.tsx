@@ -11,13 +11,10 @@ import {
 } from '../ai'
 import { addConceptsBulk, createId, type NewConceptDraft } from '../db/dexie'
 import type { Concept, Deck, ExtractionLens } from '../db/schema'
-import {
-  chunkDocumentSections,
-  parseUploadedFile,
-  parseVerbatimReviewer,
-  SUPPORTED_UPLOAD_ACCEPT,
-  type ParsedDocumentResult,
-  type SemanticChunk,
+import type {
+  DocumentSection,
+  ParsedDocumentResult,
+  SemanticChunk,
 } from '../parsers'
 import {
   CheckIcon,
@@ -32,6 +29,22 @@ import {
 import { AiSettingsModal } from './AiSettingsModal'
 
 type ImportMode = 'verbatim' | 'ai'
+
+const SUPPORTED_UPLOAD_ACCEPT =
+  '.pdf,.docx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp'
+
+type ParsersModule = typeof import('../parsers')
+let parsersModulePromise: Promise<ParsersModule> | null = null
+
+function loadParsersModule(): Promise<ParsersModule> {
+  if (!parsersModulePromise) {
+    parsersModulePromise = import('../parsers').catch((err) => {
+      parsersModulePromise = null
+      throw err
+    })
+  }
+  return parsersModulePromise
+}
 
 interface StagedCard extends ExtractedConceptDraft {
   stagingId: string
@@ -67,7 +80,13 @@ function wrapDraftsAsStagedCards(
   }))
 }
 
-function buildQueuedTasks(doc: ParsedDocumentResult): SectionTaskState[] {
+function buildQueuedTasks(
+  doc: ParsedDocumentResult,
+  chunkDocumentSections: (
+    fileName: string,
+    sections: DocumentSection[],
+  ) => SemanticChunk[],
+): SectionTaskState[] {
   if (doc.imagePayload) {
     return [
       {
@@ -152,16 +171,17 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     setVerbatimMatchCount(0)
 
     try {
-      const result = await parseUploadedFile(file)
+      const parsers = await loadParsersModule()
+      const result = await parsers.parseUploadedFile(file)
       setParsedDoc(result)
-      setTasks(buildQueuedTasks(result))
+      setTasks(buildQueuedTasks(result, parsers.chunkDocumentSections))
 
       if (result.imagePayload) {
         setImportMode('ai')
         setVerbatimMatchCount(0)
         setStagedCards([])
       } else {
-        const verbatimDrafts = parseVerbatimReviewer(result.sections)
+        const verbatimDrafts = parsers.parseVerbatimReviewer(result.sections)
         setVerbatimMatchCount(verbatimDrafts.length)
         if (verbatimDrafts.length > 0) {
           setImportMode('verbatim')
@@ -184,7 +204,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     }
   }
 
-  const handleSwitchImportMode = (nextMode: ImportMode) => {
+  const handleSwitchImportMode = async (nextMode: ImportMode) => {
     if (nextMode === importMode || extracting) return
     abortRef.current?.abort()
     setImportMode(nextMode)
@@ -194,20 +214,31 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
 
     if (!parsedDoc) return
 
-    if (nextMode === 'verbatim') {
-      if (parsedDoc.imagePayload) {
-        setStagedCards([])
-        setVerbatimMatchCount(0)
+    try {
+      const parsers = await loadParsersModule()
+      if (nextMode === 'verbatim') {
+        if (parsedDoc.imagePayload) {
+          setStagedCards([])
+          setVerbatimMatchCount(0)
+        } else {
+          const verbatimDrafts = parsers.parseVerbatimReviewer(
+            parsedDoc.sections,
+          )
+          setVerbatimMatchCount(verbatimDrafts.length)
+          setStagedCards(
+            wrapDraftsAsStagedCards('verbatim', 'Reviewer', verbatimDrafts),
+          )
+        }
       } else {
-        const verbatimDrafts = parseVerbatimReviewer(parsedDoc.sections)
-        setVerbatimMatchCount(verbatimDrafts.length)
-        setStagedCards(
-          wrapDraftsAsStagedCards('verbatim', 'Reviewer', verbatimDrafts),
-        )
+        setTasks(buildQueuedTasks(parsedDoc, parsers.chunkDocumentSections))
+        setStagedCards([])
       }
-    } else {
-      setTasks(buildQueuedTasks(parsedDoc))
-      setStagedCards([])
+    } catch (err) {
+      setParseError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load local document parser.',
+      )
     }
   }
 
@@ -250,10 +281,11 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     setEditingId(null)
 
     try {
+      const parsers = await loadParsersModule()
       if (parsedDoc.imagePayload) {
         const imagePayload = parsedDoc.imagePayload
         const taskId = 'image_1'
-        setTasks(buildQueuedTasks(parsedDoc))
+        setTasks(buildQueuedTasks(parsedDoc, parsers.chunkDocumentSections))
         await runSingleWithRetry(
           { id: taskId, payload: imagePayload },
           (payload) =>
@@ -283,7 +315,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
         return
       }
 
-      const chunks = chunkDocumentSections(
+      const chunks = parsers.chunkDocumentSections(
         parsedDoc.fileName,
         parsedDoc.sections,
       )
@@ -641,7 +673,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
             className="import-mode-card"
             data-active={importMode === 'verbatim' ? 'true' : 'false'}
             disabled={extracting}
-            onClick={() => handleSwitchImportMode('verbatim')}
+            onClick={() => void handleSwitchImportMode('verbatim')}
           >
             <div className="import-mode-header">
               <span className="import-mode-title">
@@ -671,7 +703,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
             className="import-mode-card"
             data-active={importMode === 'ai' ? 'true' : 'false'}
             disabled={extracting}
-            onClick={() => handleSwitchImportMode('ai')}
+            onClick={() => void handleSwitchImportMode('ai')}
           >
             <div className="import-mode-header">
               <span className="import-mode-title">
@@ -946,7 +978,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                     type="button"
                     className="btn-pudding"
                     style={{ minHeight: '38px', padding: '0 var(--space-3)' }}
-                    onClick={() => handleSwitchImportMode('ai')}
+                    onClick={() => void handleSwitchImportMode('ai')}
                   >
                     <SparklesIcon size={14} />
                     <span>Switch to AI Mode</span>
@@ -977,7 +1009,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                     type="button"
                     className="btn-pudding"
                     style={{ minHeight: '38px', padding: '0 var(--space-3)' }}
-                    onClick={() => handleSwitchImportMode('ai')}
+                    onClick={() => void handleSwitchImportMode('ai')}
                   >
                     <SparklesIcon size={14} />
                     <span>Switch to AI Mode</span>

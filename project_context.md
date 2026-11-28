@@ -28,8 +28,9 @@
   * **Phase 3.6 — 100% Verbatim Reviewer Importer, Column-Aware PDF Extraction & Fast AI Timeout Failover**
   * **Phase 4 — Feynman "Teach-Back" Mode, Weekly "Boss Rounds", JSON Deck Export/Import & Optional Firebase Cloud Sync**
   * **Phase 4.5 — Multi-User Deck Share Codes, Zero-Config Firebase Sign-In & Production PWA Hosting Setup**
+  * **Phase 4.6 — iOS Safari / Standalone PWA Boot Fix, Lazy Parser Loading & Startup Error Boundary**
 * **Next Up:** **Phase 5 — Native App Packaging (Capacitor)** (not started yet)
-* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 4.5 edits.
+* **Build & Lint Status:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) verified passing after final Phase 4.6 edits.
 
 ---
 
@@ -390,6 +391,21 @@
    * Created [`.env.example`](.env.example) documenting the six `VITE_FIREBASE_*` keys with an explicit warning not to add any Gemini API key to public environment variables.
    * Created [`vercel.json`](vercel.json) with SPA fallback rewrite (`/(.*)` → `/index.html`) and `Cache-Control: public, max-age=0, must-revalidate` headers on `/index.html` and `/sw.js`, plus [`public/_redirects`](public/_redirects) (`/* /index.html 200`) for Netlify / Cloudflare Pages compatibility.
    * Created [`firestore.rules`](firestore.rules) securing `users/{uid}/{document=**}` to authenticated owners (`request.auth != null && request.auth.uid == uid`), allowing public read and authenticated create/update on `sharedDecks/{code}`, and denying all other paths by default.
+
+## 3.25. Changes Made in Phase 4.6 (iOS Safari / Standalone PWA Boot Fix, Lazy Parser Loading & Startup Error Boundary)
+
+1. **`Promise.withResolvers` Polyfill & iOS-Compatible Vite Build Target (`src/main.tsx`, `vite.config.ts`):**
+   * Added a runtime `Promise.withResolvers` polyfill at the very top of [`src/main.tsx`](src/main.tsx) (before importing `App`) guarded by `typeof Promise.withResolvers !== 'function'` so `pdfjs-dist` v6 runs safely on iOS Safari < 17.4.
+   * Set `build.target: 'es2022'` in [`vite.config.ts`](vite.config.ts) to prevent emitting ES2023+/ES2024 syntax unsupported by older iOS WebKit engines.
+2. **Lazy-Loaded Document Parsers (`src/components/FileImportTab.tsx`):**
+   * Replaced static runtime imports from `../parsers` in [`src/components/FileImportTab.tsx`](src/components/FileImportTab.tsx) with type-only imports (`import type`), a local `SUPPORTED_UPLOAD_ACCEPT` constant, and a cached dynamic `import('../parsers')` loader (`loadParsersModule()`) invoked only when a user selects or drops a file.
+   * Verified in `dist/index.html` and `vite build` output that `parsers-*.js` (`15.09 kB`) and `vendor-parsers-*.js` (`750.30 kB`, containing `pdfjs-dist`, `mammoth`, and `jszip`) are completely code-split out of the initial boot bundle and are not module-preloaded on startup.
+3. **Hardened iOS Standalone PWA Boot & Static Asset Rewrites (`src/platform/backupSync.ts`, `src/platform/storagePersist.ts`, `src/App.tsx`, `vercel.json`):**
+   * Wrapped Firebase initialization (`getApps`, `initializeApp`, `getAuth`, `getFirestore`), `onAuthStateChanged()`, `getRedirectResult()`, `getCurrentCloudUser()`, `shouldUseRedirectSignIn()`, and `localStorage` config reads in [`src/platform/backupSync.ts`](src/platform/backupSync.ts) with defensive `try/catch` blocks and safe feature detection so iOS WebKit storage partitioning or standalone mode quirks never throw uncaught errors on startup.
+   * Moved `navigator.storage` feature detection inside `try/catch` in [`src/platform/storagePersist.ts`](src/platform/storagePersist.ts) and hardened boot `useEffect` hooks (`requestPersistentStorage`, `seedSampleDeckIfEmpty`, Firebase boot sync, `URLSearchParams`, and `window.history.replaceState`) in [`src/App.tsx`](src/App.tsx).
+   * Verified [`vercel.json`](vercel.json) uses `"rewrites"` (not `"routes"`) and narrowed the SPA fallback pattern to `"/((?!assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest|favicon\\.svg).*)"` so static JS/MJS/SW files always receive JavaScript MIME types and stale chunk paths never silently return `index.html`.
+4. **Pompompurin Startup `<ErrorBoundary>` & Pre-Mount Error Capture (`src/main.tsx`):**
+   * Added pre-mount `window` `error` / `unhandledrejection` listeners and wrapped `<App />` in a React class `ErrorBoundary` (plus a DOM fallback around `createRoot(...).render(...)`) in [`src/main.tsx`](src/main.tsx) rendering a Day Custard stationery card (`#FFF9E6` / `#FFFDF7`, `2px solid #5C3A21`, hard `#7B4B2A` offset shadow) with the exact error message, **Reload App**, and **Clear Cache & Reload** (`caches.keys()` + `navigator.serviceWorker.getRegistrations()` reset without deleting local IndexedDB decks).
 
 ### Exact Exported Interfaces & Types (`src/db/schema.ts`)
 
