@@ -51,7 +51,7 @@ export const FREE_TIER_MODELS: ReadonlyArray<FreeTierModelMeta> = [
   {
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash-Lite',
-    role: 'Instant distractors & card enrichment',
+    role: 'Fast Teach-Back grading, smart distractors & card enrichment',
     dailyFreeLimit: 1000,
   },
 ] as const
@@ -368,7 +368,10 @@ function isTransientServerError(err: unknown): boolean {
  */
 export function formatGeminiError(err: unknown): string {
   if (isTimeoutError(err)) {
-    const seconds = Math.round(PER_ATTEMPT_TIMEOUT_MS / 1000)
+    const seconds =
+      err instanceof ModelAttemptTimeoutError
+        ? Math.max(1, Math.round(err.timeoutMs / 1000))
+        : Math.round(PER_ATTEMPT_TIMEOUT_MS / 1000)
     return `Google AI Studio timed out after ${seconds}s on all available free-tier models. Please retry.`
   }
 
@@ -557,7 +560,12 @@ export async function executeWithFreeTierModel<T>(
   options: ExecuteModelOptions = {},
 ): Promise<T> {
   const candidates = resolveCandidateModels(tier)
-  const timeoutMs = options.timeoutMs ?? PER_ATTEMPT_TIMEOUT_MS
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : PER_ATTEMPT_TIMEOUT_MS
   const parentSignal = options.signal
   let lastFailoverError: unknown = null
 

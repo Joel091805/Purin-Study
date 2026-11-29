@@ -63,6 +63,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.6** | **Add Cards Workspace Redesign, Boss Round Removal, Scoped Daily Review & Subject/Tag Filtering** | Mount `AddCardsWorkspace` inside `.purin-main-canvas` with integrated footer bar and live deck cards column, remove Weekly Boss Round completely, add a Scoped Daily Review picker modal, and add Home subject filter pills + Deck Detail tag filters with tag-scoped `Study Now`. |
 | **Phase 6.7** | **Study Mode Pool Isolation, PDF Truncation Fix, Tag Taxonomy Cleanup & Filter Bar Polish** | Isolate boolean True/False cards from Q&A/MCQ/Match Pairs distractor pools, harden two-column PDF gutter detection (`pdf-col-v3:`) and verbatim question accumulation against mid-sentence truncation, strip exam-format noise tags & default `Q&A` pills, and fix filter bar clipping & desktop wrapping. |
 | **Phase 6.8** | **True AI Feynman Concept Tutor & Modal UX Redesign** | Upgrade `feynmanGrader.ts` into a subject-matter AI professor returning a `miniLesson` with chapter/topic cluster support and conceptual card prioritization; rebuild `FeynmanTeachBackModal.tsx` as a 3-part `.stationery-modal` with sticky `.modal-footer`, topic/concept selector pills, unified Purin Tutor summary, zero duplicate prompts or empty alert boxes, and strict 3-tier button hierarchy. |
+| **Phase 6.9** | **Fast Feynman Grading, Unclipped Modal Layout & Smart Entity-Aware MCQ Distractors** | Route Feynman grading to `gemini-3.5-flash-lite` (`12s` failover timeout, `maxOutputTokens: 700`), add live elapsed timer + `Stop` cancel control, fix Feynman modal `680px` desktop width & unclipped mascot clearance, upgrade offline `buildMcqChoices()` with structural entity-bucket matching + person-name synthesis, and add `Generate Smart Choices (AI)` batch enrichment to Deck `Manage ▾`. |
 
 ---
 
@@ -475,6 +476,41 @@ Upgrade Feynman Teach-Back from a flashcard answer-key diff into a true subject-
    * Eliminated duplicate `coreTerm` / `questionPrompt` headings (including truncated `q.slice(0, 60)` prefixes), flattened nested box wrappers into a single clean `.feynman-prompt-header`, rendered the `X / N` counter + ghost `←`/`→` arrows strictly when `totalItems > 1`, and added a compact chapter/topic selector pill row (`Concepts` + clean chapter tags) when `>= 2` clean tags exist (pre-selecting `DeckDetailView`'s active tag filter via `initialTopicTag`).
    * Removed `Show Reference` / `Peek Reference` completely and replaced it with a unified `.feynman-tutor-summary` pairing `PeekingPurinHead` (`'celebrate'` for `>= 85`, `'happy'` for `65–84`, `'pudding-break'` for `< 65`), warm `Understanding: X%` score pill, and Gemini's `miniLesson`.
    * Rendered clean conditional feedback sections with zero empty alert boxes: **What you nailed** (`--matcha-soft`, when `nailed.length > 0`), **Concepts to deepen** (`--custard-tint`, when `missed.length > 0`), and **Factual slips to fix** (`--apricot-soft`, strictly when `misstated.length > 0`).
+
+---
+
+## Phase 6.9 — Fast Feynman Grading, Unclipped Modal Layout & Smart Entity-Aware MCQ Distractors *(Completed)*
+
+### Objective
+Eliminate slow Feynman grading hangs and desktop modal stretch/clipping issues, make offline Multiple Choice distractors entity-aware so person names and structured answers only compete against credible look-alikes, and add one-click batch AI smart-choice enrichment persisted directly in Dexie for permanent offline reuse.
+
+### Target Files
+* `src/ai/modelRouter.ts`
+* `src/ai/feynmanGrader.ts`
+* `src/ai/cardEnricher.ts`
+* `src/ai/index.ts`
+* `src/components/FeynmanTeachBackModal.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/engine/testModes.ts`
+* `src/db/dexie.ts`
+* `src/styles/primitives.css`
+
+### Implemented Specifications
+1. **Sub-2-Second Feynman Teach-Back Grading & Cancel Controls (`src/ai/modelRouter.ts`, `src/ai/feynmanGrader.ts`, `src/components/FeynmanTeachBackModal.tsx`):**
+   * Hardened `executeWithFreeTierModel()` per-call `timeoutMs?: number` override (defaulting to `45_000` for heavy file extraction while letting interactive calls pass `12_000`) and updated `formatGeminiError()` to report each attempt's actual timeout seconds (`12s` vs `45s`).
+   * Routed `gradeFeynmanTeachBack()` to **`gemini-3.5-flash-lite`** (`1000 RPD`) with `timeoutMs: 12_000`, `maxOutputTokens: 700`, model-appropriate minimal/zero thinking config (`thinkingBudget: 0` on Gemini 2.x, `ThinkingLevel.MINIMAL` on Gemini 3.x with safe fallback), and concise output caps (max 3 short bullets for `nailed`/`missed`/`misstated` + 2–3 crisp sentences for `miniLesson`).
+   * Added a live 1-second elapsed timer (`Reviewing... 3s`) on the disabled primary CTA and an enabled Tier 3 ghost **`Stop`** button in `.modal-footer` that aborts the `AbortController` immediately and restores the user's draft without errors.
+2. **Proportional Feynman Modal Width & Unclipped Purin Mascot (`src/components/FeynmanTeachBackModal.tsx`, `src/styles/primitives.css`):**
+   * Fixed the CSS cascade override where `.stationery-modal { max-width: 100%; }` overrode `.feynman-modal` by targeting `.stationery-modal.feynman-modal` at `>= 768px` (`width: min(680px, 94vw); max-width: 680px;`).
+   * Preserved `PeekingPurinHead` cleanly inside `.feynman-tutor-summary` inside `.modal-body` with `overflow: visible` and top clearance (`padding-top: 8px`) so Purin's full face, ears, beret, and bounce animations stay 100% unclipped in both Day Custard and Night Roasted Caramel.
+3. **Entity-Aware Offline Multiple Choice Distractors (`src/engine/testModes.ts`):**
+   * Added `classifyAnswerBucket()` categorizing non-boolean answers into **`person_name`**, **`titled_work`**, **`numeric_date`**, **`acronym_code`**, and **`general_term`**.
+   * Upgraded `buildMcqChoices()` Tier 2 sibling ranking (`rankSiblingCandidates()`) to match structural bucket first, then word-count similarity and length proximity—preventing person names (`Jose Protacio Rizal`) from competing against institutions/projects or parenthetical works.
+   * Added `synthesizePersonNameDistractors()` to recombine given/middle/surname tokens from other person names in the deck (or deterministic plausible look-alike name variants preserving honorifics and token shape) whenever a Person Name has `< 3` same-bucket deck siblings.
+4. **Batch AI Smart Distractor Enrichment in Deck `Manage ▾` (`src/ai/cardEnricher.ts`, `src/ai/index.ts`, `src/db/dexie.ts`, `src/components/DeckDetailView.tsx`, `src/styles/primitives.css`):**
+   * Upgraded `enrichManualCard()` with optional `deckTitle`, `subjectTag`, `timeoutMs` (default `12_000`), `signal`, `maxOutputTokens: 420`, fast thinking suppression, and same-category non-boolean distractor enforcement.
+   * Added `enrichDeckDistractorsBatch(concepts, { deckTitle, subjectTag, onProgress, signal })` and `countSavedSmartDistractors()` in `src/ai/cardEnricher.ts` (exported via `src/ai/index.ts`) filtering non-boolean cards with `< 3` saved distractors, running via `runWorkerPool` (`CONCURRENCY = 3`), and persisting each enriched card directly to Dexie via `updateConceptContent()`.
+   * Surfaced **`Generate Smart Choices (AI)`** inside `DeckDetailView`'s **`Manage ▾`** menu: opens `SettingsDrawerModal` on the `'ai'` tab if no BYOK API key is configured, or runs batch enrichment with an inline `.deck-enrich-status` progress bar (`Generating smart choices (12/61)...` + Tier 3 ghost `Stop` button) and clean completion banner (`Updated 61 cards with smart choices`).
 
 ---
 

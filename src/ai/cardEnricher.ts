@@ -1,12 +1,24 @@
-import { Type } from '@google/genai'
+import {
+  ThinkingLevel,
+  Type,
+  type GenerateContentConfig,
+  type GenerateContentParameters,
+  type GoogleGenAI,
+} from '@google/genai'
 import { z } from 'zod'
+import { updateConceptContent } from '../db/dexie'
+import type { Concept } from '../db/schema'
+import { isBooleanAnswerText, isBooleanConcept } from '../engine/testModes'
 import {
   createGeminiClient,
   executeWithFreeTierModel,
   type FreeTierModel,
 } from './modelRouter'
+import { CONCURRENCY, runWorkerPool, type WorkerPoolItem } from './workerPool'
 
 const ENRICHER_MODEL: FreeTierModel = 'gemini-3.5-flash-lite'
+const ENRICHER_TIMEOUT_MS = 12_000
+const ENRICHER_MAX_OUTPUT_TOKENS = 420
 
 const cardEnrichmentSchema = z.object({
   plausibleDistractors: z
@@ -28,6 +40,29 @@ export interface CardEnrichmentResult {
   clozeSentence: string
 }
 
+export interface BatchDistractorProgress {
+  completed: number
+  succeeded: number
+  failed: number
+  total: number
+  currentQuestion?: string
+}
+
+export interface EnrichDeckDistractorsOptions {
+  deckTitle?: string
+  subjectTag?: string
+  onProgress?: (progress: BatchDistractorProgress) => void
+  signal?: AbortSignal
+}
+
+export interface EnrichDeckDistractorsResult {
+  totalEligible: number
+  updatedCount: number
+  failedCount: number
+  cancelled: boolean
+  lastError?: string
+}
+
 const ENRICH_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -43,12 +78,63 @@ const ENRICH_RESPONSE_SCHEMA = {
 
 const SYSTEM_INSTRUCTION = [
   'You enrich a single student flashcard for Purin Study.',
-  'Given a Question and its Correct Answer, generate:',
-  '1. `plausibleDistractors`: EXACTLY 3 distinct, realistic wrong answers matching the tone and length of the Correct Answer (never repeat the Correct Answer).',
+  'Given a Question and its Correct Answer (plus optional course/subject context), generate:',
+  '1. `plausibleDistractors`: EXACTLY 3 distinct, tricky, same-category wrong answers that strictly match the entity type, tone, and length of the Correct Answer (e.g., if the answer is a person name, output 3 plausible people from the same domain/era; if a date/year, 3 nearby dates/years; if a titled work, 3 plausible works). Never repeat the Correct Answer and never output "True" or "False" for non-boolean answers.',
   '2. `remediationNote`: A warm, concise 1-2 sentence explanation or mnemonic for a Pudding Break hint when the student misses the card.',
   '3. `clozeSentence`: One concise study sentence wrapping the core answer phrase in `{{c1::target}}` markers.',
-  'Return strictly valid JSON.',
+  'Return strictly valid, compact JSON.',
 ].join('\n')
+
+function isThinkingConfigUnsupportedError(err: unknown): boolean {
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message?: unknown }).message ?? '')
+          : ''
+
+  return /thinking[\s_-]?(?:config|level|budget)|does not support thinking|thinking is not supported|unknown name "thinking/i.test(
+    message,
+  )
+}
+
+async function generateFastEnrichment(
+  ai: GoogleGenAI,
+  model: string,
+  contents: GenerateContentParameters['contents'],
+  baseConfig: Omit<GenerateContentConfig, 'abortSignal' | 'thinkingConfig'>,
+  abortSignal: AbortSignal,
+) {
+  const thinkingConfig = /^gemini-2\./i.test(model)
+    ? { thinkingBudget: 0 }
+    : { thinkingLevel: ThinkingLevel.MINIMAL }
+
+  try {
+    return await ai.models.generateContent({
+      model,
+      contents,
+      config: {
+        ...baseConfig,
+        abortSignal,
+        thinkingConfig,
+      },
+    })
+  } catch (err) {
+    if (!abortSignal.aborted && isThinkingConfigUnsupportedError(err)) {
+      return ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          ...baseConfig,
+          abortSignal,
+        },
+      })
+    }
+    throw err
+  }
+}
 
 function stripJsonFence(raw: string): string {
   const trimmed = raw.trim()
@@ -79,16 +165,17 @@ function parseEnrichment(
     return { ok: false, reason: summary }
   }
 
+  const answerIsBoolean = isBooleanAnswerText(idealAnswer)
   const answerLower = idealAnswer.trim().toLowerCase()
   const unique: string[] = []
   const seen = new Set<string>([answerLower])
   for (const d of parsed.data.plausibleDistractors) {
     const cleaned = d.trim()
     const key = cleaned.toLowerCase()
-    if (cleaned && !seen.has(key)) {
-      seen.add(key)
-      unique.push(cleaned)
-    }
+    if (!cleaned || seen.has(key)) continue
+    if (!answerIsBoolean && isBooleanAnswerText(cleaned)) continue
+    seen.add(key)
+    unique.push(cleaned)
     if (unique.length === 3) break
   }
 
@@ -110,13 +197,17 @@ function parseEnrichment(
 }
 
 /**
- * Enriches a single manual card using `gemini-3.5-flash-lite` (highest free-tier RPD),
- * generating 3 plausible distractors, a concise remediationNote, and a clozeSentence
- * with `{{c1::target}}` markers.
+ * Enriches a single manual card using `gemini-3.5-flash-lite` (highest free-tier RPD)
+ * with a fast 12s per-attempt failover timeout, generating 3 same-category plausible
+ * distractors, a concise remediationNote, and a clozeSentence with `{{c1::target}}` markers.
  */
 export async function enrichManualCard(input: {
   questionPrompt: string
   idealAnswer: string
+  deckTitle?: string
+  subjectTag?: string
+  timeoutMs?: number
+  signal?: AbortSignal
 }): Promise<CardEnrichmentResult> {
   const question = input.questionPrompt.trim()
   const answer = input.idealAnswer.trim()
@@ -125,22 +216,34 @@ export async function enrichManualCard(input: {
   }
 
   const ai = createGeminiClient()
-  const prompt = `Question: ${question}\nCorrect Answer: ${answer}`
+  const prompt = [
+    input.deckTitle?.trim() ? `Deck: ${input.deckTitle.trim()}` : null,
+    input.subjectTag?.trim() ? `Subject: ${input.subjectTag.trim()}` : null,
+    `Question: ${question}`,
+    `Correct Answer: ${answer}`,
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n')
+
+  const timeoutMs = input.timeoutMs ?? ENRICHER_TIMEOUT_MS
 
   const response = await executeWithFreeTierModel(
     ENRICHER_MODEL,
     (model, abortSignal) =>
-      ai.models.generateContent({
+      generateFastEnrichment(
+        ai,
         model,
-        contents: prompt,
-        config: {
+        prompt,
+        {
           systemInstruction: SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
           responseSchema: ENRICH_RESPONSE_SCHEMA,
           temperature: 0.3,
-          abortSignal,
+          maxOutputTokens: ENRICHER_MAX_OUTPUT_TOKENS,
         },
-      }),
+        abortSignal,
+      ),
+    { timeoutMs, signal: input.signal },
   )
 
   const rawText = response.text ?? ''
@@ -153,23 +256,26 @@ export async function enrichManualCard(input: {
   const repairResponse = await executeWithFreeTierModel(
     ENRICHER_MODEL,
     (model, abortSignal) =>
-      ai.models.generateContent({
+      generateFastEnrichment(
+        ai,
         model,
-        contents: [
+        [
           `Fix this JSON output for the flashcard below. Error: ${firstPass.reason}`,
           prompt,
           '',
           'Previous output:',
           rawText.slice(0, 4000),
         ].join('\n'),
-        config: {
+        {
           systemInstruction: SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
           responseSchema: ENRICH_RESPONSE_SCHEMA,
           temperature: 0.1,
-          abortSignal,
+          maxOutputTokens: ENRICHER_MAX_OUTPUT_TOKENS,
         },
-      }),
+        abortSignal,
+      ),
+    { timeoutMs, signal: input.signal },
   )
 
   const repaired = parseEnrichment(repairResponse.text ?? '', answer)
@@ -178,4 +284,124 @@ export async function enrichManualCard(input: {
   }
 
   return repaired.data
+}
+
+/**
+ * Counts how many valid, non-boolean distractors are already saved on a concept.
+ */
+export function countSavedSmartDistractors(concept: Concept): number {
+  return (concept.plausibleDistractors ?? []).filter(
+    (d) => d.trim().length > 0 && !isBooleanAnswerText(d),
+  ).length
+}
+
+/**
+ * Batch-enriches all eligible non-boolean cards in a deck that have fewer than 3
+ * saved `plausibleDistractors` using `runWorkerPool` (`CONCURRENCY = 3`) and
+ * `enrichManualCard()` (`gemini-3.5-flash-lite`, `timeoutMs: 12_000`), persisting
+ * each enriched card directly to Dexie via `updateConceptContent()` for 100% offline reuse.
+ */
+export async function enrichDeckDistractorsBatch(
+  concepts: readonly Concept[],
+  options: EnrichDeckDistractorsOptions = {},
+): Promise<EnrichDeckDistractorsResult> {
+  const eligible = concepts.filter(
+    (c) =>
+      !isBooleanConcept(c) &&
+      c.questionPrompt.trim().length > 0 &&
+      c.idealAnswer.trim().length > 0 &&
+      countSavedSmartDistractors(c) < 3,
+  )
+
+  if (eligible.length === 0) {
+    return {
+      totalEligible: 0,
+      updatedCount: 0,
+      failedCount: 0,
+      cancelled: false,
+    }
+  }
+
+  const total = eligible.length
+  let completed = 0
+  let succeeded = 0
+  let failed = 0
+  let lastError: string | undefined
+  const finalizedIds = new Set<string>()
+  const questionById = new Map(eligible.map((c) => [c.id, c.questionPrompt]))
+
+  options.onProgress?.({
+    completed: 0,
+    succeeded: 0,
+    failed: 0,
+    total,
+  })
+
+  const items: WorkerPoolItem<Concept>[] = eligible.map((concept) => ({
+    id: concept.id,
+    payload: concept,
+  }))
+
+  await runWorkerPool(
+    items,
+    async (concept) => {
+      const enriched = await enrichManualCard({
+        questionPrompt: concept.questionPrompt,
+        idealAnswer: concept.idealAnswer,
+        deckTitle: options.deckTitle,
+        subjectTag: options.subjectTag,
+        timeoutMs: ENRICHER_TIMEOUT_MS,
+        signal: options.signal,
+      })
+
+      if (options.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError')
+      }
+
+      await updateConceptContent(concept.id, {
+        plausibleDistractors: enriched.plausibleDistractors,
+        ...(concept.remediationNote.trim()
+          ? {}
+          : { remediationNote: enriched.remediationNote }),
+      })
+
+      return enriched
+    },
+    {
+      concurrency: CONCURRENCY,
+      signal: options.signal,
+      onStatusChange: (id, status, errorMessage) => {
+        if (status !== 'done' && status !== 'error') return
+        if (finalizedIds.has(id)) return
+        finalizedIds.add(id)
+
+        if (status === 'done') {
+          succeeded += 1
+          completed += 1
+        } else if (!options.signal?.aborted) {
+          failed += 1
+          completed += 1
+          if (errorMessage) {
+            lastError = errorMessage
+          }
+        }
+
+        options.onProgress?.({
+          completed,
+          succeeded,
+          failed,
+          total,
+          currentQuestion: questionById.get(id),
+        })
+      },
+    },
+  )
+
+  return {
+    totalEligible: total,
+    updatedCount: succeeded,
+    failedCount: failed,
+    cancelled: Boolean(options.signal?.aborted),
+    lastError,
+  }
 }

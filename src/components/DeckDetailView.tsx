@@ -9,10 +9,17 @@ import {
   resetDeckProgress,
 } from '../db/dexie'
 import {
+  countSavedSmartDistractors,
+  enrichDeckDistractorsBatch,
+  hasApiKey,
+  type BatchDistractorProgress,
+} from '../ai'
+import {
   DEFAULT_TEST_MODE,
   filterCleanStudyTags,
   filterImageConcepts,
   getTestModeMeta,
+  isBooleanConcept,
   isExamFormatNoiseTag,
   MASTERY_STABILITY_DAYS,
   TEST_MODES,
@@ -36,6 +43,7 @@ import {
   SettingsIcon,
   ShareIcon,
   SleepingPurinMuffin,
+  SparklesIcon,
   StudioIcon,
   StudyIcon,
   TeachBackIcon,
@@ -152,6 +160,13 @@ export function DeckDetailView({
   const [showTeachBack, setShowTeachBack] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
   const [exportFeedback, setExportFeedback] = useState<string | null>(null)
+  const [enrichingChoices, setEnrichingChoices] = useState(false)
+  const [enrichProgress, setEnrichProgress] =
+    useState<BatchDistractorProgress | null>(null)
+  const [enrichFeedback, setEnrichFeedback] = useState<{
+    tone: 'matcha' | 'apricot'
+    message: string
+  } | null>(null)
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
@@ -171,6 +186,13 @@ export function DeckDetailView({
   const modeMenuRef = useRef<HTMLDivElement | null>(null)
   const deckMenuRef = useRef<HTMLDivElement | null>(null)
   const renameInputRef = useRef<HTMLInputElement | null>(null)
+  const enrichAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      enrichAbortRef.current?.abort()
+    }
+  }, [])
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -247,6 +269,18 @@ export function DeckDetailView({
       : selectedMode
   const activeModeMeta = getTestModeMeta(effectiveSelectedMode)
   const showSearch = concepts.length >= 6
+
+  const unenrichedChoiceCount = useMemo(
+    () =>
+      concepts.filter(
+        (c) =>
+          !isBooleanConcept(c) &&
+          c.questionPrompt.trim().length > 0 &&
+          c.idealAnswer.trim().length > 0 &&
+          countSavedSmartDistractors(c) < 3,
+      ).length,
+    [concepts],
+  )
 
   const { deckTags, tagCounts } = useMemo(() => {
     const counts = new Map<string, number>()
@@ -332,6 +366,98 @@ export function DeckDetailView({
       setExportFeedback(
         err instanceof Error ? err.message : 'Could not export deck.',
       )
+    }
+  }
+
+  const handleStopSmartChoices = () => {
+    enrichAbortRef.current?.abort()
+    triggerHaptic('light')
+  }
+
+  const handleGenerateSmartChoices = async () => {
+    setDeckMenuOpen(false)
+    if (enrichingChoices) return
+
+    if (!hasApiKey()) {
+      onOpenAiSettings?.()
+      return
+    }
+
+    if (unenrichedChoiceCount === 0) {
+      setEnrichFeedback({
+        tone: 'matcha',
+        message: 'All cards in this deck already have smart choices.',
+      })
+      return
+    }
+
+    enrichAbortRef.current?.abort()
+    const controller = new AbortController()
+    enrichAbortRef.current = controller
+
+    setEnrichFeedback(null)
+    setEnrichingChoices(true)
+    setEnrichProgress({
+      completed: 0,
+      succeeded: 0,
+      failed: 0,
+      total: unenrichedChoiceCount,
+    })
+
+    try {
+      const res = await enrichDeckDistractorsBatch(concepts, {
+        deckTitle: deck.title,
+        subjectTag: deck.subjectTag,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          setEnrichProgress(progress)
+        },
+      })
+
+      if (res.cancelled) {
+        setEnrichFeedback({
+          tone: 'matcha',
+          message:
+            res.updatedCount > 0
+              ? `Stopped — updated ${res.updatedCount} ${res.updatedCount === 1 ? 'card' : 'cards'} with smart choices.`
+              : 'Stopped generating smart choices.',
+        })
+      } else if (res.updatedCount > 0) {
+        triggerHaptic('success')
+        setEnrichFeedback({
+          tone: 'matcha',
+          message:
+            res.failedCount > 0
+              ? `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'card' : 'cards'} with smart choices (${res.failedCount} skipped)`
+              : `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'card' : 'cards'} with smart choices`,
+        })
+      } else if (res.lastError) {
+        setEnrichFeedback({
+          tone: 'apricot',
+          message: res.lastError,
+        })
+      } else {
+        setEnrichFeedback({
+          tone: 'matcha',
+          message: 'All cards in this deck already have smart choices.',
+        })
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setEnrichFeedback({
+          tone: 'apricot',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Could not generate smart choices.',
+        })
+      }
+    } finally {
+      if (enrichAbortRef.current === controller) {
+        enrichAbortRef.current = null
+      }
+      setEnrichingChoices(false)
+      setEnrichProgress(null)
     }
   }
 
@@ -453,6 +579,29 @@ export function DeckDetailView({
                       <StudioIcon size={15} />
                       <span>Rename Deck</span>
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="mode-switcher-item"
+                    disabled={stats.totalCount === 0 || enrichingChoices}
+                    onClick={() => void handleGenerateSmartChoices()}
+                  >
+                    <span
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                    >
+                      <SparklesIcon size={15} />
+                      <span>Generate Smart Choices (AI)</span>
+                    </span>
+                    {unenrichedChoiceCount > 0 && (
+                      <span
+                        className="pill-caramel"
+                        style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                      >
+                        {unenrichedChoiceCount}
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -909,6 +1058,79 @@ export function DeckDetailView({
             <span>Add Cards</span>
           </button>
         </div>
+
+        {enrichingChoices && enrichProgress && (
+          <div className="deck-enrich-status anim-pop-in" role="status" aria-live="polite">
+            <div className="deck-enrich-status-main">
+              <div className="deck-enrich-status-row">
+                <span className="deck-enrich-status-label">
+                  <SparklesIcon size={15} />
+                  <span>
+                    Generating smart choices ({enrichProgress.completed}/
+                    {enrichProgress.total})...
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost deck-enrich-stop-btn"
+                  onClick={handleStopSmartChoices}
+                >
+                  Stop
+                </button>
+              </div>
+              <div
+                className="stability-track deck-enrich-track"
+                role="progressbar"
+                aria-valuenow={enrichProgress.completed}
+                aria-valuemin={0}
+                aria-valuemax={enrichProgress.total}
+                aria-label="Smart choice generation progress"
+              >
+                <div
+                  className="stability-fill"
+                  style={{
+                    width: `${
+                      enrichProgress.total > 0
+                        ? Math.round(
+                            (enrichProgress.completed / enrichProgress.total) *
+                              100,
+                          )
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {enrichFeedback && !enrichingChoices && (
+          <div
+            className={
+              enrichFeedback.tone === 'matcha'
+                ? 'pill-matcha deck-enrich-feedback anim-pop-in'
+                : 'pill-apricot deck-enrich-feedback anim-pop-in'
+            }
+            role="status"
+          >
+            <span className="deck-enrich-feedback-text">
+              {enrichFeedback.tone === 'matcha' ? (
+                <CheckIcon size={15} />
+              ) : (
+                <SparklesIcon size={15} />
+              )}
+              <span>{enrichFeedback.message}</span>
+            </span>
+            <button
+              type="button"
+              className="btn-icon--ghost deck-enrich-dismiss-btn"
+              onClick={() => setEnrichFeedback(null)}
+              aria-label="Dismiss smart choices status"
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
 
         {exportFeedback && (
           <div

@@ -177,6 +177,11 @@ export async function updateConceptContent(
   if (sanitizedPatch.sourceDocHash === undefined) {
     delete sanitizedPatch.sourceDocHash
   }
+  if (Array.isArray(sanitizedPatch.plausibleDistractors)) {
+    sanitizedPatch.plausibleDistractors = sanitizedPatch.plausibleDistractors
+      .map((d) => d.trim())
+      .filter(Boolean)
+  }
 
   await db.concepts.update(conceptId, {
     ...sanitizedPatch,

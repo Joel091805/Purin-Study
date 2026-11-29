@@ -43,7 +43,15 @@ export {
   type ExtractionLensMeta,
 } from './conceptExtractor'
 
-export { enrichManualCard, type CardEnrichmentResult } from './cardEnricher'
+export {
+  countSavedSmartDistractors,
+  enrichDeckDistractorsBatch,
+  enrichManualCard,
+  type BatchDistractorProgress,
+  type CardEnrichmentResult,
+  type EnrichDeckDistractorsOptions,
+  type EnrichDeckDistractorsResult,
+} from './cardEnricher'
 
 export {
   buildFeynmanTopicClusters,

@@ -14,8 +14,9 @@ import {
   type FreeTierModel,
 } from './modelRouter'
 
-const GRADER_MODEL: FreeTierModel = 'gemini-3.5-flash'
-const GRADER_MAX_OUTPUT_TOKENS = 4096
+const GRADER_MODEL: FreeTierModel = 'gemini-3.5-flash-lite'
+const GRADER_TIMEOUT_MS = 12_000
+const GRADER_MAX_OUTPUT_TOKENS = 700
 
 export type FeynmanTargetMode = 'concept' | 'topic'
 
@@ -89,12 +90,12 @@ const SYSTEM_INSTRUCTION = [
   '- 65–84: Solid core understanding with 1–2 meaningful conceptual nuances or mechanisms worth deepening.',
   '- 0–64: Incomplete, vague, off-topic, or contains significant misconceptions.',
   '',
-  'Return strictly valid JSON with:',
+  'Return strictly valid, concise JSON so feedback arrives rapidly:',
   '1. `score`: integer 0–100 reflecting true conceptual understanding.',
-  '2. `nailed`: 0–4 concrete, encouraging bullets highlighting specific ideas, reasoning, or connections the student explained accurately.',
-  '3. `missed`: 0–4 meaningful conceptual angles, mechanisms, or cause-and-effect points that would deepen their mastery (empty array if their explanation is already thorough; never petty wording or middle-name omissions).',
-  '4. `misstated`: 0–4 gentle, accurate factual corrections STRICTLY for genuine factual inaccuracies or conceptual mix-ups. Return an empty array `[]` whenever there are no factual errors.',
-  '5. `miniLesson`: 2–3 concise, engaging sentences written like a great professor teaching the core mechanism, significance, or missing nuance.',
+  '2. `nailed`: max 3 short, concrete bullets (0–3 items, 1 crisp sentence each) highlighting specific ideas, reasoning, or connections the student explained accurately.',
+  '3. `missed`: max 3 short bullets (0–3 items, 1 crisp sentence each) for meaningful conceptual angles, mechanisms, or cause-and-effect points that would deepen mastery (empty array if thorough; never petty wording or middle-name omissions).',
+  '4. `misstated`: max 3 short, gentle factual corrections (0–3 items) STRICTLY for genuine factual inaccuracies or conceptual mix-ups. Return an empty array `[]` whenever there are no factual errors.',
+  '5. `miniLesson`: 2–3 crisp, illuminating sentences written like a great professor teaching the core mechanism, significance, or missing nuance.',
 ].join('\n')
 
 const CONCEPTUAL_PROMPT_CUES_RE =
@@ -265,9 +266,9 @@ function parseAndValidateGrade(
     ok: true,
     data: {
       score: Math.max(0, Math.min(100, Math.round(parsed.data.score))),
-      nailed: parsed.data.nailed,
-      missed: parsed.data.missed,
-      misstated: parsed.data.misstated,
+      nailed: parsed.data.nailed.slice(0, 3),
+      missed: parsed.data.missed.slice(0, 3),
+      misstated: parsed.data.misstated.slice(0, 3),
       miniLesson: parsed.data.miniLesson,
     },
   }
@@ -295,6 +296,10 @@ async function generateWithMinimalThinking(
   baseConfig: Omit<GenerateContentConfig, 'abortSignal' | 'thinkingConfig'>,
   abortSignal: AbortSignal,
 ) {
+  const thinkingConfig = /^gemini-2\./i.test(model)
+    ? { thinkingBudget: 0 }
+    : { thinkingLevel: ThinkingLevel.MINIMAL }
+
   try {
     return await ai.models.generateContent({
       model,
@@ -302,7 +307,7 @@ async function generateWithMinimalThinking(
       config: {
         ...baseConfig,
         abortSignal,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        thinkingConfig,
       },
     })
   } catch (err) {
@@ -425,9 +430,9 @@ function buildProfessorPrompt(input: FeynmanGradeInput): string {
 
 /**
  * Grades a student's free-form Feynman "Teach-Back" explanation as an expert
- * subject-matter professor using Google AI Studio's free-tier Flash model
- * (`executeWithFreeTierModel`) with `ThinkingLevel.MINIMAL`, `maxOutputTokens: 4096`,
- * Zod `safeParse()`, and 1 automatic JSON-repair retry.
+ * subject-matter professor using Google AI Studio's free-tier Flash-Lite model
+ * (`gemini-3.5-flash-lite`, 1000 RPD) with a 12s per-attempt failover timeout,
+ * minimal thinking, `maxOutputTokens: 700`, Zod `safeParse()`, and 1 auto-repair retry.
  */
 export async function gradeFeynmanTeachBack(
   input: FeynmanGradeInput,
@@ -461,7 +466,7 @@ export async function gradeFeynmanTeachBack(
         },
         abortSignal,
       ),
-    { signal },
+    { timeoutMs: GRADER_TIMEOUT_MS, signal },
   )
 
   const rawText = response.text ?? ''
@@ -480,10 +485,10 @@ export async function gradeFeynmanTeachBack(
         [
           'The previous JSON response failed schema validation.',
           `Validation errors: ${firstPass.reason}`,
-          'Fix the JSON so it strictly contains score (0-100), nailed (string[]), missed (string[]), misstated (string[]), and miniLesson (2-3 sentence string).',
+          'Fix the JSON so it strictly contains score (0-100), nailed (max 3 short strings), missed (max 3 short strings), misstated (max 3 short strings), and miniLesson (2-3 crisp sentences).',
           '',
           'Previous output:',
-          rawText.slice(0, 8000),
+          rawText.slice(0, 4000),
         ].join('\n'),
         {
           systemInstruction: SYSTEM_INSTRUCTION,
@@ -494,7 +499,7 @@ export async function gradeFeynmanTeachBack(
         },
         abortSignal,
       ),
-    { signal },
+    { timeoutMs: GRADER_TIMEOUT_MS, signal },
   )
 
   const repaired = parseAndValidateGrade(repairResponse.text ?? '')

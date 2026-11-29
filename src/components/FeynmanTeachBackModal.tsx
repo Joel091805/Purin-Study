@@ -124,6 +124,7 @@ export function FeynmanTeachBackModal({
     useState<number>(initialConceptIndex)
   const [explanation, setExplanation] = useState('')
   const [grading, setGrading] = useState(false)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [result, setResult] = useState<FeynmanGradeResult | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [reactionKey, setReactionKey] = useState(0)
@@ -212,13 +213,33 @@ export function FeynmanTeachBackModal({
     }
   }, [onClose])
 
+  useEffect(() => {
+    if (!grading) return
+    const id = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1)
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [grading])
+
   const resetDraftState = useCallback(() => {
     abortRef.current?.abort()
+    abortRef.current = null
     setExplanation('')
     setResult(null)
     setErrorMsg(null)
     setGrading(false)
+    setElapsedSeconds(0)
     playPaperFlip()
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [])
+
+  const handleStopGrading = useCallback(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setGrading(false)
+    setElapsedSeconds(0)
+    setErrorMsg(null)
+    triggerHaptic('light')
     requestAnimationFrame(() => textareaRef.current?.focus())
   }, [])
 
@@ -277,6 +298,7 @@ export function FeynmanTeachBackModal({
     const controller = new AbortController()
     abortRef.current = controller
 
+    setElapsedSeconds(0)
     setGrading(true)
     setErrorMsg(null)
     try {
@@ -292,6 +314,7 @@ export function FeynmanTeachBackModal({
         },
         controller.signal,
       )
+      if (controller.signal.aborted) return
       setResult(graded)
       setReactionKey((k) => k + 1)
       if (graded.score >= 85) {
@@ -308,8 +331,12 @@ export function FeynmanTeachBackModal({
       if (controller.signal.aborted) return
       setErrorMsg(formatGeminiError(err))
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null
+      }
       if (!controller.signal.aborted) {
         setGrading(false)
+        setElapsedSeconds(0)
       }
     }
   }, [
@@ -667,11 +694,18 @@ export function FeynmanTeachBackModal({
           ) : !result ? (
             <>
               <div className="feynman-footer-left">
-                {explanation.trim().length > 0 ? (
+                {grading ? (
                   <button
                     type="button"
                     className="btn-ghost"
-                    disabled={grading}
+                    onClick={handleStopGrading}
+                  >
+                    Stop
+                  </button>
+                ) : explanation.trim().length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn-ghost"
                     onClick={() => {
                       setExplanation('')
                       setErrorMsg(null)
@@ -702,7 +736,9 @@ export function FeynmanTeachBackModal({
               >
                 <SparklesIcon size={16} />
                 <span>
-                  {grading ? 'Reviewing...' : 'Check Understanding'}
+                  {grading
+                    ? `Reviewing... ${elapsedSeconds}s`
+                    : 'Check Understanding'}
                 </span>
                 {!grading && <span className="keycap">Ctrl+↵</span>}
               </button>

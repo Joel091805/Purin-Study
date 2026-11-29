@@ -571,14 +571,852 @@ function generateStructuralDistractors(
   return candidates
 }
 
+export type AnswerEntityBucket =
+  | 'person_name'
+  | 'titled_work'
+  | 'numeric_date'
+  | 'acronym_code'
+  | 'general_term'
+
+const TITLED_WORK_PAREN_RE = /\([^)]*\p{L}[^)]*\)/u
+const TITLED_WORK_QUOTE_RE =
+  /["“”«»]|(?:^|\s)['‘’][^'‘’]{2,}['‘’](?=$|\s|[.,;:!?])/u
+const MONTH_DATE_RE =
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i
+const PURE_NUMERIC_RE = /^[\d\s.,:%$₱€£+\-–—/()]+$/
+const NUMERIC_UNIT_RE =
+  /^-?\d+(?:[.,]\d+)?(?:\s*(?:st|nd|rd|th))?(?:\s*(?:%|percent|century|centuries|years?|months?|weeks?|days?|hours?|mins?|minutes?|secs?|seconds?|bytes?|bits?|kbps|mbps|gbps|hz|khz|mhz|ghz|km|m|cm|mm|kg|g|mg|ml|l|pesos?|php|usd|°c|°f))$/i
+const YEAR_OR_RANGE_RE =
+  /^(?:c\.?\s*)?\d{3,4}(?:\s*[-–—]\s*\d{2,4})?(?:\s*(?:bc|bce|ad|ce))?$/i
+
+const PERSON_HONORIFICS = new Set([
+  'dr',
+  'fr',
+  'mr',
+  'mrs',
+  'ms',
+  'miss',
+  'prof',
+  'professor',
+  'gen',
+  'general',
+  'gov',
+  'governor',
+  'governor-general',
+  'pres',
+  'president',
+  'capt',
+  'captain',
+  'col',
+  'colonel',
+  'lt',
+  'lieutenant',
+  'sgt',
+  'sergeant',
+  'don',
+  'dona',
+  'doña',
+  'padre',
+  'fray',
+  'father',
+  'sister',
+  'brother',
+  'saint',
+  'st',
+  'san',
+  'santa',
+  'sir',
+  'lady',
+  'lord',
+  'king',
+  'queen',
+  'prince',
+  'princess',
+  'pope',
+  'cardinal',
+  'bishop',
+  'archbishop',
+  'sen',
+  'senator',
+  'rep',
+  'judge',
+  'justice',
+])
+
+const PERSON_PARTICLES = new Set([
+  'de',
+  'del',
+  'dela',
+  'la',
+  'las',
+  'los',
+  'y',
+  'e',
+  'van',
+  'von',
+  'da',
+  'di',
+  'du',
+  'le',
+  'al',
+  'bin',
+  'ibn',
+  'ben',
+])
+
+const PERSON_SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v'])
+
+const NON_PERSON_STARTERS = new Set([
+  'the',
+  'a',
+  'an',
+  'my',
+  'our',
+  'your',
+  'his',
+  'her',
+  'its',
+  'their',
+  'el',
+  'la',
+  'los',
+  'las',
+  'mi',
+  'su',
+  'un',
+  'una',
+  'ang',
+  'sa',
+  'mga',
+  'in',
+  'on',
+  'at',
+  'by',
+  'for',
+  'to',
+  'of',
+  'from',
+  'with',
+])
+
+const NON_PERSON_NOUNS = new Set([
+  'project',
+  'movement',
+  'treaty',
+  'law',
+  'act',
+  'war',
+  'battle',
+  'poem',
+  'novel',
+  'chapter',
+  'book',
+  'essay',
+  'letter',
+  'article',
+  'newspaper',
+  'journal',
+  'periodical',
+  'society',
+  'organization',
+  'league',
+  'party',
+  'republic',
+  'kingdom',
+  'empire',
+  'colony',
+  'colonization',
+  'revolution',
+  'rebellion',
+  'revolt',
+  'mutiny',
+  'uprising',
+  'massacre',
+  'execution',
+  'trial',
+  'court',
+  'council',
+  'assembly',
+  'congress',
+  'senate',
+  'bill',
+  'decree',
+  'edict',
+  'order',
+  'pact',
+  'accord',
+  'agreement',
+  'convention',
+  'constitution',
+  'charter',
+  'manifesto',
+  'declaration',
+  'proclamation',
+  'university',
+  'college',
+  'school',
+  'academy',
+  'institute',
+  'ateneo',
+  'hospital',
+  'church',
+  'cathedral',
+  'fort',
+  'plaza',
+  'park',
+  'street',
+  'avenue',
+  'city',
+  'town',
+  'province',
+  'island',
+  'islands',
+  'sea',
+  'ocean',
+  'river',
+  'mountain',
+  'bay',
+  'port',
+  'harbor',
+  'station',
+  'bridge',
+  'house',
+  'palace',
+  'prison',
+  'cell',
+  'ship',
+  'steamer',
+  'system',
+  'method',
+  'theory',
+  'principle',
+  'concept',
+  'process',
+  'protocol',
+  'network',
+  'router',
+  'switch',
+  'algorithm',
+  'formula',
+  'layer',
+  'packet',
+  'frame',
+  'address',
+  'area',
+  'backbone',
+  'trunk',
+  'routing',
+  'switching',
+  'election',
+  'metric',
+  'cost',
+  'timer',
+  'flag',
+  'table',
+  'database',
+  'server',
+  'client',
+  'model',
+  'mode',
+  'phase',
+  'stage',
+  'period',
+  'era',
+  'age',
+  'century',
+  'year',
+  'day',
+  'month',
+  'date',
+  'event',
+  'festival',
+  'holiday',
+  'monument',
+  'shrine',
+  'club',
+  'association',
+  'union',
+  'federation',
+  'commission',
+  'committee',
+  'ministry',
+  'department',
+  'bureau',
+  'office',
+  'bank',
+  'company',
+  'corporation',
+  'foundation',
+  'press',
+  'printing',
+  'propaganda',
+  'katipunan',
+  'solidaridad',
+  'liga',
+  'filipina',
+  'filipinas',
+  'philippines',
+  'spain',
+  'europe',
+  'manila',
+  'calamba',
+  'dapitan',
+  'bagumbayan',
+  'cavite',
+  'bulacan',
+  'laguna',
+  'borneo',
+  'madrid',
+  'berlin',
+  'paris',
+  'london',
+  'hong',
+  'kong',
+  'japan',
+  'america',
+  'united',
+  'states',
+  'indios',
+  'bravos',
+  'ilustrados',
+  'illustrados',
+  'friars',
+  'peninsulares',
+  'insulares',
+  'mestizos',
+  'principalia',
+  'guardia',
+  'civil',
+  'polo',
+  'servicios',
+  'encomienda',
+  'galleon',
+  'trade',
+  'monopoly',
+  'tribute',
+  'cedula',
+  'secularization',
+  'assimilation',
+  'reform',
+  'independence',
+  'nationalism',
+  'patriotism',
+  'colonialism',
+  'imperialism',
+  'last',
+  'farewell',
+  'touch',
+  'reign',
+  'greed',
+  'filibusterismo',
+  'tangere',
+  'adios',
+  'ultimo',
+  'amor',
+  'patrio',
+  'youth',
+  'education',
+  'liberty',
+  'freedom',
+  'justice',
+  'rights',
+  'duty',
+  'culture',
+  'language',
+  'history',
+  'science',
+  'art',
+  'literature',
+  'philosophy',
+  'religion',
+  'politics',
+  'economy',
+  'government',
+  'state',
+  'nation',
+  'country',
+  'region',
+  'district',
+  'barrio',
+  'barangay',
+  'exile',
+  'retreat',
+  'homecoming',
+  'martyrdom',
+])
+
+const FALLBACK_PERSON_GIVENS: ReadonlyArray<string> = [
+  'Antonio',
+  'Mariano',
+  'Lorenzo',
+  'Rafael',
+  'Esteban',
+  'Vicente',
+  'Gregorio',
+  'Ignacio',
+  'Mateo',
+  'Tomas',
+  'Clara',
+  'Elena',
+] as const
+
+const FALLBACK_PERSON_MIDDLES: ReadonlyArray<string> = [
+  'Mariano',
+  'Antonio',
+  'Lorenzo',
+  'Ponce',
+  'Rafael',
+  'Esteban',
+  'Vicente',
+  'Ignacio',
+  'Alonso',
+  'Mercado',
+] as const
+
+const FALLBACK_PERSON_SURNAMES: ReadonlyArray<string> = [
+  'Delgado',
+  'Salazar',
+  'Mendoza',
+  'Navarro',
+  'Castillo',
+  'Ramos',
+  'Valdez',
+  'Serrano',
+  'Paredes',
+  'Guerrero',
+  'Villanueva',
+  'Bautista',
+] as const
+
+function stripTokenEdgePunctuation(token: string): string {
+  return token.replace(/^[.,;:!?'"()]+|[.,;:!?'"()]+$/g, '')
+}
+
+function normalizeTokenKey(token: string): string {
+  return stripTokenEdgePunctuation(token)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+function countAnswerWords(text: string): number {
+  const trimmed = text.trim()
+  if (!trimmed) return 0
+  return trimmed.split(/\s+/).filter(Boolean).length
+}
+
+function isAcronymOrCodeText(trimmed: string): boolean {
+  if (!trimmed || trimmed.length > 24) return false
+  const tokens = trimmed.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0 || tokens.length > 2) return false
+
+  if (tokens.length === 1) {
+    const token = tokens[0]
+    if (/^[A-Z]{2,}(?:[/-][A-Z0-9.]+)*$/.test(token)) return true
+    if (/^(?:[A-Z]\.){2,}$/.test(token)) return true
+    if (
+      /[A-Z]/.test(token) &&
+      /\d/.test(token) &&
+      /^[A-Za-z0-9._/-]+$/.test(token)
+    ) {
+      return true
+    }
+    return false
+  }
+
+  const [first, second] = tokens
+  const firstIsCodePrefix =
+    /^[A-Z]{2,}$/.test(first) || /^(?:[A-Z]\.){2,}$/.test(first)
+  const secondIsCodeSuffix =
+    /^\d[\w./-]*$/.test(second) || /^[A-Z0-9._/-]{2,}$/.test(second)
+  return firstIsCodePrefix && secondIsCodeSuffix
+}
+
+interface ParsedPersonName {
+  honorific: string
+  given: string
+  middles: string[]
+  surname: string
+  suffix: string
+}
+
+function parsePersonName(raw: string): ParsedPersonName | null {
+  const trimmed = raw.trim().replace(/\s+/g, ' ')
+  if (!trimmed || trimmed.length > 60) return null
+  if (/[\d()[\]{}"“”«»:;/!?=+*<>@#$%^&_~,]/.test(trimmed)) return null
+
+  const tokens = trimmed.split(' ').filter(Boolean)
+  if (tokens.length < 2 || tokens.length > 7) return null
+
+  const firstKey = normalizeTokenKey(tokens[0])
+  if (!firstKey || NON_PERSON_STARTERS.has(firstKey)) return null
+
+  let start = 0
+  const honorificTokens: string[] = []
+  while (start < tokens.length && honorificTokens.length < 2) {
+    const key = normalizeTokenKey(tokens[start])
+    if (PERSON_HONORIFICS.has(key)) {
+      honorificTokens.push(tokens[start])
+      start++
+    } else {
+      break
+    }
+  }
+
+  let end = tokens.length
+  let suffix = ''
+  if (end - start >= 3) {
+    const lastKey = normalizeTokenKey(tokens[end - 1])
+    if (PERSON_SUFFIXES.has(lastKey)) {
+      suffix = tokens[end - 1]
+      end--
+    }
+  }
+
+  const core = tokens.slice(start, end)
+  if (core.length < 2 || core.length > 6) return null
+
+  let capitalizedCount = 0
+  let multiLetterCapCount = 0
+
+  for (let i = 0; i < core.length; i++) {
+    const tok = core[i]
+    const clean = stripTokenEdgePunctuation(tok)
+    const key = normalizeTokenKey(tok)
+    if (!clean || !key) return null
+
+    if (NON_PERSON_NOUNS.has(key)) return null
+
+    const isParticle = PERSON_PARTICLES.has(key)
+    if (isParticle) {
+      // Particles cannot be the very last token of a person's name
+      if (i === core.length - 1) return null
+      continue
+    }
+
+    // Must start with an uppercase letter and contain only name-valid characters
+    if (!/^\p{Lu}[\p{L}'’-]*\.?$/u.test(tok)) return null
+
+    // Reject all-uppercase words of length >= 3 (e.g., "OSPF AREA")
+    if (clean.length >= 3 && clean === clean.toUpperCase() && clean !== clean.toLowerCase()) {
+      return null
+    }
+
+    capitalizedCount++
+    if (clean.length >= 2) {
+      multiLetterCapCount++
+    }
+  }
+
+  if (capitalizedCount < 2 || capitalizedCount > 4 || multiLetterCapCount < 2) {
+    return null
+  }
+
+  // Group trailing particle(s) with surname (e.g. "del Pilar", "de Polavieja")
+  let surnameStart = core.length - 1
+  while (
+    surnameStart > 1 &&
+    PERSON_PARTICLES.has(normalizeTokenKey(core[surnameStart - 1]))
+  ) {
+    surnameStart--
+  }
+
+  const given = core[0]
+  const middles = core.slice(1, surnameStart)
+  const surname = core.slice(surnameStart).join(' ')
+  if (!given || !surname) return null
+
+  return {
+    honorific: honorificTokens.join(' '),
+    given,
+    middles,
+    surname,
+    suffix,
+  }
+}
+
+function formatParsedPersonName(parts: {
+  honorific: string
+  given: string
+  middles: string[]
+  surname: string
+  suffix: string
+}): string {
+  return [
+    parts.honorific,
+    parts.given,
+    ...parts.middles,
+    parts.surname,
+    parts.suffix,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
 /**
- * Multiple Choice builder (3-tier offline fallback):
+ * Classifies a non-boolean answer string into a structural entity bucket so
+ * offline MCQ distractor selection pairs like with like (e.g., person names
+ * with person names, titled works with titled works, dates with dates).
+ */
+export function classifyAnswerBucket(raw: string): AnswerEntityBucket {
+  const trimmed = raw.trim().replace(/\s+/g, ' ')
+  if (!trimmed) return 'general_term'
+
+  // 1. Titled Work / Parenthetical Term (e.g., "Mi Ultimo Adios (My Last Farewell)")
+  if (TITLED_WORK_PAREN_RE.test(trimmed) || TITLED_WORK_QUOTE_RE.test(trimmed)) {
+    return 'titled_work'
+  }
+
+  // 2. Numeric / Date / Year
+  if (/\d/.test(trimmed)) {
+    if (
+      PURE_NUMERIC_RE.test(trimmed) ||
+      NUMERIC_UNIT_RE.test(trimmed) ||
+      YEAR_OR_RANGE_RE.test(trimmed)
+    ) {
+      return 'numeric_date'
+    }
+    const words = countAnswerWords(trimmed)
+    if (words <= 5 && MONTH_DATE_RE.test(trimmed)) {
+      return 'numeric_date'
+    }
+    if (words <= 3 && /\b(?:1\d{3}|20\d{2})\b/.test(trimmed) && !isAcronymOrCodeText(trimmed)) {
+      return 'numeric_date'
+    }
+  }
+
+  // 3. Acronym / Code (e.g., "OSPF", "IEEE 802.1Q", "RA 1425")
+  if (isAcronymOrCodeText(trimmed)) {
+    return 'acronym_code'
+  }
+
+  // 4. Person / Character Name (e.g., "Jose Protacio Rizal", "Teodora Alonso")
+  if (parsePersonName(trimmed) !== null) {
+    return 'person_name'
+  }
+
+  return 'general_term'
+}
+
+function synthesizePersonNameDistractors(
+  targetName: ParsedPersonName,
+  siblingConcepts: readonly Concept[],
+  seedKey: string,
+): string[] {
+  const targetGivenKey = normalizeTokenKey(targetName.given)
+  const targetSurnameKey = normalizeTokenKey(targetName.surname)
+  const targetMiddleKeys = new Set(targetName.middles.map(normalizeTokenKey))
+
+  const deckGivens: string[] = []
+  const deckMiddles: string[] = []
+  const deckSurnames: string[] = []
+  const seenGivens = new Set<string>([targetGivenKey])
+  const seenMiddles = new Set<string>(targetMiddleKeys)
+  const seenSurnames = new Set<string>([targetSurnameKey])
+
+  for (const other of siblingConcepts) {
+    if (isBooleanConcept(other)) continue
+    const parsed = parsePersonName(other.idealAnswer)
+    if (!parsed) continue
+
+    const gKey = normalizeTokenKey(parsed.given)
+    if (gKey && !seenGivens.has(gKey)) {
+      seenGivens.add(gKey)
+      deckGivens.push(parsed.given)
+    }
+    for (const mid of parsed.middles) {
+      const mKey = normalizeTokenKey(mid)
+      if (mKey && !PERSON_PARTICLES.has(mKey) && !seenMiddles.has(mKey)) {
+        seenMiddles.add(mKey)
+        deckMiddles.push(mid)
+      }
+    }
+    const sKey = normalizeTokenKey(parsed.surname)
+    if (sKey && !seenSurnames.has(sKey)) {
+      seenSurnames.add(sKey)
+      deckSurnames.push(parsed.surname)
+    }
+  }
+
+  const deckCandidates: string[] = []
+  const fallbackCandidates: string[] = []
+  const shuffledDeckGivens = seededShuffle(deckGivens, `pn_dg::${seedKey}`)
+  const shuffledDeckMiddles = seededShuffle(
+    [...deckMiddles, ...deckGivens],
+    `pn_dm::${seedKey}`,
+  )
+  const shuffledDeckSurnames = seededShuffle(deckSurnames, `pn_ds::${seedKey}`)
+
+  // Recombine tokens from other person names in the deck first
+  if (targetName.middles.length > 0) {
+    const primaryMiddle = targetName.middles[0]
+    const restMiddles = targetName.middles.slice(1)
+    for (const altMid of shuffledDeckMiddles) {
+      if (normalizeTokenKey(altMid) === normalizeTokenKey(primaryMiddle)) continue
+      if (normalizeTokenKey(altMid) === targetGivenKey) continue
+      deckCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          middles: [altMid, ...restMiddles],
+        }),
+      )
+    }
+    for (const altSurname of shuffledDeckSurnames) {
+      deckCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          surname: altSurname,
+        }),
+      )
+    }
+    for (const altGiven of shuffledDeckGivens) {
+      deckCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          given: altGiven,
+        }),
+      )
+    }
+  } else {
+    for (const altSurname of shuffledDeckSurnames) {
+      deckCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          surname: altSurname,
+        }),
+      )
+    }
+    for (const altGiven of shuffledDeckGivens) {
+      deckCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          given: altGiven,
+        }),
+      )
+    }
+  }
+
+  // Deterministic plausible name variants matching the target's exact token shape
+  const fbGivens = seededShuffle(FALLBACK_PERSON_GIVENS, `pn_fg::${seedKey}`).filter(
+    (g) => normalizeTokenKey(g) !== targetGivenKey,
+  )
+  const fbMiddles = seededShuffle(FALLBACK_PERSON_MIDDLES, `pn_fm::${seedKey}`).filter(
+    (m) => !targetMiddleKeys.has(normalizeTokenKey(m)) && normalizeTokenKey(m) !== targetGivenKey,
+  )
+  const fbSurnames = seededShuffle(FALLBACK_PERSON_SURNAMES, `pn_fs::${seedKey}`).filter(
+    (s) => normalizeTokenKey(s) !== targetSurnameKey,
+  )
+
+  if (targetName.middles.length > 0) {
+    const restMiddles = targetName.middles.slice(1)
+    for (let i = 0; i < Math.min(4, fbMiddles.length); i++) {
+      fallbackCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          middles: [fbMiddles[i], ...restMiddles],
+        }),
+      )
+    }
+    for (let i = 0; i < Math.min(4, fbSurnames.length); i++) {
+      fallbackCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          surname: fbSurnames[i],
+        }),
+      )
+    }
+    for (let i = 0; i < Math.min(4, fbGivens.length); i++) {
+      fallbackCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          given: fbGivens[i],
+        }),
+      )
+    }
+  } else {
+    for (let i = 0; i < Math.min(4, fbSurnames.length); i++) {
+      fallbackCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          surname: fbSurnames[i],
+        }),
+      )
+    }
+    for (let i = 0; i < Math.min(4, fbGivens.length); i++) {
+      fallbackCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          given: fbGivens[i],
+        }),
+      )
+    }
+    for (let i = 0; i < Math.min(4, fbGivens.length, fbSurnames.length); i++) {
+      fallbackCandidates.push(
+        formatParsedPersonName({
+          ...targetName,
+          given: fbGivens[i],
+          surname: fbSurnames[i],
+        }),
+      )
+    }
+  }
+
+  return [
+    ...seededShuffle(deckCandidates, `pn_deck_mix::${seedKey}`),
+    ...seededShuffle(fallbackCandidates, `pn_fb_mix::${seedKey}`),
+  ]
+}
+
+function rankSiblingCandidates(
+  targetIdeal: string,
+  targetBucket: AnswerEntityBucket,
+  candidates: readonly Concept[],
+  seedKey: string,
+  requireSameBucket: boolean,
+): Concept[] {
+  const targetWords = Math.max(1, countAnswerWords(targetIdeal))
+  const targetLen = Math.max(1, targetIdeal.length)
+
+  const scored: Array<{ concept: Concept; score: number }> = []
+  for (const other of candidates) {
+    if (isBooleanConcept(other)) continue
+    const ans = other.idealAnswer.trim()
+    if (!ans || isBooleanAnswerText(ans)) continue
+
+    const bucket = classifyAnswerBucket(ans)
+    const sameBucket = bucket === targetBucket
+    if (requireSameBucket && !sameBucket) continue
+    if (!requireSameBucket && sameBucket) continue
+
+    const wordDiff = Math.abs(countAnswerWords(ans) - targetWords)
+    const lenRatio = Math.abs(ans.length - targetLen) / targetLen
+    const bucketPenalty = sameBucket
+      ? 0
+      : bucket === 'person_name' && targetBucket !== 'person_name'
+        ? 400
+        : 100
+    const jitter = hashString(`mcq_rank::${seedKey}::${other.id}`) % 6
+    const score =
+      bucketPenalty + wordDiff * 14 + Math.min(30, Math.round(lenRatio * 18)) + jitter
+
+    scored.push({ concept: other, score })
+  }
+
+  scored.sort((a, b) => a.score - b.score)
+  return scored.map((entry) => entry.concept)
+}
+
+/**
+ * Multiple Choice builder (Entity-Aware 3-tier offline fallback):
  * - Native boolean concepts render cleanly as a 2-option True / False choice
  *   (never mixing entity names with "True"/"False").
  * - Non-boolean concepts strictly exclude boolean concepts and "True"/"False" literals
  *   from all distractor tiers, always producing 4 distinct non-boolean options:
  *   1. Saved concept.plausibleDistractors first.
- *   2. Other non-boolean concepts in the same deck, then across all decks in Dexie.
+ *   2. Entity-aware sibling selection matching structural bucket (Person Name,
+ *      Titled Work / Parenthetical, Numeric / Date, Acronym / Code, General Term),
+ *      scored by word-count similarity and length proximity; synthesizes credible
+ *      look-alike name variations when a Person Name has < 3 same-bucket deck siblings.
  *   3. Plausible offline structural distractors (perturbed numbers/dates, polarity swaps, fallback choices).
  */
 export function buildMcqChoices(
@@ -630,29 +1468,98 @@ export function buildMcqChoices(
     if (tryAdd(raw)) break
   }
 
-  // Tier 2a: Other non-boolean concepts in the same deck
+  const targetBucket = classifyAnswerBucket(ideal)
+  const sameDeckPool = deckConcepts.filter(
+    (c) => c.id !== concept.id && !isBooleanConcept(c),
+  )
+  const crossDeckPool =
+    allConcepts && allConcepts.length > 0
+      ? allConcepts.filter(
+          (c) =>
+            c.id !== concept.id &&
+            c.deckId !== concept.deckId &&
+            !isBooleanConcept(c),
+        )
+      : []
+
+  // Tier 2a: Same-deck siblings in the exact same structural bucket
   if (distractors.length < 3) {
-    const sameDeckOthers = seededShuffle(
-      deckConcepts.filter((c) => c.id !== concept.id && !isBooleanConcept(c)),
-      `mcq_pool::${seedKey}::${concept.id}`,
+    const sameBucketDeck = rankSiblingCandidates(
+      ideal,
+      targetBucket,
+      sameDeckPool,
+      `${seedKey}::${concept.id}::deck_same`,
+      true,
     )
-    for (const other of sameDeckOthers) {
+    for (const other of sameBucketDeck) {
       if (tryAdd(other.idealAnswer)) break
     }
   }
 
-  // Tier 2b: Other non-boolean concepts across all decks in Dexie
-  if (distractors.length < 3 && allConcepts && allConcepts.length > 0) {
-    const crossDeckOthers = seededShuffle(
-      allConcepts.filter(
-        (c) =>
-          c.id !== concept.id &&
-          c.deckId !== concept.deckId &&
-          !isBooleanConcept(c),
-      ),
-      `mcq_global_pool::${seedKey}::${concept.id}`,
+  // Tier 2b: Cross-deck siblings in the exact same structural bucket
+  if (distractors.length < 3 && crossDeckPool.length > 0) {
+    const sameBucketGlobal = rankSiblingCandidates(
+      ideal,
+      targetBucket,
+      crossDeckPool,
+      `${seedKey}::${concept.id}::global_same`,
+      true,
     )
-    for (const other of crossDeckOthers) {
+    for (const other of sameBucketGlobal) {
+      if (tryAdd(other.idealAnswer)) break
+    }
+  }
+
+  // Tier 2c: Bucket-specific smart synthesis before falling back to unrelated entity types
+  if (distractors.length < 3 && targetBucket === 'person_name') {
+    const parsedTarget = parsePersonName(ideal)
+    if (parsedTarget) {
+      const synthesizedNames = synthesizePersonNameDistractors(
+        parsedTarget,
+        [...sameDeckPool, ...crossDeckPool],
+        `${seedKey}::${concept.id}`,
+      )
+      for (const candidate of synthesizedNames) {
+        if (tryAdd(candidate)) break
+      }
+    }
+  }
+
+  if (distractors.length < 3 && targetBucket === 'numeric_date') {
+    const numericVariants = generateStructuralDistractors(
+      ideal,
+      `${seedKey}::${concept.id}::num`,
+    )
+    for (const candidate of numericVariants) {
+      if (FALLBACK_STUDY_DISTRACTORS.includes(candidate)) continue
+      if (tryAdd(candidate)) break
+    }
+  }
+
+  // Tier 2d: Same-deck siblings from other non-boolean buckets (scored by word-count & length)
+  if (distractors.length < 3) {
+    const otherBucketDeck = rankSiblingCandidates(
+      ideal,
+      targetBucket,
+      sameDeckPool,
+      `${seedKey}::${concept.id}::deck_other`,
+      false,
+    )
+    for (const other of otherBucketDeck) {
+      if (tryAdd(other.idealAnswer)) break
+    }
+  }
+
+  // Tier 2e: Cross-deck siblings from other non-boolean buckets (scored by word-count & length)
+  if (distractors.length < 3 && crossDeckPool.length > 0) {
+    const otherBucketGlobal = rankSiblingCandidates(
+      ideal,
+      targetBucket,
+      crossDeckPool,
+      `${seedKey}::${concept.id}::global_other`,
+      false,
+    )
+    for (const other of otherBucketGlobal) {
       if (tryAdd(other.idealAnswer)) break
     }
   }

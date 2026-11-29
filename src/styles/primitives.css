@@ -2996,13 +2996,15 @@
    Phase 6.8 — Feynman Teach-Back AI Concept Tutor Modal
    ========================================================================== */
 
-.feynman-modal {
+.stationery-modal.feynman-modal {
+  width: 100%;
   max-width: 100%;
 }
 
 @media (min-width: 768px) {
-  .feynman-modal {
-    max-width: 640px;
+  .stationery-modal.feynman-modal {
+    width: min(680px, 94vw);
+    max-width: 680px;
   }
 }
 
@@ -3177,6 +3179,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  overflow: visible;
 }
 
 .feynman-tutor-top {
@@ -3184,17 +3187,21 @@
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+  overflow: visible;
 }
 
 .feynman-tutor-avatar {
   flex-shrink: 0;
   line-height: 0;
+  padding-top: 8px;
+  overflow: visible;
 }
 
 .feynman-tutor-avatar svg {
-  width: 116px;
+  width: 120px;
   height: auto;
   display: block;
+  overflow: visible;
 }
 
 .feynman-tutor-meta {
@@ -5181,4 +5188,82 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ==========================================================================
+   Phase 6.9 — Deck Batch Smart Choices Progress Status & Completion Banner
+   ========================================================================== */
+
+.deck-enrich-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--custard-tint);
+  border: 1.5px solid var(--caramel-border);
+  color: var(--ink-primary);
+}
+
+.deck-enrich-status-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deck-enrich-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.deck-enrich-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-xs);
+  color: var(--ink-primary);
+  min-width: 0;
+}
+
+.deck-enrich-stop-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: var(--text-xs);
+  flex-shrink: 0;
+}
+
+.deck-enrich-track {
+  height: 7px;
+}
+
+.deck-enrich-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  white-space: normal;
+  border-radius: var(--radius-md);
+  padding: 8px 10px 8px 14px;
+  font-family: var(--font-body);
+  font-weight: 600;
+}
+
+.deck-enrich-feedback-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.deck-enrich-dismiss-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  flex-shrink: 0;
 }
