@@ -46,8 +46,12 @@ export {
 export { enrichManualCard, type CardEnrichmentResult } from './cardEnricher'
 
 export {
+  buildFeynmanTopicClusters,
   gradeFeynmanTeachBack,
   pickRelatedDeckConcepts,
+  prioritizeConceptualConcepts,
   type FeynmanGradeInput,
   type FeynmanGradeResult,
+  type FeynmanTargetMode,
+  type FeynmanTopicCluster,
 } from './feynmanGrader'

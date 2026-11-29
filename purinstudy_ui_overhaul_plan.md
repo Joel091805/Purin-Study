@@ -62,6 +62,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.5** | **Desktop Sidebar Workspace, 3-Tier Buttons & UX Law Overhaul** | Upgrade desktop (`>= 1024px`) to a full-viewport 2-column sidebar workspace, enforce a strict 3-tier button hierarchy, add Gizmo-style empty-deck instant actions, fix zero-state progress bars, collapse Active Recall into 1 unified top bar, and balance Stats into a 2-column wide layout. |
 | **Phase 6.6** | **Add Cards Workspace Redesign, Boss Round Removal, Scoped Daily Review & Subject/Tag Filtering** | Mount `AddCardsWorkspace` inside `.purin-main-canvas` with integrated footer bar and live deck cards column, remove Weekly Boss Round completely, add a Scoped Daily Review picker modal, and add Home subject filter pills + Deck Detail tag filters with tag-scoped `Study Now`. |
 | **Phase 6.7** | **Study Mode Pool Isolation, PDF Truncation Fix, Tag Taxonomy Cleanup & Filter Bar Polish** | Isolate boolean True/False cards from Q&A/MCQ/Match Pairs distractor pools, harden two-column PDF gutter detection (`pdf-col-v3:`) and verbatim question accumulation against mid-sentence truncation, strip exam-format noise tags & default `Q&A` pills, and fix filter bar clipping & desktop wrapping. |
+| **Phase 6.8** | **True AI Feynman Concept Tutor & Modal UX Redesign** | Upgrade `feynmanGrader.ts` into a subject-matter AI professor returning a `miniLesson` with chapter/topic cluster support and conceptual card prioritization; rebuild `FeynmanTeachBackModal.tsx` as a 3-part `.stationery-modal` with sticky `.modal-footer`, topic/concept selector pills, unified Purin Tutor summary, zero duplicate prompts or empty alert boxes, and strict 3-tier button hierarchy. |
 
 ---
 
@@ -446,6 +447,34 @@ Eliminate boolean `"True"`/`"False"` contamination across all study modes, preve
    * Stopped saving exam-section headers into `Concept.tags` in `reviewerParser.ts` and `FileImportTab.tsx`, and retroactively filtered them in `DeckDetailView.tsx` and `AddCardsWorkspace.tsx` so already-imported Dexie decks clean up immediately.
    * Hid `.card-format-badge` for standard `Q&A` cards (rendering only for non-default formats) and capped each card row to at most **1** clean topic/chapter tag pill across both `DeckDetailView.tsx` and `AddCardsWorkspace.tsx`.
    * Fixed `.filter-pill-row` left-edge clipping (`justify-content: flex-start; padding: 2px 0; min-width: 0; width: 100%;`), enabled clean multi-line wrapping with zero scrollbar on desktop (`>= 768px`: `flex-wrap: wrap; overflow-x: visible;`), and kept hidden-scrollbar smooth horizontal touch scrolling on mobile (`< 768px`: `scrollbar-width: none` + `::-webkit-scrollbar { display: none; }`).
+
+---
+
+## Phase 6.8 — True AI Feynman Concept Tutor & Modal UX Redesign *(Completed)*
+
+### Objective
+Upgrade Feynman Teach-Back from a flashcard answer-key diff into a true subject-matter AI professor that grades conceptual understanding with its own domain knowledge and teaches via a concise `miniLesson`, while rebuilding the modal around Law of Proximity, Hick's Law, Fitts's Law, and Purin Study's 3-tier button hierarchy.
+
+### Target Files
+* `src/ai/feynmanGrader.ts`
+* `src/ai/index.ts`
+* `src/components/FeynmanTeachBackModal.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/styles/primitives.css`
+
+### Implemented Specifications
+1. **Subject-Matter AI Professor Grader (`src/ai/feynmanGrader.ts`, `src/ai/index.ts`):**
+   * Replaced strict flashcard rubric grading with a university-professor system prompt routed through `executeWithFreeTierModel('gemini-3.5-flash', ...)` with structured JSON `responseSchema`, `ThinkingLevel.MINIMAL` fallback, and Zod `safeParse()` + 1 auto-repair retry.
+   * Accepts `deckTitle`, `subjectTag`, `mode` (`'concept' | 'topic'`), `topicTitle`, and `promptText`, treating card `idealAnswer` / `remediationNote` strictly as optional background context while instructing Gemini to evaluate conceptual understanding, reasoning, cause-and-effect, and significance using its own domain knowledge—never penalizing trivial phrasing or omitted middle names.
+   * Updated the Zod schema & JSON output to `{ score, nailed, missed, misstated, miniLesson }`, returning a 2–3 sentence professor `miniLesson` that teaches core mechanisms, significance, or missing nuance.
+   * Exported `prioritizeConceptualConcepts()` (scoring rich "why/how/mechanism/comparison/application" prompts ahead of 1-line trivia and boolean True/False cards) and `buildFeynmanTopicClusters()` (deriving clean Chapter / Topic teach-back prompts via `filterCleanStudyTags()`).
+2. **3-Part Stationery Modal Redesign & UX Law Overhaul (`src/components/FeynmanTeachBackModal.tsx`, `src/components/DeckDetailView.tsx`, `src/styles/primitives.css`):**
+   * Rebuilt `FeynmanTeachBackModal` as a strict 3-part `.stationery-modal` with fixed `.modal-header` (`Feynman Teach-Back · <DeckTitle>` + Tier 3 ghost `X`), scrollable `.modal-body`, and sticky `.modal-footer`:
+     * **Drafting:** Tier 3 ghost `Cancel` / `Clear` on left; Tier 1 primary **`Check Understanding`** (`Ctrl/Cmd + Enter`) on right.
+     * **Graded:** Tier 3 ghost **`Try Again`** + conditional Tier 2 **`Practice Card`** (strictly when `score < 80` and `onPracticeConcept` is provided) on left; Tier 1 primary **`Next Topic`** (or **`Done`** if single item) on right.
+   * Eliminated duplicate `coreTerm` / `questionPrompt` headings (including truncated `q.slice(0, 60)` prefixes), flattened nested box wrappers into a single clean `.feynman-prompt-header`, rendered the `X / N` counter + ghost `←`/`→` arrows strictly when `totalItems > 1`, and added a compact chapter/topic selector pill row (`Concepts` + clean chapter tags) when `>= 2` clean tags exist (pre-selecting `DeckDetailView`'s active tag filter via `initialTopicTag`).
+   * Removed `Show Reference` / `Peek Reference` completely and replaced it with a unified `.feynman-tutor-summary` pairing `PeekingPurinHead` (`'celebrate'` for `>= 85`, `'happy'` for `65–84`, `'pudding-break'` for `< 65`), warm `Understanding: X%` score pill, and Gemini's `miniLesson`.
+   * Rendered clean conditional feedback sections with zero empty alert boxes: **What you nailed** (`--matcha-soft`, when `nailed.length > 0`), **Concepts to deepen** (`--custard-tint`, when `missed.length > 0`), and **Factual slips to fix** (`--apricot-soft`, strictly when `misstated.length > 0`).
 
 ---
 

@@ -1405,6 +1405,7 @@ export function DeckDetailView({
         <FeynmanTeachBackModal
           deck={deck}
           concepts={concepts}
+          initialTopicTag={activeTag ?? undefined}
           onClose={() => setShowTeachBack(false)}
           onPracticeConcept={(concept) => {
             setShowTeachBack(false)

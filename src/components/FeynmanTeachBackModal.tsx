@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Concept, Deck } from '../db/schema'
 import {
+  buildFeynmanTopicClusters,
   formatGeminiError,
   gradeFeynmanTeachBack,
   hasApiKey,
-  pickRelatedDeckConcepts,
+  prioritizeConceptualConcepts,
   type FeynmanGradeResult,
 } from '../ai'
+import { filterCleanStudyTags } from '../engine/testModes'
 import {
   playPaperFlip,
   playPuddingBreakTap,
@@ -21,58 +23,177 @@ import {
   SparklesIcon,
   StudyIcon,
   TeachBackIcon,
+  type PurinExpression,
 } from '../assets/purin'
 
 interface FeynmanTeachBackModalProps {
   deck: Deck
   concepts: Concept[]
   initialConceptId?: string
+  initialTopicTag?: string
   onClose: () => void
   onPracticeConcept?: (concept: Concept) => void
   onOpenAiSettings?: () => void
 }
 
-function getConceptLabel(concept: Concept): string {
-  const core = concept.coreTerm.trim()
-  if (core) return core
-  const q = concept.questionPrompt.trim()
-  return q.length > 64 ? `${q.slice(0, 61)}...` : q || 'Untitled Card'
+function normalizeForComparison(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[.…?!:;,\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+function hasDistinctCoreTerm(
+  coreTerm: string,
+  questionPrompt: string,
+): boolean {
+  const rawCore = coreTerm.trim()
+  const rawPrompt = questionPrompt.trim()
+  if (!rawCore || !rawPrompt) return false
+  const normCore = normalizeForComparison(rawCore)
+  const normPrompt = normalizeForComparison(rawPrompt)
+  if (
+    !normCore ||
+    normCore === 'target concept' ||
+    normCore === 'untitled card'
+  ) {
+    return false
+  }
+  if (normCore === normPrompt) return false
+  if (normPrompt.startsWith(normCore) || normCore.startsWith(normPrompt)) {
+    return false
+  }
+  return true
+}
+
+function pickWeakestConcept(list: readonly Concept[]): Concept | null {
+  if (list.length === 0) return null
+  let weakest = list[0]
+  for (let i = 1; i < list.length; i++) {
+    const candidate = list[i]
+    if (
+      candidate.lapses > weakest.lapses ||
+      (candidate.lapses === weakest.lapses &&
+        candidate.stability < weakest.stability)
+    ) {
+      weakest = candidate
+    }
+  }
+  return weakest
 }
 
 export function FeynmanTeachBackModal({
   deck,
   concepts,
   initialConceptId,
+  initialTopicTag,
   onClose,
   onPracticeConcept,
   onOpenAiSettings,
 }: FeynmanTeachBackModalProps) {
-  const initialIndex = useMemo(() => {
-    if (!initialConceptId) return 0
-    const found = concepts.findIndex((c) => c.id === initialConceptId)
-    return found >= 0 ? found : 0
-  }, [concepts, initialConceptId])
+  const orderedConcepts = useMemo(
+    () => prioritizeConceptualConcepts(concepts),
+    [concepts],
+  )
 
-  const [selectedIndex, setSelectedIndex] = useState<number>(initialIndex)
-  const [clusterMode, setClusterMode] = useState(false)
+  const topicClusters = useMemo(
+    () => buildFeynmanTopicClusters(concepts),
+    [concepts],
+  )
+
+  const hasTopicSelector = topicClusters.length >= 2
+
+  const initialConceptIndex = useMemo(() => {
+    if (!initialConceptId) return 0
+    const found = orderedConcepts.findIndex((c) => c.id === initialConceptId)
+    return found >= 0 ? found : 0
+  }, [initialConceptId, orderedConcepts])
+
+  const initialSelectedTopicTag = useMemo(() => {
+    if (!hasTopicSelector || !initialTopicTag) return null
+    const target = initialTopicTag.trim().toLowerCase()
+    const match = topicClusters.find((t) => t.tag.toLowerCase() === target)
+    return match ? match.tag : null
+  }, [hasTopicSelector, initialTopicTag, topicClusters])
+
+  const [selectedTopicTag, setSelectedTopicTag] = useState<string | null>(
+    initialSelectedTopicTag,
+  )
+  const [selectedConceptIndex, setSelectedConceptIndex] =
+    useState<number>(initialConceptIndex)
   const [explanation, setExplanation] = useState('')
-  const [showReference, setShowReference] = useState(false)
   const [grading, setGrading] = useState(false)
   const [result, setResult] = useState<FeynmanGradeResult | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [reactionKey, setReactionKey] = useState(0)
 
   const abortRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
-  const safeIndex =
-    concepts.length > 0 ? Math.min(selectedIndex, concepts.length - 1) : 0
-  const primaryConcept = concepts[safeIndex] ?? null
+  const activeTopicCluster = useMemo(() => {
+    if (!hasTopicSelector || !selectedTopicTag) return null
+    return topicClusters.find((t) => t.tag === selectedTopicTag) ?? null
+  }, [hasTopicSelector, selectedTopicTag, topicClusters])
 
-  const activeConcepts = useMemo(() => {
-    if (!primaryConcept) return []
-    if (!clusterMode || concepts.length < 2) return [primaryConcept]
-    return pickRelatedDeckConcepts(primaryConcept, concepts, 2)
-  }, [clusterMode, concepts, primaryConcept])
+  const isTopicMode = activeTopicCluster !== null
+
+  const safeConceptIndex =
+    orderedConcepts.length > 0
+      ? Math.min(selectedConceptIndex, orderedConcepts.length - 1)
+      : 0
+  const primaryConcept = orderedConcepts[safeConceptIndex] ?? null
+
+  const activeTopicIndex = activeTopicCluster
+    ? topicClusters.findIndex((t) => t.tag === activeTopicCluster.tag)
+    : -1
+
+  const totalItems = isTopicMode
+    ? topicClusters.length
+    : orderedConcepts.length
+  const currentItemIndex = isTopicMode
+    ? Math.max(0, activeTopicIndex)
+    : safeConceptIndex
+
+  const activePromptText = isTopicMode
+    ? activeTopicCluster.promptText
+    : primaryConcept?.questionPrompt.trim() ||
+      primaryConcept?.coreTerm.trim() ||
+      ''
+
+  const distinctEyebrow = useMemo(() => {
+    if (isTopicMode) {
+      const count = activeTopicCluster.concepts.length
+      return `${activeTopicCluster.tag} · ${count} ${count === 1 ? 'card' : 'cards'}`
+    }
+    if (!primaryConcept) return null
+    if (
+      hasDistinctCoreTerm(
+        primaryConcept.coreTerm,
+        primaryConcept.questionPrompt,
+      )
+    ) {
+      return primaryConcept.coreTerm.trim()
+    }
+    const cleanTag = filterCleanStudyTags(primaryConcept.tags)[0]
+    return cleanTag ?? null
+  }, [activeTopicCluster, isTopicMode, primaryConcept])
+
+  const activeTopicTitle = isTopicMode
+    ? activeTopicCluster.topicTitle
+    : primaryConcept?.coreTerm.trim() ||
+      filterCleanStudyTags(primaryConcept?.tags)[0] ||
+      activePromptText.slice(0, 80)
+
+  const activeConceptsForGrading = useMemo(() => {
+    if (isTopicMode) return activeTopicCluster.concepts
+    return primaryConcept ? [primaryConcept] : []
+  }, [activeTopicCluster, isTopicMode, primaryConcept])
+
+  const practiceConcept = useMemo(() => {
+    if (isTopicMode) return pickWeakestConcept(activeTopicCluster.concepts)
+    return primaryConcept
+  }, [activeTopicCluster, isTopicMode, primaryConcept])
 
   const apiKeyConfigured = hasApiKey()
 
@@ -91,31 +212,54 @@ export function FeynmanTeachBackModal({
     }
   }, [onClose])
 
-  const resetForConceptChange = (nextIndex: number) => {
+  const resetDraftState = useCallback(() => {
     abortRef.current?.abort()
-    setSelectedIndex(nextIndex)
     setExplanation('')
-    setShowReference(false)
     setResult(null)
     setErrorMsg(null)
     setGrading(false)
     playPaperFlip()
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [])
+
+  const handleSelectTopicMode = (tag: string | null) => {
+    if (grading) return
+    if (tag === selectedTopicTag) return
+    triggerHaptic('light')
+    setSelectedTopicTag(tag)
+    resetDraftState()
   }
 
-  const handlePrevConcept = () => {
-    if (concepts.length <= 1) return
-    const next = (safeIndex - 1 + concepts.length) % concepts.length
-    resetForConceptChange(next)
-  }
+  const handleStepItem = useCallback(
+    (delta: -1 | 1) => {
+      if (totalItems <= 1 || grading) return
+      if (isTopicMode) {
+        const nextIdx =
+          (currentItemIndex + delta + topicClusters.length) %
+          topicClusters.length
+        setSelectedTopicTag(topicClusters[nextIdx].tag)
+      } else {
+        const nextIdx =
+          (safeConceptIndex + delta + orderedConcepts.length) %
+          orderedConcepts.length
+        setSelectedConceptIndex(nextIdx)
+      }
+      resetDraftState()
+    },
+    [
+      currentItemIndex,
+      grading,
+      isTopicMode,
+      orderedConcepts.length,
+      resetDraftState,
+      safeConceptIndex,
+      topicClusters,
+      totalItems,
+    ],
+  )
 
-  const handleNextConcept = () => {
-    if (concepts.length <= 1) return
-    const next = (safeIndex + 1) % concepts.length
-    resetForConceptChange(next)
-  }
-
-  const handleGrade = async () => {
-    if (!primaryConcept || grading) return
+  const handleGrade = useCallback(async () => {
+    if (grading || !activePromptText) return
     if (!hasApiKey()) {
       setErrorMsg(
         'Add your free Google AI Studio key in AI Key settings to grade Teach-Back explanations.',
@@ -124,7 +268,7 @@ export function FeynmanTeachBackModal({
     }
     if (explanation.trim().length < 10) {
       setErrorMsg(
-        'Write at least a couple of sentences explaining the concept in your own words.',
+        'Write at least a couple of sentences explaining the idea in your own words.',
       )
       return
     }
@@ -138,15 +282,23 @@ export function FeynmanTeachBackModal({
     try {
       const graded = await gradeFeynmanTeachBack(
         {
-          concepts: activeConcepts,
-          explanation,
+          mode: isTopicMode ? 'topic' : 'concept',
+          topicTitle: activeTopicTitle,
+          promptText: activePromptText,
           deckTitle: deck.title,
+          subjectTag: deck.subjectTag,
+          concepts: activeConceptsForGrading,
+          explanation,
         },
         controller.signal,
       )
       setResult(graded)
-      if (graded.score >= 70) {
-        playStreakChime(3)
+      setReactionKey((k) => k + 1)
+      if (graded.score >= 85) {
+        playStreakChime(4)
+        triggerHaptic('success')
+      } else if (graded.score >= 65) {
+        playStreakChime(2)
         triggerHaptic('success')
       } else {
         playPuddingBreakTap()
@@ -160,7 +312,16 @@ export function FeynmanTeachBackModal({
         setGrading(false)
       }
     }
-  }
+  }, [
+    activeConceptsForGrading,
+    activePromptText,
+    activeTopicTitle,
+    deck.subjectTag,
+    deck.title,
+    explanation,
+    grading,
+    isTopicMode,
+  ])
 
   const wordCount = useMemo(() => {
     const trimmed = explanation.trim()
@@ -169,19 +330,22 @@ export function FeynmanTeachBackModal({
   }, [explanation])
 
   const scoreTone =
-    result && result.score >= 80
+    result && result.score >= 85
       ? 'pill-matcha'
-      : result && result.score >= 55
-        ? 'pill-caramel'
+      : result && result.score >= 65
+        ? 'pill-gold'
         : 'pill-apricot'
 
-  const purinExpression = grading
-    ? 'focused'
-    : result
-      ? result.score >= 75
-        ? 'celebrate'
+  const purinExpression: PurinExpression = result
+    ? result.score >= 85
+      ? 'celebrate'
+      : result.score >= 65
+        ? 'happy'
         : 'pudding-break'
-      : 'focused'
+    : 'focused'
+
+  const canCheck = !grading && explanation.trim().length >= 10
+  const hasContent = orderedConcepts.length > 0 && Boolean(activePromptText)
 
   return (
     <div
@@ -196,42 +360,20 @@ export function FeynmanTeachBackModal({
         }
       }}
     >
-      <div
-        className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
-        style={{ maxWidth: '640px' }}
-      >
-        {/* Fixed Header */}
-        <div className="modal-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <span className="pill-caramel" style={{ padding: '6px 9px', flexShrink: 0 }}>
-              <TeachBackIcon size={17} />
+      <div className="card-stationery stationery-modal stationery-modal--sheet feynman-modal anim-pop-in">
+        {/* Part 1: Fixed Header */}
+        <header className="modal-header">
+          <div className="feynman-header-leading">
+            <span className="feynman-header-badge" aria-hidden="true">
+              <TeachBackIcon size={16} />
             </span>
-            <div style={{ minWidth: 0 }}>
-              <h2
-                id="feynman-modal-title"
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-xl)',
-                  lineHeight: 1.2,
-                }}
-              >
-                Feynman Teach-Back
-              </h2>
-              <p
-                style={{
-                  margin: '2px 0 0',
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--ink-secondary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {deck.title}
-              </p>
-            </div>
+            <h2 id="feynman-modal-title" className="feynman-header-title">
+              <span>Feynman Teach-Back</span>
+              <span className="feynman-header-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="feynman-header-deck">{deck.title}</span>
+            </h2>
           </div>
 
           <button
@@ -245,450 +387,377 @@ export function FeynmanTeachBackModal({
           >
             <CloseIcon />
           </button>
-        </div>
+        </header>
 
+        {/* Part 2: Scrollable Body */}
         <div className="modal-body">
-
-        {concepts.length === 0 || !primaryConcept ? (
-          <div
-            className="surface-panel"
-            style={{ padding: 'var(--space-5)', textAlign: 'center' }}
-          >
-            <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 'var(--text-sm)' }}>
-              Add at least one card to this deck before launching Teach-Back mode.
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Concept Picker & Scope Controls */}
-            <div
-              className="surface-panel"
-              style={{
-                padding: 'var(--space-3) var(--space-4)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-3)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 'var(--space-2)',
-                }}
-              >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <span className="pill-caramel">
-                    Card {safeIndex + 1} / {concepts.length}
-                  </span>
-                  {concepts.length >= 2 && (
-                    <button
-                      type="button"
-                      className="btn-stationery"
-                      style={{ minHeight: '30px', padding: '0 10px', fontSize: '0.72rem' }}
-                      aria-pressed={clusterMode}
-                      onClick={() => {
-                        setClusterMode((prev) => !prev)
-                        setResult(null)
-                        setErrorMsg(null)
-                      }}
-                    >
-                      {clusterMode
-                        ? `Cluster (${activeConcepts.length} related)`
-                        : 'Single Concept'}
-                    </button>
-                  )}
-                </div>
-
-                {concepts.length > 1 && (
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="btn-stationery"
-                      style={{ minHeight: '32px', padding: '0 10px', fontSize: 'var(--text-xs)' }}
-                      onClick={handlePrevConcept}
-                      disabled={grading}
-                    >
-                      ← Prev
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-stationery"
-                      style={{ minHeight: '32px', padding: '0 10px', fontSize: 'var(--text-xs)' }}
-                      onClick={handleNextConcept}
-                      disabled={grading}
-                    >
-                      Next →
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {concepts.length > 1 && (
-                <select
-                  className="input-stationery"
-                  style={{
-                    padding: '8px 12px',
-                    fontSize: 'var(--text-sm)',
-                    fontWeight: 600,
-                  }}
-                  aria-label="Choose a concept to teach back"
-                  value={safeIndex}
-                  disabled={grading}
-                  onChange={(e) => resetForConceptChange(Number(e.target.value))}
+          {!hasContent ? (
+            <div className="feynman-empty-state">
+              <p>Add at least one card to this deck before launching Teach-Back.</p>
+            </div>
+          ) : (
+            <>
+              {/* Topic / Concept Selector Pill Row (strictly when >= 2 clean chapter/topic tags exist) */}
+              {hasTopicSelector && (
+                <div
+                  className="filter-pill-row filter-pill-row--scroll"
+                  role="tablist"
+                  aria-label="Choose a chapter topic or individual concepts"
                 >
-                  {concepts.map((c, idx) => (
-                    <option key={c.id} value={idx}>
-                      {idx + 1}. {getConceptLabel(c)}
-                    </option>
-                  ))}
-                </select>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!isTopicMode}
+                    className="filter-pill"
+                    data-active={!isTopicMode ? 'true' : 'false'}
+                    disabled={grading}
+                    onClick={() => handleSelectTopicMode(null)}
+                  >
+                    <span>Concepts</span>
+                  </button>
+                  {topicClusters.map((cluster) => {
+                    const isSelected =
+                      isTopicMode && activeTopicCluster.tag === cluster.tag
+                    return (
+                      <button
+                        key={cluster.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        className="filter-pill"
+                        data-active={isSelected ? 'true' : 'false'}
+                        disabled={grading}
+                        onClick={() => handleSelectTopicMode(cluster.tag)}
+                      >
+                        <span>{cluster.tag}</span>
+                      </button>
+                    )
+                  })}
+                </div>
               )}
 
-              {/* Target Concept Prompt(s) */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {activeConcepts.map((c, idx) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      padding: 'var(--space-3)',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--surface-elevated)',
-                      border: '1.5px solid var(--border-caramel)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 'var(--space-2)',
-                        marginBottom: '4px',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontWeight: 900,
-                          fontSize: 'var(--text-sm)',
-                          color: 'var(--ink-primary)',
-                        }}
-                      >
-                        {activeConcepts.length > 1 ? `${idx + 1}. ` : ''}
-                        {c.coreTerm.trim() || 'Target Concept'}
-                      </span>
-                      {c.lapses > 0 && (
-                        <span className="pill-apricot" style={{ fontSize: '0.68rem' }}>
-                          {c.lapses} {c.lapses === 1 ? 'lapse' : 'lapses'}
+              {/* Flat, Prominent Topic Prompt (Zero Nested Boxes, Zero Duplicate Heading) */}
+              <section className="feynman-prompt-header">
+                {(distinctEyebrow ||
+                  totalItems > 1 ||
+                  (!isTopicMode && (primaryConcept?.lapses ?? 0) > 0)) && (
+                  <div className="feynman-prompt-meta">
+                    <div className="feynman-prompt-meta-left">
+                      {distinctEyebrow && (
+                        <span className="feynman-prompt-eyebrow">
+                          {distinctEyebrow}
                         </span>
                       )}
+                      {!isTopicMode &&
+                        primaryConcept &&
+                        primaryConcept.lapses > 0 && (
+                          <span
+                            className="pill-apricot"
+                            style={{ fontSize: '0.68rem', padding: '1px 8px' }}
+                          >
+                            {primaryConcept.lapses}{' '}
+                            {primaryConcept.lapses === 1 ? 'lapse' : 'lapses'}
+                          </span>
+                        )}
                     </div>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--ink-secondary)',
-                        lineHeight: 'var(--leading-snug)',
-                      }}
-                    >
-                      {c.questionPrompt}
-                    </p>
-                    {showReference && (
-                      <div
-                        style={{
-                          marginTop: '8px',
-                          paddingTop: '8px',
-                          borderTop: '1px dashed var(--border-caramel)',
-                          fontSize: 'var(--text-xs)',
-                          color: 'var(--ink-primary)',
-                          lineHeight: 'var(--leading-relaxed)',
-                        }}
-                      >
-                        <strong>Reference:</strong> {c.idealAnswer}
+
+                    {totalItems > 1 && (
+                      <div className="feynman-prompt-nav">
+                        <span className="feynman-counter">
+                          {currentItemIndex + 1} / {totalItems}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-icon--ghost feynman-nav-btn"
+                          onClick={() => handleStepItem(-1)}
+                          disabled={grading}
+                          aria-label={
+                            isTopicMode ? 'Previous chapter' : 'Previous concept'
+                          }
+                          title={isTopicMode ? 'Previous topic' : 'Previous concept'}
+                        >
+                          <span aria-hidden="true">←</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon--ghost feynman-nav-btn"
+                          onClick={() => handleStepItem(1)}
+                          disabled={grading}
+                          aria-label={
+                            isTopicMode ? 'Next chapter' : 'Next concept'
+                          }
+                          title={isTopicMode ? 'Next topic' : 'Next concept'}
+                        >
+                          <span aria-hidden="true">→</span>
+                        </button>
                       </div>
                     )}
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Missing API Key Banner */}
-            {!apiKeyConfigured && (
-              <div className="ai-key-notice-banner" role="status">
-                <div style={{ fontSize: 'var(--text-xs)', lineHeight: 1.45, flex: '1 1 200px' }}>
-                  <strong style={{ fontFamily: 'var(--font-display)' }}>
-                    Free-tier Google AI Studio key needed for grading.
-                  </strong>{' '}
-                  Add your BYOK key to get instant Teach-Back feedback.
-                </div>
-                {onOpenAiSettings && (
-                  <button
-                    type="button"
-                    className="btn-stationery"
-                    style={{ minHeight: '36px', padding: '0 12px', fontSize: 'var(--text-xs)' }}
-                    onClick={onOpenAiSettings}
-                  >
-                    <SparklesIcon size={14} />
-                    <span>Open AI Key</span>
-                  </button>
                 )}
-              </div>
-            )}
 
-            {/* Explanation Composer */}
-            {!result ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                <div>
+                <p className="feynman-prompt-text">{activePromptText}</p>
+              </section>
+
+              {/* Missing API Key Banner */}
+              {!apiKeyConfigured && (
+                <div className="ai-key-notice-banner" role="status">
+                  <div
+                    style={{
+                      fontSize: 'var(--text-xs)',
+                      lineHeight: 1.45,
+                      flex: '1 1 200px',
+                    }}
+                  >
+                    <strong style={{ fontFamily: 'var(--font-display)' }}>
+                      AI Key needed for Teach-Back grading.
+                    </strong>{' '}
+                    Add your free Google AI Studio key to get professor feedback.
+                  </div>
+                  {onOpenAiSettings && (
+                    <button
+                      type="button"
+                      className="btn-stationery"
+                      style={{
+                        minHeight: '36px',
+                        padding: '0 12px',
+                        fontSize: 'var(--text-xs)',
+                      }}
+                      onClick={onOpenAiSettings}
+                    >
+                      <SparklesIcon size={14} />
+                      <span>Open AI Key</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Drafting Composer vs. Graded Professor Summary */}
+              {!result ? (
+                <div className="feynman-composer">
                   <div className="field-label">
                     <label htmlFor="feynman-explanation-input">
-                      Your Teach-Back Explanation
+                      Explain in your own words
                     </label>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--ink-secondary)',
-                        fontWeight: 600,
-                      }}
-                    >
+                    <span className="feynman-word-count">
                       {wordCount} {wordCount === 1 ? 'word' : 'words'}
                     </span>
                   </div>
                   <textarea
                     ref={textareaRef}
                     id="feynman-explanation-input"
-                    className="textarea-stationery"
-                    style={{ minHeight: '132px' }}
+                    className="textarea-stationery feynman-textarea"
                     value={explanation}
                     onChange={(e) => setExplanation(e.target.value)}
-                    disabled={grading}
-                    placeholder="Teach this out loud in plain words: what is it, how does it work, and why does it matter?"
-                  />
-                </div>
-
-                {errorMsg && (
-                  <div
-                    className="pill-apricot"
-                    role="alert"
-                    style={{
-                      whiteSpace: 'normal',
-                      borderRadius: 'var(--radius-md)',
-                      padding: 'var(--space-2) var(--space-3)',
-                      fontFamily: 'var(--font-body)',
-                      fontWeight: 600,
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault()
+                        if (canCheck) {
+                          void handleGrade()
+                        }
+                      }
                     }}
-                  >
-                    {errorMsg}
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-2)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn-stationery"
-                    style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
-                    onClick={() => setShowReference((v) => !v)}
                     disabled={grading}
-                  >
-                    {showReference ? 'Hide Reference' : 'Peek Reference'}
-                  </button>
+                    placeholder={
+                      isTopicMode
+                        ? 'Walk through the core ideas, how they connect, and why this chapter matters — as if teaching a classmate...'
+                        : 'Teach this out loud in plain words: what is it, how does it work, and why does it matter?'
+                    }
+                  />
 
-                  <button
-                    type="button"
-                    className="btn-pudding"
-                    style={{ flex: '1 1 200px' }}
-                    disabled={grading || explanation.trim().length < 10}
-                    onClick={() => void handleGrade()}
-                  >
-                    <SparklesIcon size={16} />
-                    <span>
-                      {grading
-                        ? 'Purin is reviewing your explanation...'
-                        : 'Grade My Teach-Back'}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* Structured Feynman Feedback View */
-              <div
-                className="anim-pop-in"
-                style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
-              >
-                {/* Score & Coaching Tip Header */}
-                <div
-                  className="surface-panel"
-                  style={{
-                    padding: 'var(--space-4)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-3)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ flexShrink: 0, lineHeight: 0 }}>
-                    <PeekingPurinHead expression={purinExpression} />
-                  </div>
-                  <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  {errorMsg && (
                     <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 'var(--space-2)',
-                        marginBottom: '6px',
-                      }}
+                      className="pill-apricot feynman-error-banner"
+                      role="alert"
                     >
-                      <span className={scoreTone} style={{ fontSize: 'var(--text-sm)' }}>
-                        Teach-Back Score: {result.score}%
-                      </span>
-                      <button
-                        type="button"
-                        className="btn-stationery"
-                        style={{ minHeight: '28px', padding: '0 10px', fontSize: '0.72rem' }}
-                        onClick={() => setShowReference((v) => !v)}
-                      >
-                        {showReference ? 'Hide Reference' : 'Show Reference'}
-                      </button>
+                      {errorMsg}
                     </div>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--ink-primary)',
-                        lineHeight: 'var(--leading-relaxed)',
-                      }}
-                    >
-                      {result.coachingTip}
-                    </p>
-                  </div>
-                </div>
-
-                {/* 3 Structured Feedback Cards: Matcha / Custard / Soft Apricot */}
-                <div className="feynman-feedback-grid">
-                  {/* What you nailed (Matcha) */}
-                  <section className="feynman-feedback-card feynman-feedback-card--matcha">
-                    <h3 className="feynman-feedback-heading">
-                      <CheckIcon size={15} />
-                      <span>What you nailed</span>
-                    </h3>
-                    {result.nailed.length === 0 ? (
-                      <p className="feynman-feedback-empty">
-                        Keep going — review the reference card and try explaining the core idea in one sentence.
-                      </p>
-                    ) : (
-                      <ul className="feynman-feedback-list">
-                        {result.nailed.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-
-                  {/* What you missed (Custard) */}
-                  <section className="feynman-feedback-card feynman-feedback-card--custard">
-                    <h3 className="feynman-feedback-heading">
-                      <SparklesIcon size={15} />
-                      <span>What you missed</span>
-                    </h3>
-                    {result.missed.length === 0 ? (
-                      <p className="feynman-feedback-empty">
-                        Nothing major missed — solid coverage!
-                      </p>
-                    ) : (
-                      <ul className="feynman-feedback-list">
-                        {result.missed.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-
-                  {/* What you misstated (Soft Apricot) */}
-                  <section className="feynman-feedback-card feynman-feedback-card--apricot">
-                    <h3 className="feynman-feedback-heading">
-                      <ResetIcon size={15} />
-                      <span>What you misstated</span>
-                    </h3>
-                    {result.misstated.length === 0 ? (
-                      <p className="feynman-feedback-empty">
-                        No factual slips spotted — clean explanation!
-                      </p>
-                    ) : (
-                      <ul className="feynman-feedback-list">
-                        {result.misstated.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-                </div>
-
-                {/* Post-Grade Action Row with 1-Click "Practice Missed Card" */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-2)',
-                    paddingTop: 'var(--space-1)',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                    <button
-                      type="button"
-                      className="btn-stationery"
-                      style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
-                      onClick={() => {
-                        setResult(null)
-                        setErrorMsg(null)
-                        requestAnimationFrame(() => textareaRef.current?.focus())
-                      }}
-                    >
-                      <ResetIcon size={15} />
-                      <span>Revise</span>
-                    </button>
-
-                    {concepts.length > 1 && (
-                      <button
-                        type="button"
-                        className="btn-stationery"
-                        style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
-                        onClick={handleNextConcept}
-                      >
-                        <span>Next Card →</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {onPracticeConcept && (
-                    <button
-                      type="button"
-                      className="btn-pudding"
-                      style={{ minHeight: '42px' }}
-                      onClick={() => onPracticeConcept(primaryConcept)}
-                    >
-                      <StudyIcon size={17} />
-                      <span>Practice Missed Card</span>
-                    </button>
                   )}
                 </div>
-              </div>
-            )}
-          </>
-        )}
+              ) : (
+                <div className="feynman-results anim-pop-in">
+                  {/* Unified Purin Tutor Summary (Mascot + Understanding Pill + Professor Mini-Lesson) */}
+                  <section
+                    className="feynman-tutor-summary"
+                    aria-label="Tutor summary and mini-lesson"
+                  >
+                    <div className="feynman-tutor-top">
+                      <div className="feynman-tutor-avatar">
+                        <PeekingPurinHead
+                          expression={purinExpression}
+                          reactionKey={reactionKey}
+                        />
+                      </div>
+                      <div className="feynman-tutor-meta">
+                        <span className="feynman-tutor-eyebrow">
+                          Professor Purin
+                        </span>
+                        <span className={scoreTone}>
+                          Understanding: {result.score}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="feynman-mini-lesson">{result.miniLesson}</p>
+                  </section>
+
+                  {/* Clean Conditional Feedback Sections (Zero Empty Alert Boxes) */}
+                  {(result.nailed.length > 0 ||
+                    result.missed.length > 0 ||
+                    result.misstated.length > 0) && (
+                    <div className="feynman-feedback-grid">
+                      {result.nailed.length > 0 && (
+                        <section className="feynman-feedback-card feynman-feedback-card--matcha">
+                          <h3 className="feynman-feedback-heading">
+                            <CheckIcon size={15} />
+                            <span>What you nailed</span>
+                          </h3>
+                          <ul className="feynman-feedback-list">
+                            {result.nailed.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
+
+                      {result.missed.length > 0 && (
+                        <section className="feynman-feedback-card feynman-feedback-card--custard">
+                          <h3 className="feynman-feedback-heading">
+                            <SparklesIcon size={15} />
+                            <span>Concepts to deepen</span>
+                          </h3>
+                          <ul className="feynman-feedback-list">
+                            {result.missed.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
+
+                      {result.misstated.length > 0 && (
+                        <section className="feynman-feedback-card feynman-feedback-card--apricot">
+                          <h3 className="feynman-feedback-heading">
+                            <ResetIcon size={15} />
+                            <span>Factual slips to fix</span>
+                          </h3>
+                          <ul className="feynman-feedback-list">
+                            {result.misstated.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
+
+        {/* Part 3: Sticky Footer (Fitts's Law + Strict 3-Tier Hierarchy) */}
+        <footer className="modal-footer feynman-modal-footer">
+          {!hasContent ? (
+            <button
+              type="button"
+              className="btn-pudding feynman-footer-cta"
+              onClick={onClose}
+            >
+              Done
+            </button>
+          ) : !result ? (
+            <>
+              <div className="feynman-footer-left">
+                {explanation.trim().length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={grading}
+                    onClick={() => {
+                      setExplanation('')
+                      setErrorMsg(null)
+                      requestAnimationFrame(() => textareaRef.current?.focus())
+                    }}
+                  >
+                    Clear
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      abortRef.current?.abort()
+                      onClose()
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn-pudding feynman-footer-cta"
+                disabled={!canCheck}
+                onClick={() => void handleGrade()}
+              >
+                <SparklesIcon size={16} />
+                <span>
+                  {grading ? 'Reviewing...' : 'Check Understanding'}
+                </span>
+                {!grading && <span className="keycap">Ctrl+↵</span>}
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="feynman-footer-left">
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    setResult(null)
+                    setErrorMsg(null)
+                    requestAnimationFrame(() => textareaRef.current?.focus())
+                  }}
+                >
+                  <ResetIcon size={15} />
+                  <span>Try Again</span>
+                </button>
+
+                {result.score < 80 &&
+                  onPracticeConcept &&
+                  practiceConcept && (
+                    <button
+                      type="button"
+                      className="btn-stationery feynman-practice-btn"
+                      onClick={() => onPracticeConcept(practiceConcept)}
+                    >
+                      <StudyIcon size={16} />
+                      <span>Practice Card</span>
+                    </button>
+                  )}
+              </div>
+
+              {totalItems > 1 ? (
+                <button
+                  type="button"
+                  className="btn-pudding feynman-footer-cta"
+                  onClick={() => handleStepItem(1)}
+                >
+                  <span>Next Topic</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-pudding feynman-footer-cta"
+                  onClick={onClose}
+                >
+                  <span>Done</span>
+                </button>
+              )}
+            </>
+          )}
+        </footer>
       </div>
     </div>
   )

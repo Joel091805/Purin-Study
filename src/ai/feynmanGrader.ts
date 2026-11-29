@@ -7,6 +7,7 @@ import {
 } from '@google/genai'
 import { z } from 'zod'
 import type { Concept } from '../db/schema'
+import { filterCleanStudyTags, isBooleanConcept } from '../engine/testModes'
 import {
   createGeminiClient,
   executeWithFreeTierModel,
@@ -16,10 +17,24 @@ import {
 const GRADER_MODEL: FreeTierModel = 'gemini-3.5-flash'
 const GRADER_MAX_OUTPUT_TOKENS = 4096
 
+export type FeynmanTargetMode = 'concept' | 'topic'
+
+export interface FeynmanTopicCluster {
+  id: string
+  tag: string
+  topicTitle: string
+  promptText: string
+  concepts: Concept[]
+}
+
 export interface FeynmanGradeInput {
+  mode?: FeynmanTargetMode
+  topicTitle?: string
+  promptText?: string
+  deckTitle?: string
+  subjectTag?: string
   concepts: Concept[]
   explanation: string
-  deckTitle?: string
 }
 
 export interface FeynmanGradeResult {
@@ -27,7 +42,7 @@ export interface FeynmanGradeResult {
   nailed: string[]
   missed: string[]
   misstated: string[]
-  coachingTip: string
+  miniLesson: string
 }
 
 const feynmanGradeSchema = z.object({
@@ -35,7 +50,7 @@ const feynmanGradeSchema = z.object({
   nailed: z.array(z.string().trim().min(1).max(320)).max(6),
   missed: z.array(z.string().trim().min(1).max(320)).max(6),
   misstated: z.array(z.string().trim().min(1).max(320)).max(6),
-  coachingTip: z.string().trim().min(4).max(400),
+  miniLesson: z.string().trim().min(12).max(700),
 })
 
 const FEYNMAN_RESPONSE_SCHEMA = {
@@ -54,22 +69,169 @@ const FEYNMAN_RESPONSE_SCHEMA = {
       type: Type.ARRAY,
       items: { type: Type.STRING },
     },
-    coachingTip: { type: Type.STRING },
+    miniLesson: { type: Type.STRING },
   },
-  required: ['score', 'nailed', 'missed', 'misstated', 'coachingTip'],
+  required: ['score', 'nailed', 'missed', 'misstated', 'miniLesson'],
 }
 
 const SYSTEM_INSTRUCTION = [
-  'You are Purin Study’s warm, encouraging Feynman Teach-Back coach.',
-  'A student is explaining one or a small cluster of related study concepts in their own words as if teaching a classmate.',
-  'Evaluate their explanation strictly against the provided reference concept(s) and return JSON with:',
-  '1. `score`: integer from 0 to 100 reflecting conceptual accuracy and completeness (be fair to plain-English paraphrases—reward genuine understanding over rote phrasing).',
-  '2. `nailed`: 0 to 4 concise bullet points praising specific ideas the student explained accurately.',
-  '3. `missed`: 0 to 4 concise bullet points identifying important key points or steps omitted from their explanation.',
-  '4. `misstated`: 0 to 4 concise bullet points gently correcting any factual inaccuracies or confusions (empty array if none).',
-  '5. `coachingTip`: 1–2 warm, actionable sentences telling the student how to tighten their explanation next time.',
-  'Keep every bullet clear, friendly, and concrete. Return strictly valid JSON.',
+  'You are an encouraging, deeply knowledgeable university professor conducting a Feynman Teach-Back session for Purin Study.',
+  'A student is explaining a concept or chapter topic in plain words as if teaching a classmate.',
+  '',
+  'CORE PEDAGOGICAL RULES:',
+  '- Evaluate conceptual understanding, reasoning, cause-and-effect, core mechanisms, and historical/scientific/technical significance using YOUR OWN authoritative subject-matter domain knowledge.',
+  '- Any flashcard note provided in the prompt is ONLY optional background context showing what the student’s brief note mentions—NEVER grade as a literal string-diff or strict rubric check against the flashcard text.',
+  '- NEVER penalize the student or list omissions under `missed` for skipping trivial flashcard wording, rote phrasing, minor dates, or middle names (for example, omitting "Protacio" when accurately explaining José Rizal’s role and ideas) when they demonstrate genuine understanding.',
+  '- Actually TEACH in `miniLesson`: give 2–3 crystal-clear, illuminating sentences explaining the core mechanism, historical/technical significance, or key nuance so the student learns something richer than a 1-line flashcard.',
+  '',
+  'SCORING CALIBRATION (0–100 integer):',
+  '- 85–100: Strong conceptual grasp with accurate reasoning, mechanism, or significance in their own words.',
+  '- 65–84: Solid core understanding with 1–2 meaningful conceptual nuances or mechanisms worth deepening.',
+  '- 0–64: Incomplete, vague, off-topic, or contains significant misconceptions.',
+  '',
+  'Return strictly valid JSON with:',
+  '1. `score`: integer 0–100 reflecting true conceptual understanding.',
+  '2. `nailed`: 0–4 concrete, encouraging bullets highlighting specific ideas, reasoning, or connections the student explained accurately.',
+  '3. `missed`: 0–4 meaningful conceptual angles, mechanisms, or cause-and-effect points that would deepen their mastery (empty array if their explanation is already thorough; never petty wording or middle-name omissions).',
+  '4. `misstated`: 0–4 gentle, accurate factual corrections STRICTLY for genuine factual inaccuracies or conceptual mix-ups. Return an empty array `[]` whenever there are no factual errors.',
+  '5. `miniLesson`: 2–3 concise, engaging sentences written like a great professor teaching the core mechanism, significance, or missing nuance.',
 ].join('\n')
+
+const CONCEPTUAL_PROMPT_CUES_RE =
+  /\b(why|how|explain|describe|compare|contrast|difference|mechanism|cause|effect|significance|purpose|process|function|impact|role|relationship|distinguish|works?|happens?|lead\s+to|result\s+in|theme|themes)\b/i
+
+const TRIVIAL_RECALL_CUES_RE =
+  /\b(what\s+year|when\s+was|when\s+did|full\s+name|middle\s+name|born\s+(?:in|on)|died\s+on|what\s+date|initials|stands\s+for)\b/i
+
+function countWords(text: string): number {
+  const trimmed = text.trim()
+  if (!trimmed) return 0
+  return trimmed.split(/\s+/).filter(Boolean).length
+}
+
+/**
+ * Scores a concept for Feynman Teach-Back suitability so rich conceptual,
+ * mechanism, and cause-and-effect prompts surface before 1-line trivia
+ * or boolean True/False statements.
+ */
+function scoreConceptRichness(concept: Concept): number {
+  let score = 0
+
+  if (isBooleanConcept(concept)) {
+    score -= 45
+  }
+
+  if (concept.cognitiveLevel === 'comparison') {
+    score += 24
+  } else if (concept.cognitiveLevel === 'application') {
+    score += 20
+  }
+
+  if (concept.cardFormat === 'order' || concept.cardFormat === 'match') {
+    score += 6
+  }
+
+  const prompt = concept.questionPrompt.trim()
+  if (CONCEPTUAL_PROMPT_CUES_RE.test(prompt)) {
+    score += 28
+  }
+  if (TRIVIAL_RECALL_CUES_RE.test(prompt)) {
+    score -= 16
+  }
+
+  const promptWords = countWords(prompt)
+  if (promptWords >= 10) {
+    score += 8
+  }
+
+  const answerWords = countWords(concept.idealAnswer)
+  if (answerWords >= 12) {
+    score += 22
+  } else if (answerWords >= 6) {
+    score += 14
+  } else if (answerWords >= 3) {
+    score += 4
+  } else {
+    score -= 14
+  }
+
+  if (concept.remediationNote.trim().length >= 20) {
+    score += 12
+  }
+
+  if (concept.lapses > 0) {
+    score += Math.min(10, concept.lapses * 3)
+  }
+
+  return score
+}
+
+/**
+ * Sorts individual concepts so rich conceptual/mechanism questions appear
+ * ahead of 1-line trivia or True/False cards when opening Teach-Back.
+ */
+export function prioritizeConceptualConcepts(
+  concepts: readonly Concept[],
+): Concept[] {
+  return concepts
+    .map((concept, index) => ({
+      concept,
+      index,
+      richness: scoreConceptRichness(concept),
+    }))
+    .sort((a, b) => {
+      if (b.richness !== a.richness) return b.richness - a.richness
+      return a.index - b.index
+    })
+    .map((entry) => entry.concept)
+}
+
+/**
+ * Builds clean Chapter / Topic clusters from a deck's `filterCleanStudyTags`
+ * tags so learners can explain a whole chapter or theme in Teach-Back mode.
+ */
+export function buildFeynmanTopicClusters(
+  concepts: readonly Concept[],
+): FeynmanTopicCluster[] {
+  const tagDisplayByKey = new Map<string, string>()
+  const grouped = new Map<string, Concept[]>()
+
+  for (const concept of concepts) {
+    const cleanTags = filterCleanStudyTags(concept.tags)
+    for (const tag of cleanTags) {
+      const key = tag.toLowerCase()
+      if (!tagDisplayByKey.has(key)) {
+        tagDisplayByKey.set(key, tag)
+      }
+      const list = grouped.get(key)
+      if (list) {
+        list.push(concept)
+      } else {
+        grouped.set(key, [concept])
+      }
+    }
+  }
+
+  const sortedKeys = Array.from(tagDisplayByKey.keys()).sort((a, b) =>
+    (tagDisplayByKey.get(a) ?? a).localeCompare(
+      tagDisplayByKey.get(b) ?? b,
+      undefined,
+      { numeric: true, sensitivity: 'base' },
+    ),
+  )
+
+  return sortedKeys.map((key) => {
+    const tag = tagDisplayByKey.get(key) ?? key
+    const clusterConcepts = prioritizeConceptualConcepts(grouped.get(key) ?? [])
+    return {
+      id: `topic_${key.replace(/[^a-z0-9]+/g, '_')}`,
+      tag,
+      topicTitle: tag,
+      promptText: `Explain ${tag} in your own words — cover the main ideas, how they connect, and why they matter.`,
+      concepts: clusterConcepts,
+    }
+  })
+}
 
 function stripJsonFence(raw: string): string {
   const trimmed = raw.trim()
@@ -106,7 +268,7 @@ function parseAndValidateGrade(
       nailed: parsed.data.nailed,
       missed: parsed.data.missed,
       misstated: parsed.data.misstated,
-      coachingTip: parsed.data.coachingTip,
+      miniLesson: parsed.data.miniLesson,
     },
   }
 }
@@ -160,7 +322,7 @@ async function generateWithMinimalThinking(
 
 /**
  * Picks up to `maxExtra` closely related concepts from the same deck based on
- * shared tags first, then neighboring deck order.
+ * shared clean tags first, then neighboring deck order.
  */
 export function pickRelatedDeckConcepts(
   target: Concept,
@@ -170,12 +332,14 @@ export function pickRelatedDeckConcepts(
   const others = deckConcepts.filter((c) => c.id !== target.id)
   if (others.length === 0 || maxExtra <= 0) return [target]
 
-  const targetTags = new Set(target.tags.map((t) => t.toLowerCase()))
+  const targetTags = new Set(
+    filterCleanStudyTags(target.tags).map((t) => t.toLowerCase()),
+  )
   const targetIndex = deckConcepts.findIndex((c) => c.id === target.id)
 
   const scored = others.map((candidate) => {
     let sharedTags = 0
-    for (const tag of candidate.tags) {
+    for (const tag of filterCleanStudyTags(candidate.tags)) {
       if (targetTags.has(tag.toLowerCase())) sharedTags++
     }
     const idx = deckConcepts.findIndex((c) => c.id === candidate.id)
@@ -191,43 +355,86 @@ export function pickRelatedDeckConcepts(
   return [target, ...scored.slice(0, maxExtra).map((entry) => entry.candidate)]
 }
 
-function buildReferencePrompt(input: FeynmanGradeInput): string {
-  const conceptBlocks = input.concepts.slice(0, 3).map((concept, idx) => {
-    const lines = [
-      `Concept ${idx + 1}: ${concept.coreTerm || concept.questionPrompt.slice(0, 80)}`,
-      `Question: ${concept.questionPrompt}`,
-      `Reference Answer: ${concept.idealAnswer}`,
-    ]
-    if (concept.remediationNote.trim()) {
-      lines.push(`Key Intuition: ${concept.remediationNote.trim()}`)
+function truncateNote(text: string, maxLen: number): string {
+  const normalized = text.replace(/\s+/g, ' ').trim()
+  if (normalized.length <= maxLen) return normalized
+  return `${normalized.slice(0, maxLen - 1).trimEnd()}…`
+}
+
+function buildProfessorPrompt(input: FeynmanGradeInput): string {
+  const mode: FeynmanTargetMode = input.mode ?? 'concept'
+  const primary = input.concepts[0]
+  const topicTitle =
+    input.topicTitle?.trim() ||
+    primary?.coreTerm.trim() ||
+    primary?.questionPrompt.trim().slice(0, 80) ||
+    input.deckTitle?.trim() ||
+    'Study Topic'
+  const promptText =
+    input.promptText?.trim() ||
+    primary?.questionPrompt.trim() ||
+    `Explain ${topicTitle} in your own words.`
+
+  const contextLines: string[] = []
+  if (mode === 'topic') {
+    const sample = input.concepts.slice(0, 12)
+    for (const concept of sample) {
+      const q = truncateNote(concept.questionPrompt, 140)
+      const a = truncateNote(concept.idealAnswer, 120)
+      if (q && a) {
+        contextLines.push(`- ${q} (Brief card note: ${a})`)
+      } else if (q) {
+        contextLines.push(`- ${q}`)
+      }
     }
-    return lines.join('\n')
-  })
+  } else {
+    for (const concept of input.concepts.slice(0, 3)) {
+      const parts: string[] = []
+      if (concept.idealAnswer.trim()) {
+        parts.push(`Card note: ${truncateNote(concept.idealAnswer, 260)}`)
+      }
+      if (concept.remediationNote.trim()) {
+        parts.push(`Study intuition: ${truncateNote(concept.remediationNote, 240)}`)
+      }
+      if (parts.length > 0) {
+        contextLines.push(`- ${parts.join(' | ')}`)
+      }
+    }
+  }
 
   return [
-    input.deckTitle ? `Deck: ${input.deckTitle}` : null,
-    'REFERENCE CONCEPT(S):',
-    conceptBlocks.join('\n\n'),
+    input.deckTitle?.trim() ? `Course / Deck: ${input.deckTitle.trim()}` : null,
+    input.subjectTag?.trim() ? `Subject: ${input.subjectTag.trim()}` : null,
+    `Scope: ${mode === 'topic' ? 'Chapter / Topic Overview' : 'Single Concept'}`,
+    `Active Topic: ${topicTitle}`,
+    `Prompt Given to Student: ${promptText}`,
+    contextLines.length > 0
+      ? [
+          '',
+          'OPTIONAL STUDENT FLASHCARD CONTEXT (brief personal study notes only — NOT an exhaustive answer key; use your own expert domain knowledge to grade and teach):',
+          ...contextLines,
+        ].join('\n')
+      : null,
     '',
-    'STUDENT TEACH-BACK EXPLANATION:',
+    "STUDENT'S TEACH-BACK EXPLANATION:",
     input.explanation.trim(),
   ]
-    .filter((line): line is string => line !== null)
+    .filter((section): section is string => section !== null)
     .join('\n')
 }
 
 /**
- * Grades a student's free-form Feynman "Teach-Back" explanation using
- * Google AI Studio's free-tier Flash model (`executeWithFreeTierModel`) with
- * `ThinkingLevel.MINIMAL`, `maxOutputTokens: 4096`, Zod `safeParse()`,
- * and 1 automatic JSON-repair retry.
+ * Grades a student's free-form Feynman "Teach-Back" explanation as an expert
+ * subject-matter professor using Google AI Studio's free-tier Flash model
+ * (`executeWithFreeTierModel`) with `ThinkingLevel.MINIMAL`, `maxOutputTokens: 4096`,
+ * Zod `safeParse()`, and 1 automatic JSON-repair retry.
  */
 export async function gradeFeynmanTeachBack(
   input: FeynmanGradeInput,
   signal?: AbortSignal,
 ): Promise<FeynmanGradeResult> {
-  if (input.concepts.length === 0) {
-    throw new Error('Select at least one concept to teach back.')
+  if (input.concepts.length === 0 && !input.promptText?.trim()) {
+    throw new Error('Select a topic or concept to teach back first.')
   }
   if (input.explanation.trim().length < 10) {
     throw new Error(
@@ -236,7 +443,7 @@ export async function gradeFeynmanTeachBack(
   }
 
   const ai = createGeminiClient()
-  const prompt = buildReferencePrompt(input)
+  const prompt = buildProfessorPrompt(input)
 
   const response = await executeWithFreeTierModel(
     GRADER_MODEL,
@@ -249,7 +456,7 @@ export async function gradeFeynmanTeachBack(
           systemInstruction: SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
           responseSchema: FEYNMAN_RESPONSE_SCHEMA,
-          temperature: 0.25,
+          temperature: 0.3,
           maxOutputTokens: GRADER_MAX_OUTPUT_TOKENS,
         },
         abortSignal,
@@ -273,7 +480,7 @@ export async function gradeFeynmanTeachBack(
         [
           'The previous JSON response failed schema validation.',
           `Validation errors: ${firstPass.reason}`,
-          'Fix the JSON so it contains score (0-100), nailed (string[]), missed (string[]), misstated (string[]), and coachingTip (string).',
+          'Fix the JSON so it strictly contains score (0-100), nailed (string[]), missed (string[]), misstated (string[]), and miniLesson (2-3 sentence string).',
           '',
           'Previous output:',
           rawText.slice(0, 8000),
