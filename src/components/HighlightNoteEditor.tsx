@@ -24,6 +24,7 @@ export interface SingleCardClozeOutput {
   rawText: string
   clozeSentence: string
   phrases: string[]
+  wordCount?: number
 }
 
 const WORD_OR_GAP_REGEX =
@@ -134,6 +135,8 @@ interface HighlightNoteEditorProps {
   deckId?: string
   initialText?: string
   placeholder?: string
+  externalAnswerHeader?: boolean
+  clearHighlightsSignal?: number
   onClozeChange?: (output: SingleCardClozeOutput) => void
   onCardsCreated?: (created: Concept[]) => void
 }
@@ -143,6 +146,8 @@ export function HighlightNoteEditor({
   deckId,
   initialText = '',
   placeholder,
+  externalAnswerHeader = false,
+  clearHighlightsSignal = 0,
   onClozeChange,
   onCardsCreated,
 }: HighlightNoteEditorProps) {
@@ -265,6 +270,15 @@ export function HighlightNoteEditor({
     return out.trim()
   }, [highlightedPhrases, mode, rawText])
 
+  const lastClearSignalRef = useRef(clearHighlightsSignal)
+
+  useEffect(() => {
+    if (clearHighlightsSignal !== lastClearSignalRef.current) {
+      lastClearSignalRef.current = clearHighlightsSignal
+      setHighlightedWords(new Set())
+    }
+  }, [clearHighlightsSignal])
+
   // Notify parent in single_card / answer mode
   useEffect(() => {
     if ((mode !== 'single_card' && mode !== 'answer') || !onClozeChange) return
@@ -272,8 +286,16 @@ export function HighlightNoteEditor({
       rawText: rawText.trim(),
       clozeSentence: combinedSingleCloze,
       phrases: highlightedPhrases.map((p) => p.phrase),
+      wordCount: highlightedWords.size,
     })
-  }, [combinedSingleCloze, highlightedPhrases, mode, onClozeChange, rawText])
+  }, [
+    combinedSingleCloze,
+    highlightedPhrases,
+    highlightedWords.size,
+    mode,
+    onClozeChange,
+    rawText,
+  ])
 
   const handleTextChange = (nextText: string) => {
     setRawText(nextText)
@@ -373,53 +395,55 @@ export function HighlightNoteEditor({
     >
       {/* Source Text Input */}
       <div>
-        <div
-          className={
-            mode === 'answer' ? 'unified-card-section-header' : 'field-label'
-          }
-        >
-          <label
-            htmlFor={`highlight-source-${mode}`}
-            className={mode === 'answer' ? 'unified-card-label' : undefined}
+        {!(mode === 'answer' && externalAnswerHeader) && (
+          <div
+            className={
+              mode === 'answer' ? 'unified-card-section-header' : 'field-label'
+            }
           >
-            {mode === 'notes'
-              ? 'Paste or type study notes'
-              : mode === 'answer'
-                ? 'Answer'
-                : 'Sentence or passage to blank out'}
-          </label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            {mode === 'notes' && !rawText.trim() && (
-              <button
-                type="button"
-                className="btn-stationery"
-                style={{
-                  minHeight: '30px',
-                  padding: '0 10px',
-                  fontSize: 'var(--text-xs)',
-                }}
-                onClick={() => handleTextChange(NOTES_EXAMPLE)}
-              >
-                Load Example
-              </button>
-            )}
-            {highlightedWords.size > 0 && (
-              <button
-                type="button"
-                className="btn-stationery"
-                style={{
-                  minHeight: '30px',
-                  padding: '0 10px',
-                  fontSize: 'var(--text-xs)',
-                }}
-                onClick={() => setHighlightedWords(new Set())}
-              >
-                <TrashIcon size={13} />
-                <span>Clear Highlights</span>
-              </button>
-            )}
+            <label
+              htmlFor={`highlight-source-${mode}`}
+              className={mode === 'answer' ? 'unified-card-label' : undefined}
+            >
+              {mode === 'notes'
+                ? 'Paste or type study notes'
+                : mode === 'answer'
+                  ? 'Answer'
+                  : 'Sentence or passage to blank out'}
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              {mode === 'notes' && !rawText.trim() && (
+                <button
+                  type="button"
+                  className="btn-stationery"
+                  style={{
+                    minHeight: '30px',
+                    padding: '0 10px',
+                    fontSize: 'var(--text-xs)',
+                  }}
+                  onClick={() => handleTextChange(NOTES_EXAMPLE)}
+                >
+                  Load Example
+                </button>
+              )}
+              {highlightedWords.size > 0 && (
+                <button
+                  type="button"
+                  className="btn-stationery"
+                  style={{
+                    minHeight: '30px',
+                    padding: '0 10px',
+                    fontSize: 'var(--text-xs)',
+                  }}
+                  onClick={() => setHighlightedWords(new Set())}
+                >
+                  <TrashIcon size={13} />
+                  <span>Clear Highlights</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         <textarea
           id={`highlight-source-${mode}`}
@@ -455,35 +479,38 @@ export function HighlightNoteEditor({
             gap: 'var(--space-2)',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-            }}
-          >
-            <span
+          {!(mode === 'answer' && externalAnswerHeader) && (
+            <div
               style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: 'var(--text-xs)',
-                color: 'var(--ink-secondary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 'var(--space-2)',
               }}
             >
-              {mode === 'answer'
-                ? 'Drag or tap key words to highlight the exact answer (optional)'
-                : 'Drag across or tap words to highlight answers'}
-            </span>
-            <span className="pill-caramel">
-              {highlightedPhrases.length}{' '}
-              {highlightedPhrases.length === 1 ? 'highlight' : 'highlights'}
-            </span>
-          </div>
+              <span
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 800,
+                  fontSize: 'var(--text-xs)',
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                {mode === 'answer'
+                  ? 'Drag or tap key words to highlight the exact answer (optional)'
+                  : 'Drag across or tap words to highlight answers'}
+              </span>
+              <span className="pill-caramel">
+                {highlightedPhrases.length}{' '}
+                {highlightedPhrases.length === 1 ? 'highlight' : 'highlights'}
+              </span>
+            </div>
+          )}
 
           <div
             className="highlight-token-canvas"
+            data-mode={mode}
             role="region"
             aria-label="Interactive word highlighter"
           >
@@ -531,8 +558,9 @@ export function HighlightNoteEditor({
             })}
           </div>
 
-          {/* Highlighted Phrases Pills */}
-          {highlightedPhrases.length > 0 && (
+          {/* Highlighted Phrases Pills (hidden in external-header answer mode where Study Preview renders) */}
+          {highlightedPhrases.length > 0 &&
+            !(mode === 'answer' && externalAnswerHeader) && (
             <div
               style={{
                 display: 'flex',

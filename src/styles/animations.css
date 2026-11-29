@@ -230,6 +230,49 @@
   animation: purin-sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* --- Phase 6.10: Progressive Slot Lock Pop & 220ms Input Shake --- */
+@keyframes purin-slot-pop {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.anim-slot-pop {
+  animation: purin-slot-pop 210ms var(--ease-pudding) both;
+}
+
+@keyframes purin-input-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  45% {
+    transform: translateX(6px);
+  }
+  70% {
+    transform: translateX(-4px);
+  }
+  88% {
+    transform: translateX(3px);
+  }
+}
+
+.anim-input-shake {
+  animation: purin-input-shake 220ms var(--ease-smooth) both;
+}
+
 /* ==========================================================================
    Phase 6.1 — Cold-Launch Pompompurin Intro Splash (~2.2s Choreography)
    ========================================================================== */
@@ -712,6 +755,8 @@
   .anim-purin-comfort,
   .anim-purin-celebrate,
   .anim-sheet-up,
+  .anim-slot-pop,
+  .anim-input-shake,
   .mode-switcher-menu,
   .quiz-settings-backdrop .modal-card,
   .quiz-settings-backdrop .stationery-modal,

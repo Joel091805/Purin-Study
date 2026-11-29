@@ -2216,3 +2216,346 @@ export function filterImageConcepts(concepts: readonly Concept[]): Concept[] {
     (c) => typeof c.imageDataUrl === 'string' && c.imageDataUrl.trim().length > 0,
   )
 }
+
+/* ==========================================================================
+   Phase 6.10 — Gizmo-Style Progressive Word-by-Word Slot Recall Engine
+   ========================================================================== */
+
+export interface AnswerSlotToken {
+  id: string
+  text: string
+  normalized: string
+  isBlankable: boolean
+}
+
+export interface ProgressiveAnswerPlan {
+  enabled: boolean
+  tokens: AnswerSlotToken[]
+}
+
+const PROGRESSIVE_GLUE_WORDS = new Set([
+  'of',
+  'the',
+  'a',
+  'an',
+  'and',
+  'or',
+  'in',
+  'on',
+  'to',
+  'for',
+  'de',
+  'y',
+  'ng',
+  'sa',
+])
+
+const MAX_UNHIGHLIGHTED_BLANKABLE_WORDS = 6
+const LEADING_PUNCT_RE = /^([^\p{L}\p{N}]+)(.+)$/u
+const TRAILING_PUNCT_RE = /^(.+?)([^\p{L}\p{N}]+)$/u
+const PURE_DIGITS_RE = /^\d+$/
+
+interface RawWordPiece {
+  text: string
+  normalized: string
+  hasAlnum: boolean
+}
+
+function splitChunkIntoPieces(chunk: string): RawWordPiece[] {
+  const pieces: RawWordPiece[] = []
+  const rawParts = chunk.trim().split(/\s+/).filter(Boolean)
+
+  for (const part of rawParts) {
+    let core = part
+    let leading = ''
+    let trailing = ''
+
+    const leadMatch = core.match(LEADING_PUNCT_RE)
+    if (leadMatch) {
+      leading = leadMatch[1]
+      core = leadMatch[2]
+    }
+
+    const trailMatch = core.match(TRAILING_PUNCT_RE)
+    if (trailMatch) {
+      core = trailMatch[1]
+      trailing = trailMatch[2]
+    }
+
+    if (leading) {
+      pieces.push({ text: leading, normalized: '', hasAlnum: false })
+    }
+
+    if (core) {
+      const normalized = normalizeForComparison(core)
+      pieces.push({
+        text: core,
+        normalized,
+        hasAlnum: normalized.length > 0,
+      })
+    }
+
+    if (trailing) {
+      pieces.push({ text: trailing, normalized: '', hasAlnum: false })
+    }
+  }
+
+  return pieces
+}
+
+function appendTargetPieces(
+  pieces: readonly RawWordPiece[],
+  out: AnswerSlotToken[],
+  nextId: () => string,
+  allowBlanking: boolean,
+): void {
+  const alnumCount = pieces.filter((p) => p.hasAlnum).length
+  const skipGlue = allowBlanking && alnumCount >= 3
+
+  // Ensure a target phrase of >= 3 glue words still gets at least 1 blank
+  const nonGlueCount = skipGlue
+    ? pieces.filter(
+        (p) => p.hasAlnum && !PROGRESSIVE_GLUE_WORDS.has(p.normalized),
+      ).length
+    : alnumCount
+  const effectiveSkipGlue = skipGlue && nonGlueCount > 0
+
+  for (const piece of pieces) {
+    const isBlankable =
+      allowBlanking &&
+      piece.hasAlnum &&
+      (!effectiveSkipGlue || !PROGRESSIVE_GLUE_WORDS.has(piece.normalized))
+
+    out.push({
+      id: nextId(),
+      text: piece.text,
+      normalized: piece.normalized,
+      isBlankable,
+    })
+  }
+}
+
+/**
+ * Builds a progressive word-by-word answer slot plan for typed active recall:
+ * - If `concept.clozeSentence` contains `{{c1::...}}` markers, parses alternating
+ *   visible context tokens (`isBlankable: false`) and highlighted target tokens
+ *   (`isBlankable: true`, auto-skipping connector glue words in phrases of >= 3 words).
+ * - Otherwise tokenizes `concept.idealAnswer`; enables progressive slots when the
+ *   blankable word count is 1..6, and returns `{ enabled: false, tokens: [] }` for
+ *   unhighlighted long paragraph answers (> 6 blankable words).
+ */
+export function buildProgressiveAnswerPlan(
+  concept: Concept,
+): ProgressiveAnswerPlan {
+  let tokenCounter = 0
+  const nextId = () => `slot_${tokenCounter++}`
+
+  const cloze = concept.clozeSentence.trim()
+  if (cloze && /\{\{c\d+::[^}]+\}\}/.test(cloze)) {
+    const tokens: AnswerSlotToken[] = []
+    let lastIndex = 0
+    let foundMarker = false
+
+    for (const match of cloze.matchAll(CLOZE_MARKER_REGEX)) {
+      const matchStart = match.index ?? 0
+      const targetText = match[1]?.trim() ?? ''
+      if (!targetText) continue
+      foundMarker = true
+
+      if (matchStart > lastIndex) {
+        const contextText = cloze.slice(lastIndex, matchStart)
+        const contextPieces = splitChunkIntoPieces(contextText)
+        appendTargetPieces(contextPieces, tokens, nextId, false)
+      }
+
+      const targetPieces = splitChunkIntoPieces(targetText)
+      appendTargetPieces(targetPieces, tokens, nextId, true)
+      lastIndex = matchStart + match[0].length
+    }
+
+    if (foundMarker) {
+      if (lastIndex < cloze.length) {
+        const tailPieces = splitChunkIntoPieces(cloze.slice(lastIndex))
+        appendTargetPieces(tailPieces, tokens, nextId, false)
+      }
+
+      const blankableCount = tokens.filter((t) => t.isBlankable).length
+      if (blankableCount > 0) {
+        return { enabled: true, tokens }
+      }
+    }
+  }
+
+  const ideal = concept.idealAnswer.trim()
+  if (!ideal) {
+    return { enabled: false, tokens: [] }
+  }
+
+  const tokens: AnswerSlotToken[] = []
+  const idealPieces = splitChunkIntoPieces(ideal)
+  appendTargetPieces(idealPieces, tokens, nextId, true)
+
+  const blankableCount = tokens.filter((t) => t.isBlankable).length
+  if (blankableCount < 1 || blankableCount > MAX_UNHIGHLIGHTED_BLANKABLE_WORDS) {
+    return { enabled: false, tokens: [] }
+  }
+
+  return { enabled: true, tokens }
+}
+
+function computeEditDistance(a: string, b: string): number {
+  if (a === b) return 0
+  if (!a.length) return b.length
+  if (!b.length) return a.length
+
+  const m = a.length
+  const n = b.length
+  let prev = new Array<number>(n + 1)
+  let curr = new Array<number>(n + 1)
+  for (let j = 0; j <= n; j++) prev[j] = j
+
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+    }
+    const swap = prev
+    prev = curr
+    curr = swap
+  }
+  return prev[n]
+}
+
+function isProgressiveWordMatch(actualRaw: string, expectedRaw: string): boolean {
+  const actual = actualRaw.trim()
+  const expected = expectedRaw.trim()
+  if (!actual || !expected) return false
+  if (actual === expected) return true
+
+  const compactActual = actual.replace(/\s+/g, '')
+  const compactExpected = expected.replace(/\s+/g, '')
+  if (compactActual === compactExpected) return true
+
+  // Pure numeric tokens (years, dates, port numbers) must match strictly
+  if (PURE_DIGITS_RE.test(compactExpected) || PURE_DIGITS_RE.test(compactActual)) {
+    return false
+  }
+
+  if (compactExpected.length < 4 || compactActual.length < 3) {
+    return false
+  }
+
+  const distance = computeEditDistance(compactActual, compactExpected)
+  if (compactExpected.length <= 7) {
+    return distance <= 1
+  }
+  if (distance <= 2) {
+    return true
+  }
+  return computeLevenshteinSimilarity(compactActual, compactExpected) >= 0.78
+}
+
+/**
+ * Matches typed user input (single word or multi-word phrase) against unsolved
+ * blankable tokens in a `ProgressiveAnswerPlan`, order-independently, with
+ * diacritic-stripped & typo-tolerant matching for words >= 4 characters.
+ */
+export function matchProgressiveInput(
+  input: string,
+  plan: ProgressiveAnswerPlan,
+  solvedIds: ReadonlySet<string>,
+): { matchedIds: string[]; remainingBlankCount: number } {
+  const unsolved = plan.tokens.filter(
+    (token) => token.isBlankable && !solvedIds.has(token.id),
+  )
+
+  if (!plan.enabled || unsolved.length === 0) {
+    return { matchedIds: [], remainingBlankCount: unsolved.length }
+  }
+
+  const userWords = input
+    .trim()
+    .split(/[\s,;]+/)
+    .map((part) => normalizeForComparison(part))
+    .filter(Boolean)
+
+  if (userWords.length === 0) {
+    return { matchedIds: [], remainingBlankCount: unsolved.length }
+  }
+
+  const matchedIds: string[] = []
+  const newlySolved = new Set<string>()
+  const consumedUserWordIndices = new Set<number>()
+
+  // First pass: check adjacent user-word pairs against hyphenated/apostrophe tokens
+  // whose normalized representation contains a space (e.g. "link state" -> "link-state").
+  for (const token of unsolved) {
+    if (!token.normalized.includes(' ')) continue
+    const tokenWordCount = token.normalized.split(' ').length
+    if (tokenWordCount < 2 || userWords.length < tokenWordCount) continue
+
+    for (let i = 0; i <= userWords.length - tokenWordCount; i++) {
+      let alreadyUsed = false
+      for (let k = i; k < i + tokenWordCount; k++) {
+        if (consumedUserWordIndices.has(k)) {
+          alreadyUsed = true
+          break
+        }
+      }
+      if (alreadyUsed) continue
+
+      const candidate = userWords.slice(i, i + tokenWordCount).join(' ')
+      if (isProgressiveWordMatch(candidate, token.normalized)) {
+        matchedIds.push(token.id)
+        newlySolved.add(token.id)
+        for (let k = i; k < i + tokenWordCount; k++) {
+          consumedUserWordIndices.add(k)
+        }
+        break
+      }
+    }
+  }
+
+  // Second pass: match individual typed words order-independently (exact first, then fuzzy)
+  for (let i = 0; i < userWords.length; i++) {
+    if (consumedUserWordIndices.has(i)) continue
+    const typed = userWords[i]
+
+    const exactHit = unsolved.find(
+      (token) =>
+        !newlySolved.has(token.id) &&
+        (token.normalized === typed ||
+          token.normalized.replace(/\s+/g, '') === typed.replace(/\s+/g, '')),
+    )
+
+    const hit =
+      exactHit ??
+      unsolved.find(
+        (token) =>
+          !newlySolved.has(token.id) &&
+          isProgressiveWordMatch(typed, token.normalized),
+      )
+
+    if (hit) {
+      matchedIds.push(hit.id)
+      newlySolved.add(hit.id)
+      consumedUserWordIndices.add(i)
+    }
+  }
+
+  const remainingBlankCount = Math.max(0, unsolved.length - matchedIds.length)
+  return { matchedIds, remainingBlankCount }
+}
+
+/**
+ * Formats a Step-1 letter hint mask for a blanked word:
+ * first character + underscores for remaining characters
+ * (e.g., "Prescriptive" -> "P___________", "IP" -> "I_").
+ */
+export function formatSlotHintMask(word: string): string {
+  const chars = Array.from(word.trim())
+  if (chars.length === 0) return '_'
+  if (chars.length === 1) return chars[0]
+  return `${chars[0]}${'_'.repeat(chars.length - 1)}`
+}

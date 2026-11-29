@@ -47,10 +47,12 @@ export {
   countSavedSmartDistractors,
   enrichDeckDistractorsBatch,
   enrichManualCard,
+  explainConceptInline,
   type BatchDistractorProgress,
   type CardEnrichmentResult,
   type EnrichDeckDistractorsOptions,
   type EnrichDeckDistractorsResult,
+  type ExplainConceptInlineInput,
 } from './cardEnricher'
 
 export {

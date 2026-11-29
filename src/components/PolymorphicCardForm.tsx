@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { enrichManualCard, formatGeminiError, hasApiKey } from '../ai'
 import type { CardFormat, Concept } from '../db/schema'
-import { CARD_FORMATS, getCardFormatMeta } from '../engine/testModes'
+import {
+  buildProgressiveAnswerPlan,
+  CARD_FORMATS,
+  getCardFormatMeta,
+} from '../engine/testModes'
 import {
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
   ImageIcon,
   PlusIcon,
+  PurinHighlighterIcon,
   SparklesIcon,
   TrashIcon,
 } from '../assets/purin'
@@ -184,12 +189,59 @@ export function PolymorphicCardForm({
     phrases: [],
   })
   const [qaAnswerEditorKey, setQaAnswerEditorKey] = useState(0)
+  const [qaClearHighlightsSignal, setQaClearHighlightsSignal] = useState(0)
   const [qaAnswerInitialText, setQaAnswerInitialText] = useState<string>(
     () => getInitialQaAnswerState(initialConcept).initialText,
   )
   const [qaAnswerOutput, setQaAnswerOutput] = useState<SingleCardClozeOutput>(
     () => getInitialQaAnswerState(initialConcept).output,
   )
+
+  const qaHighlightedWordCount = useMemo(() => {
+    if (typeof qaAnswerOutput.wordCount === 'number') {
+      return qaAnswerOutput.wordCount
+    }
+    return qaAnswerOutput.phrases.reduce(
+      (sum, phrase) => sum + phrase.trim().split(/\s+/).filter(Boolean).length,
+      0,
+    )
+  }, [qaAnswerOutput.phrases, qaAnswerOutput.wordCount])
+
+  const qaStudyPreviewPlan = useMemo(() => {
+    if (
+      qaHighlightedWordCount === 0 ||
+      !qaAnswerOutput.clozeSentence.trim()
+    ) {
+      return { enabled: false, tokens: [] }
+    }
+    const previewStub = {
+      id: 'preview',
+      deckId: 'preview',
+      coreTerm: '',
+      questionPrompt: '',
+      idealAnswer: qaAnswerOutput.rawText,
+      clozeSentence: qaAnswerOutput.clozeSentence,
+      plausibleDistractors: [],
+      remediationNote: '',
+      cognitiveLevel: 'recall',
+      tags: [],
+      due: 0,
+      stability: 0,
+      difficulty: 0,
+      elapsed_days: 0,
+      scheduled_days: 0,
+      reps: 0,
+      lapses: 0,
+      state: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    } as Concept
+    return buildProgressiveAnswerPlan(previewStub)
+  }, [
+    qaAnswerOutput.clozeSentence,
+    qaAnswerOutput.rawText,
+    qaHighlightedWordCount,
+  ])
 
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
@@ -743,13 +795,71 @@ export function PolymorphicCardForm({
             <hr className="unified-card-divider" />
 
             <div className="unified-card-section">
+              <div className="highlighter-header-row">
+                <div className="highlighter-header-left">
+                  <label
+                    htmlFor="highlight-source-answer"
+                    className="unified-card-label"
+                  >
+                    Answer
+                  </label>
+                  <span className="highlighter-icon-pill" aria-hidden="true">
+                    <PurinHighlighterIcon size={15} />
+                  </span>
+                  <span
+                    className="highlighter-header-label"
+                    data-active={qaHighlightedWordCount > 0 ? 'true' : 'false'}
+                  >
+                    {qaHighlightedWordCount > 0
+                      ? `${qaHighlightedWordCount} ${
+                          qaHighlightedWordCount === 1 ? 'word' : 'words'
+                        } blanked`
+                      : 'Tap or drag words to blank'}
+                  </span>
+                </div>
+                {qaHighlightedWordCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost highlighter-clear-btn"
+                    onClick={() => setQaClearHighlightsSignal((s) => s + 1)}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
               <HighlightNoteEditor
                 key={qaAnswerEditorKey}
                 mode="answer"
+                externalAnswerHeader
+                clearHighlightsSignal={qaClearHighlightsSignal}
                 initialText={qaAnswerInitialText}
                 placeholder="Type or paste an answer..."
                 onClozeChange={handleQaAnswerChange}
               />
+
+              {qaHighlightedWordCount > 0 && qaStudyPreviewPlan.enabled && (
+                <div className="study-preview-strip" aria-label="Study preview">
+                  <span className="study-preview-label">Study preview</span>
+                  <div className="study-slot-row study-slot-row--compact">
+                    {qaStudyPreviewPlan.tokens.map((tok) =>
+                      tok.isBlankable ? (
+                        <span
+                          key={tok.id}
+                          className="study-slot-pill study-slot-pill--blank"
+                          aria-label="Blank slot"
+                        >
+                          _
+                        </span>
+                      ) : (
+                        <span key={tok.id} className="study-slot-context">
+                          {tok.text}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </>
         )}

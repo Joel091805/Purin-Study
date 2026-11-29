@@ -309,3 +309,61 @@ export function SearchIcon({ size = 18 }: IconProps) {
     </svg>
   )
 }
+
+export function HintKeyIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>
+      <circle cx="8" cy="12" r="4" />
+      <path d="M12 12h8.5" />
+      <path d="M17.2 12v3M20.2 12v2.2" />
+    </svg>
+  )
+}
+
+export function RevealEyeIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+      <circle cx="12" cy="12" r="2.75" />
+    </svg>
+  )
+}
+
+export function ExplainFlameIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>
+      <path d="M12.2 3c2 2.8 5.8 5.4 5.8 10.2a6 6 0 0 1-12 0c0-2.5 1.1-4.7 2.6-6.3.2 1.4 1 2.3 2 2.6-.3-2.4.2-4.6 1.6-6.5Z" />
+      <path d="M12 19.2a2.4 2.4 0 0 0 2.4-2.4c0-1.3-1-2.3-2.4-3.4-1.4 1.1-2.4 2.1-2.4 3.4a2.4 2.4 0 0 0 2.4 2.4Z" />
+    </svg>
+  )
+}
+
+export function SendArrowIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>
+      <path d="M12 19V5" />
+      <path d="M6.5 10.5L12 5l5.5 5.5" />
+    </svg>
+  )
+}
+
+export function PurinHighlighterIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>
+      <path d="M5.2 15.8L13 8l3 3-7.8 7.8-3-3Z" />
+      <path d="M5.2 15.8l-1.4 4.2 4.4-1.2" />
+      <path d="M10.5 20h8.5" />
+      <ellipse
+        cx="16.2"
+        cy="7.6"
+        rx="3.4"
+        ry="1.6"
+        transform="rotate(45 16.2 7.6)"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      />
+      <path d="M17.8 6l1.2-1.2" />
+    </svg>
+  )
+}

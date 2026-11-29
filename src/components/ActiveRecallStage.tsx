@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { explainConceptInline, formatGeminiError, hasApiKey } from '../ai'
 import type { Concept, Deck, ReviewRating, TestMode } from '../db/schema'
-import { persistReviewOutcome } from '../db/dexie'
+import { persistReviewOutcome, updateConceptContent } from '../db/dexie'
 import { scheduleConceptReview } from '../engine/fsrsScheduler'
 import {
   applyReviewToSession,
@@ -16,6 +17,7 @@ import {
   buildMatchPairsBoard,
   buildMcqChoices,
   buildOrderItemsChallenge,
+  buildProgressiveAnswerPlan,
   buildTrueFalseChallenge,
   DEFAULT_TEST_MODE,
   evaluateFillBlanks,
@@ -23,8 +25,10 @@ import {
   extractQaTargetPhrases,
   filterImageConcepts,
   filterMatchPairsEligibleConcepts,
+  formatSlotHintMask,
   getTestModeMeta,
   MASTERY_STABILITY_DAYS,
+  matchProgressiveInput,
   resolveEffectiveTestMode,
   sanitizeTestMode,
   TEST_MODES,
@@ -44,7 +48,9 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
+  ExplainFlameIcon,
   FillBlanksIcon,
+  HintKeyIcon,
   ImageIcon,
   MatchPairsIcon,
   McqModeIcon,
@@ -54,6 +60,8 @@ import {
   PeekingPurinPaws,
   PuddingMeterTrack,
   QaModeIcon,
+  RevealEyeIcon,
+  SendArrowIcon,
   SettingsIcon,
   SleepingPurinMuffin,
   StudioIcon,
@@ -164,6 +172,7 @@ interface QuizResolution {
   entryId: string
   isCorrect: boolean
   skipped?: boolean
+  earnedRating?: ReviewRating
   selectedChoiceId?: string
   pickedTrueFalse?: boolean
   blankResults?: boolean[]
@@ -171,6 +180,8 @@ interface QuizResolution {
 
 const MATCH_BATCH_SIZE = 5
 const MCQ_LETTERS = ['A', 'B', 'C', 'D'] as const
+const CLOSING_PUNCT_RE = /^[.,;:!?)\]]+$/
+const OPENING_PUNCT_RE = /^[([]+$/
 
 export function ActiveRecallStage({
   deck,
@@ -239,6 +250,24 @@ export function ActiveRecallStage({
   const [typedQaInput, setTypedQaInput] = useState('')
   const [placedChipIds, setPlacedChipIds] = useState<string[]>([])
 
+  // Progressive word-slot & helper strip state (Phase 6.10)
+  const [solvedSlotIds, setSolvedSlotIds] = useState<string[]>([])
+  const [hintedMaskSlotIds, setHintedMaskSlotIds] = useState<string[]>([])
+  const [hintedRevealSlotIds, setHintedRevealSlotIds] = useState<string[]>([])
+  const [revealedMissSlotIds, setRevealedMissSlotIds] = useState<string[]>([])
+  const [usedHint, setUsedHint] = useState(false)
+  const [usedExplain, setUsedExplain] = useState(false)
+  const [nonSlotHintText, setNonSlotHintText] = useState<string | null>(null)
+  const [inputShakeKey, setInputShakeKey] = useState(0)
+  const [inputErrorFlash, setInputErrorFlash] = useState(false)
+  const [explainOpen, setExplainOpen] = useState(false)
+  const [explainStatus, setExplainStatus] = useState<
+    'idle' | 'loading' | 'ready' | 'no-key' | 'error'
+  >('idle')
+  const [explainText, setExplainText] = useState('')
+  const [explainError, setExplainError] = useState<string | null>(null)
+  const [explainElapsedSec, setExplainElapsedSec] = useState(0)
+
   // Match Pairs board state
   const [selectedLeftId, setSelectedLeftId] = useState<string | null>(null)
   const [selectedRightId, setSelectedRightId] = useState<string | null>(null)
@@ -253,8 +282,22 @@ export function ActiveRecallStage({
   const advanceTimerRef = useRef<number | null>(null)
   const wrongMatchTimerRef = useRef<number | null>(null)
   const joyfulTimerRef = useRef<number | null>(null)
+  const inputErrorTimerRef = useRef<number | null>(null)
+  const explainAbortRef = useRef<AbortController | null>(null)
+  const explainTimerRef = useRef<number | null>(null)
   const modeMenuRef = useRef<HTMLDivElement | null>(null)
   const typedQaInputRef = useRef<HTMLInputElement | null>(null)
+
+  const abortInFlightExplain = useCallback(() => {
+    if (explainAbortRef.current) {
+      explainAbortRef.current.abort()
+      explainAbortRef.current = null
+    }
+    if (explainTimerRef.current !== null) {
+      window.clearInterval(explainTimerRef.current)
+      explainTimerRef.current = null
+    }
+  }, [])
 
   const clearTimers = useCallback(() => {
     if (advanceTimerRef.current !== null) {
@@ -269,7 +312,12 @@ export function ActiveRecallStage({
       window.clearTimeout(joyfulTimerRef.current)
       joyfulTimerRef.current = null
     }
-  }, [])
+    if (inputErrorTimerRef.current !== null) {
+      window.clearTimeout(inputErrorTimerRef.current)
+      inputErrorTimerRef.current = null
+    }
+    abortInFlightExplain()
+  }, [abortInFlightExplain])
 
   const triggerJoyfulReaction = useCallback((projectedStreak: number) => {
     if (joyfulTimerRef.current !== null) {
@@ -343,8 +391,12 @@ export function ActiveRecallStage({
     cardShownAtRef.current = Date.now()
   }, [activeEntryId])
 
-  const resetInteractiveDrafts = useCallback(() => {
-    clearJoyfulReaction()
+  const clearCardDraftState = useCallback(() => {
+    abortInFlightExplain()
+    if (inputErrorTimerRef.current !== null) {
+      window.clearTimeout(inputErrorTimerRef.current)
+      inputErrorTimerRef.current = null
+    }
     setQuizResolution(null)
     setBlankInputs([])
     setTypedQaInput('')
@@ -354,7 +406,25 @@ export function ActiveRecallStage({
     setMatchedConceptIds([])
     setMissedMatchIds([])
     setWrongMatchPair(null)
-  }, [clearJoyfulReaction])
+    setSolvedSlotIds([])
+    setHintedMaskSlotIds([])
+    setHintedRevealSlotIds([])
+    setRevealedMissSlotIds([])
+    setUsedHint(false)
+    setUsedExplain(false)
+    setNonSlotHintText(null)
+    setInputErrorFlash(false)
+    setExplainOpen(false)
+    setExplainStatus('idle')
+    setExplainText('')
+    setExplainError(null)
+    setExplainElapsedSec(0)
+  }, [abortInFlightExplain])
+
+  const resetInteractiveDrafts = useCallback(() => {
+    clearJoyfulReaction()
+    clearCardDraftState()
+  }, [clearCardDraftState, clearJoyfulReaction])
 
   const handleSwitchMode = useCallback(
     (nextMode: TestMode) => {
@@ -587,6 +657,20 @@ export function ActiveRecallStage({
     trueFalseChallenge,
   ])
 
+  const isQaOrImageMode =
+    renderedMode === 'qa' || renderedMode === 'image_question'
+  const isFlipCardMode =
+    isQaOrImageMode && quizSettings.questionStyle === 'flashcards_only'
+  const isTypedQaMode =
+    isQaOrImageMode && quizSettings.questionStyle !== 'flashcards_only'
+
+  const progressivePlan = useMemo(() => {
+    if (!currentConcept || !isTypedQaMode) {
+      return { enabled: false, tokens: [] }
+    }
+    return buildProgressiveAnswerPlan(currentConcept)
+  }, [currentConcept, isTypedQaMode])
+
   const expression: PurinExpression = useMemo(() => {
     if (complete) return 'celebrate'
     if (
@@ -654,15 +738,7 @@ export function ActiveRecallStage({
             setWobbleKey((k) => k + 1)
           }
           setFlippedEntryId(null)
-          setQuizResolution(null)
-          setBlankInputs([])
-          setTypedQaInput('')
-          setPlacedChipIds([])
-          setSelectedLeftId(null)
-          setSelectedRightId(null)
-          setMatchedConceptIds([])
-          setMissedMatchIds([])
-          setWrongMatchPair(null)
+          clearCardDraftState()
         }
       }
 
@@ -687,32 +763,22 @@ export function ActiveRecallStage({
           advanceTimerRef.current = window.setTimeout(() => {
             setSession((prev) => applyReviewToSession(prev, rating).nextState)
             setFlippedEntryId(null)
-            setQuizResolution(null)
-            setBlankInputs([])
-            setTypedQaInput('')
-            setPlacedChipIds([])
-            setSelectedLeftId(null)
-            setSelectedRightId(null)
-            setMatchedConceptIds([])
-            setMissedMatchIds([])
-            setWrongMatchPair(null)
+            clearCardDraftState()
           }, delay)
         } else {
           setSession((prev) => applyReviewToSession(prev, rating).nextState)
           setFlippedEntryId(null)
-          setQuizResolution(null)
-          setBlankInputs([])
-          setTypedQaInput('')
-          setPlacedChipIds([])
-          setSelectedLeftId(null)
-          setSelectedRightId(null)
-          setMatchedConceptIds([])
-          setMissedMatchIds([])
-          setWrongMatchPair(null)
+          clearCardDraftState()
         }
       }
     },
-    [clearJoyfulReaction, renderedMode, session.streak, triggerJoyfulReaction],
+    [
+      clearCardDraftState,
+      clearJoyfulReaction,
+      renderedMode,
+      session.streak,
+      triggerJoyfulReaction,
+    ],
   )
 
   const handleReveal = useCallback(() => {
@@ -735,17 +801,9 @@ export function ActiveRecallStage({
     playPaperFlip()
     triggerHaptic('light')
     setFlippedEntryId(null)
-    setQuizResolution(null)
-    setBlankInputs([])
-    setTypedQaInput('')
-    setPlacedChipIds([])
-    setSelectedLeftId(null)
-    setSelectedRightId(null)
-    setMatchedConceptIds([])
-    setMissedMatchIds([])
-    setWrongMatchPair(null)
+    clearCardDraftState()
     setSession((prev) => dismissPuddingBreak(prev))
-  }, [session.puddingBreakActive])
+  }, [clearCardDraftState, session.puddingBreakActive])
 
   const handleCheckTypedQa = useCallback(() => {
     if (
@@ -757,12 +815,75 @@ export function ActiveRecallStage({
     ) {
       return
     }
+
+    if (progressivePlan.enabled) {
+      const lockedSet = new Set([...solvedSlotIds, ...hintedRevealSlotIds])
+      const { matchedIds, remainingBlankCount } = matchProgressiveInput(
+        typedQaInput,
+        progressivePlan,
+        lockedSet,
+      )
+
+      if (matchedIds.length > 0) {
+        const matchedSet = new Set(matchedIds)
+        setSolvedSlotIds((prev) => [...prev, ...matchedIds])
+        setHintedMaskSlotIds((prev) => prev.filter((id) => !matchedSet.has(id)))
+        setTypedQaInput('')
+        setInputErrorFlash(false)
+
+        if (remainingBlankCount === 0) {
+          const earnedRating: ReviewRating = usedHint || usedExplain ? 2 : 3
+          setQuizResolution({
+            entryId: activeEntryId,
+            isCorrect: true,
+            skipped: false,
+            earnedRating,
+          })
+          const nextStreak = session.streak + 1
+          playStreakChime(nextStreak)
+          triggerHaptic('success')
+          setWobbleKey((k) => k + 1)
+          triggerJoyfulReaction(nextStreak)
+          typedQaInputRef.current?.blur()
+        } else {
+          playPaperFlip()
+          triggerHaptic('light')
+          typedQaInputRef.current?.focus({ preventScroll: true })
+        }
+      } else {
+        setInputErrorFlash(false)
+        requestAnimationFrame(() => {
+          setInputShakeKey((k) => k + 1)
+          setInputErrorFlash(true)
+        })
+        if (inputErrorTimerRef.current !== null) {
+          window.clearTimeout(inputErrorTimerRef.current)
+        }
+        inputErrorTimerRef.current = window.setTimeout(() => {
+          setInputErrorFlash(false)
+          inputErrorTimerRef.current = null
+        }, 360)
+        playPuddingBreakTap()
+        triggerHaptic('warning')
+        typedQaInputRef.current?.focus({ preventScroll: true })
+      }
+      return
+    }
+
+    // Non-slot fallback for long unhighlighted paragraph answers (> 6 blankable words)
     const isCorrect = evaluateTypedQa(typedQaInput, currentConcept)
+    const earnedRating: ReviewRating = isCorrect
+      ? usedHint || usedExplain
+        ? 2
+        : 3
+      : 1
     setQuizResolution({
       entryId: activeEntryId,
       isCorrect,
       skipped: false,
+      earnedRating,
     })
+    typedQaInputRef.current?.blur()
     if (isCorrect) {
       const nextStreak = session.streak + 1
       playStreakChime(nextStreak)
@@ -777,13 +898,18 @@ export function ActiveRecallStage({
     activeResolution,
     commitReviewRating,
     currentConcept,
+    hintedRevealSlotIds,
+    progressivePlan,
     session.puddingBreakActive,
     session.streak,
+    solvedSlotIds,
     triggerJoyfulReaction,
     typedQaInput,
+    usedExplain,
+    usedHint,
   ])
 
-  const handleDontKnowTypedQa = useCallback(() => {
+  const handleHintTypedQa = useCallback(() => {
     if (
       !currentConcept ||
       !activeEntryId ||
@@ -792,10 +918,118 @@ export function ActiveRecallStage({
     ) {
       return
     }
+    setUsedHint(true)
+
+    if (progressivePlan.enabled) {
+      const lockedSet = new Set([...solvedSlotIds, ...hintedRevealSlotIds])
+      const nextSlot = progressivePlan.tokens.find(
+        (tok) => tok.isBlankable && !lockedSet.has(tok.id),
+      )
+      if (!nextSlot) return
+
+      if (!hintedMaskSlotIds.includes(nextSlot.id)) {
+        // Step 1: reveal letter mask (e.g. P___________)
+        setHintedMaskSlotIds((prev) => [...prev, nextSlot.id])
+        triggerHaptic('light')
+        typedQaInputRef.current?.focus({ preventScroll: true })
+        return
+      }
+
+      // Step 2: lock/reveal the full word and advance to next unsolved slot
+      const nextHintedReveals = [...hintedRevealSlotIds, nextSlot.id]
+      setHintedRevealSlotIds(nextHintedReveals)
+      setHintedMaskSlotIds((prev) => prev.filter((id) => id !== nextSlot.id))
+
+      const nextLocked = new Set([...solvedSlotIds, ...nextHintedReveals])
+      const remaining = progressivePlan.tokens.filter(
+        (tok) => tok.isBlankable && !nextLocked.has(tok.id),
+      ).length
+
+      if (remaining === 0) {
+        typedQaInputRef.current?.blur()
+        if (solvedSlotIds.length === 0) {
+          // Every single slot was revealed via Hint -> FSRS rating 1
+          setQuizResolution({
+            entryId: activeEntryId,
+            isCorrect: false,
+            skipped: true,
+            earnedRating: 1,
+          })
+          void commitReviewRating(currentConcept, 1, { autoAdvanceDelayMs: 0 })
+        } else {
+          // User recalled at least one slot themselves -> FSRS rating 2 (Hard)
+          setQuizResolution({
+            entryId: activeEntryId,
+            isCorrect: true,
+            skipped: false,
+            earnedRating: 2,
+          })
+          const nextStreak = session.streak + 1
+          playStreakChime(nextStreak)
+          triggerHaptic('success')
+          setWobbleKey((k) => k + 1)
+          triggerJoyfulReaction(nextStreak)
+        }
+      } else {
+        playPaperFlip()
+        triggerHaptic('light')
+        typedQaInputRef.current?.focus({ preventScroll: true })
+      }
+      return
+    }
+
+    // Non-slot mode hint: remediationNote or first 2 words of idealAnswer
+    const note = currentConcept.remediationNote.trim()
+    if (note) {
+      setNonSlotHintText(note)
+    } else {
+      const words = currentConcept.idealAnswer.trim().split(/\s+/).filter(Boolean)
+      const preview = words.slice(0, 2).join(' ')
+      setNonSlotHintText(
+        words.length > 2
+          ? `Starts with: “${preview}…”`
+          : `Starts with: “${preview}”`,
+      )
+    }
+    triggerHaptic('light')
+    typedQaInputRef.current?.focus({ preventScroll: true })
+  }, [
+    activeEntryId,
+    activeResolution,
+    commitReviewRating,
+    currentConcept,
+    hintedMaskSlotIds,
+    hintedRevealSlotIds,
+    progressivePlan,
+    session.puddingBreakActive,
+    session.streak,
+    solvedSlotIds,
+    triggerJoyfulReaction,
+  ])
+
+  const handleRevealTypedQa = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeEntryId ||
+      activeResolution ||
+      session.puddingBreakActive
+    ) {
+      return
+    }
+    if (progressivePlan.enabled) {
+      const lockedSet = new Set([...solvedSlotIds, ...hintedRevealSlotIds])
+      const remainingIds = progressivePlan.tokens
+        .filter((tok) => tok.isBlankable && !lockedSet.has(tok.id))
+        .map((tok) => tok.id)
+      setRevealedMissSlotIds(remainingIds)
+      setHintedMaskSlotIds([])
+    }
+    typedQaInputRef.current?.blur()
     setQuizResolution({
       entryId: activeEntryId,
       isCorrect: false,
       skipped: true,
+      earnedRating: 1,
     })
     void commitReviewRating(currentConcept, 1, { autoAdvanceDelayMs: 0 })
   }, [
@@ -803,7 +1037,137 @@ export function ActiveRecallStage({
     activeResolution,
     commitReviewRating,
     currentConcept,
+    hintedRevealSlotIds,
+    progressivePlan,
     session.puddingBreakActive,
+    solvedSlotIds,
+  ])
+
+  const handleStopExplain = useCallback(() => {
+    abortInFlightExplain()
+    setExplainStatus('idle')
+    setExplainElapsedSec(0)
+    setExplainOpen(false)
+  }, [abortInFlightExplain])
+
+  const handleRunExplain = useCallback(async () => {
+    if (!currentConcept) return
+
+    const cached = currentConcept.remediationNote.trim()
+    if (cached.length >= 20) {
+      setExplainText(cached)
+      setExplainStatus('ready')
+      setExplainError(null)
+      return
+    }
+
+    if (!hasApiKey()) {
+      setExplainStatus('no-key')
+      setExplainError(null)
+      return
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setExplainStatus('error')
+      setExplainError('You appear to be offline. Connect to ask Purin Tutor.')
+      return
+    }
+
+    abortInFlightExplain()
+    const controller = new AbortController()
+    explainAbortRef.current = controller
+    const conceptId = currentConcept.id
+
+    setExplainStatus('loading')
+    setExplainError(null)
+    setExplainElapsedSec(0)
+
+    const startedAt = Date.now()
+    explainTimerRef.current = window.setInterval(() => {
+      setExplainElapsedSec(Math.max(1, Math.floor((Date.now() - startedAt) / 1000)))
+    }, 1000)
+
+    try {
+      const explanation = await explainConceptInline({
+        questionPrompt: currentConcept.questionPrompt,
+        idealAnswer: currentConcept.idealAnswer,
+        coreTerm: currentConcept.coreTerm,
+        deckTitle: deck.title,
+        subjectTag: deck.subjectTag,
+        signal: controller.signal,
+      })
+
+      if (controller.signal.aborted) return
+
+      if (explainTimerRef.current !== null) {
+        window.clearInterval(explainTimerRef.current)
+        explainTimerRef.current = null
+      }
+      explainAbortRef.current = null
+
+      setExplainText(explanation)
+      setExplainStatus('ready')
+      setExplainError(null)
+
+      // Persist into Dexie so future clicks on this card are instant & $0 offline
+      void updateConceptContent(conceptId, { remediationNote: explanation })
+    } catch (err) {
+      if (explainTimerRef.current !== null) {
+        window.clearInterval(explainTimerRef.current)
+        explainTimerRef.current = null
+      }
+      explainAbortRef.current = null
+
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return
+      }
+
+      setExplainStatus('error')
+      setExplainError(formatGeminiError(err))
+    }
+  }, [abortInFlightExplain, currentConcept, deck.subjectTag, deck.title])
+
+  const handleToggleExplain = useCallback(() => {
+    if (!currentConcept) return
+    if (explainOpen) {
+      if (explainStatus === 'loading') {
+        abortInFlightExplain()
+        setExplainStatus('idle')
+        setExplainElapsedSec(0)
+      }
+      setExplainOpen(false)
+      return
+    }
+
+    setExplainOpen(true)
+    setUsedExplain(true)
+    triggerHaptic('light')
+
+    const cached = currentConcept.remediationNote.trim()
+    if (cached.length >= 20) {
+      setExplainText(cached)
+      setExplainStatus('ready')
+      setExplainError(null)
+      return
+    }
+
+    if (explainText.trim().length >= 20) {
+      setExplainStatus('ready')
+      setExplainError(null)
+      return
+    }
+
+    void handleRunExplain()
+  }, [
+    abortInFlightExplain,
+    currentConcept,
+    explainOpen,
+    explainStatus,
+    explainText,
+    handleRunExplain,
   ])
 
   const handleAdvanceAfterTypedCorrect = useCallback(() => {
@@ -816,12 +1180,13 @@ export function ActiveRecallStage({
     }
     playPaperFlip()
     triggerHaptic('light')
-    void commitReviewRating(currentConcept, 3, {
+    const ratingToCommit: ReviewRating = activeResolution.earnedRating ?? 3
+    void commitReviewRating(currentConcept, ratingToCommit, {
       autoAdvanceDelayMs: 0,
       skipFeedback: true,
     })
   }, [
-    activeResolution?.isCorrect,
+    activeResolution,
     commitReviewRating,
     currentConcept,
     session.puddingBreakActive,
@@ -1108,13 +1473,6 @@ export function ActiveRecallStage({
     }
   }
 
-  const isQaOrImageMode =
-    renderedMode === 'qa' || renderedMode === 'image_question'
-  const isFlipCardMode =
-    isQaOrImageMode && quizSettings.questionStyle === 'flashcards_only'
-  const isTypedQaMode =
-    isQaOrImageMode && quizSettings.questionStyle !== 'flashcards_only'
-
   // Auto-focus the typed Q&A input whenever a new unsubmitted card appears
   useEffect(() => {
     if (
@@ -1129,7 +1487,7 @@ export function ActiveRecallStage({
       return
     }
     const frame = requestAnimationFrame(() => {
-      typedQaInputRef.current?.focus()
+      typedQaInputRef.current?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
   }, [
@@ -1934,7 +2292,7 @@ export function ActiveRecallStage({
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'center',
-                    gap: '20px',
+                    gap: '16px',
                   }}
                 >
                   {currentConcept.imageDataUrl && (
@@ -1945,79 +2303,153 @@ export function ActiveRecallStage({
                     />
                   )}
                   <p className="study-prompt-centered">
-                    {currentConcept.questionPrompt || currentConcept.coreTerm || 'Study Card'}
+                    {currentConcept.questionPrompt ||
+                      currentConcept.coreTerm ||
+                      'Study Card'}
                   </p>
 
-                  {!activeResolution ? (
-                    <form
-                      className="fill-blanks-form"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        handleCheckTypedQa()
-                      }}
-                    >
-                      <input
-                        ref={typedQaInputRef}
-                        type="text"
-                        className="input-stationery"
-                        value={typedQaInput}
-                        onChange={(e) => setTypedQaInput(e.target.value)}
-                        placeholder="Type your answer..."
-                        aria-label="Your answer"
-                        autoComplete="off"
-                      />
-                    </form>
+                  {progressivePlan.enabled ? (
+                    <>
+                      <hr className="study-slot-divider" />
+                      <div
+                        className="study-slot-row"
+                        aria-label="Answer slots"
+                      >
+                        {progressivePlan.tokens.map((tok) => {
+                          if (!tok.isBlankable) {
+                            const tightLeft = CLOSING_PUNCT_RE.test(tok.text)
+                            const tightRight = OPENING_PUNCT_RE.test(tok.text)
+                            return (
+                              <span
+                                key={tok.id}
+                                className={`study-slot-context${
+                                  tightLeft
+                                    ? ' study-slot-context--tight-left'
+                                    : tightRight
+                                      ? ' study-slot-context--tight-right'
+                                      : ''
+                                }`}
+                              >
+                                {tok.text}
+                              </span>
+                            )
+                          }
+
+                          if (solvedSlotIds.includes(tok.id)) {
+                            return (
+                              <span
+                                key={tok.id}
+                                className="study-slot-pill study-slot-pill--solved anim-slot-pop"
+                              >
+                                {tok.text}
+                              </span>
+                            )
+                          }
+
+                          if (hintedRevealSlotIds.includes(tok.id)) {
+                            return (
+                              <span
+                                key={tok.id}
+                                className="study-slot-pill study-slot-pill--hinted anim-slot-pop"
+                              >
+                                {tok.text}
+                              </span>
+                            )
+                          }
+
+                          if (revealedMissSlotIds.includes(tok.id)) {
+                            return (
+                              <span
+                                key={tok.id}
+                                className="study-slot-pill study-slot-pill--revealed anim-slot-pop"
+                              >
+                                {tok.text}
+                              </span>
+                            )
+                          }
+
+                          if (hintedMaskSlotIds.includes(tok.id)) {
+                            return (
+                              <span
+                                key={tok.id}
+                                className="study-slot-pill study-slot-pill--blank study-slot-pill--masked"
+                                aria-label="Hinted blank word"
+                              >
+                                {formatSlotHintMask(tok.text)}
+                              </span>
+                            )
+                          }
+
+                          return (
+                            <span
+                              key={tok.id}
+                              className="study-slot-pill study-slot-pill--blank"
+                              aria-label="Blank word"
+                            >
+                              _
+                            </span>
+                          )
+                        })}
+                      </div>
+                    </>
                   ) : (
                     <>
-                      <hr
-                        className="qa-back-divider"
-                        style={{ margin: '0' }}
-                      />
-                      <p className="qa-back-answer">
-                        {renderAnswerWithTargetHighlights(currentConcept)}
-                      </p>
-
-                      {activeResolution.isCorrect ? (
+                      {!activeResolution && nonSlotHintText && (
                         <div
-                          className="fill-feedback-card anim-pop-in"
-                          data-verdict="correct"
+                          className="study-nonslot-hint anim-drawer-unfold"
                           role="status"
                         >
-                          <div>Matched! Nice recall.</div>
-                          {typedQaInput.trim() &&
-                            typedQaInput.trim().toLowerCase() !==
-                              currentConcept.idealAnswer.trim().toLowerCase() && (
-                              <div
-                                style={{
-                                  marginTop: '2px',
-                                  fontFamily: 'var(--font-body)',
-                                  fontWeight: 500,
-                                  fontSize: 'var(--text-xs)',
-                                  color: 'var(--ink-secondary)',
-                                }}
-                              >
-                                Your answer: {typedQaInput.trim()}
-                              </div>
-                            )}
+                          {nonSlotHintText}
                         </div>
-                      ) : (
-                        <div
-                          className="fill-feedback-card anim-drawer-unfold"
-                          data-verdict="wrong"
-                          role="status"
-                        >
-                          {activeResolution.skipped ? (
+                      )}
+                      {activeResolution && (
+                        <>
+                          <hr className="study-slot-divider" />
+                          <p className="qa-back-answer">
+                            {renderAnswerWithTargetHighlights(currentConcept)}
+                          </p>
+                        </>
+                      )}
+                    </>
+                  )}
+
+                  {activeResolution && (
+                    activeResolution.isCorrect ? (
+                      <div
+                        className="fill-feedback-card anim-pop-in"
+                        data-verdict="correct"
+                        role="status"
+                      >
+                        <div>
+                          {activeResolution.earnedRating === 2
+                            ? 'Solved with help — scheduled as Hard.'
+                            : 'Matched! Nice recall.'}
+                        </div>
+                        {!progressivePlan.enabled &&
+                          typedQaInput.trim() &&
+                          typedQaInput.trim().toLowerCase() !==
+                            currentConcept.idealAnswer.trim().toLowerCase() && (
                             <div
                               style={{
-                                fontFamily: 'var(--font-display)',
-                                fontWeight: 800,
-                                color: 'var(--state-apricot)',
+                                marginTop: '2px',
+                                fontFamily: 'var(--font-body)',
+                                fontWeight: 500,
+                                fontSize: 'var(--text-xs)',
+                                color: 'var(--ink-secondary)',
                               }}
                             >
-                              Don&apos;t Know — review the highlighted answer
-                              above.
+                              Your answer: {typedQaInput.trim()}
                             </div>
-                          ) : (
+                          )}
+                      </div>
+                    ) : (
+                      <div
+                        className="fill-feedback-card anim-drawer-unfold"
+                        data-verdict="wrong"
+                        role="status"
+                      >
+                        {!activeResolution.skipped &&
+                          !progressivePlan.enabled && (
                             <div>
                               <span style={{ color: 'var(--ink-secondary)' }}>
                                 Your answer:{' '}
@@ -2025,6 +2457,19 @@ export function ActiveRecallStage({
                               <strong>{typedQaInput.trim() || '—'}</strong>
                             </div>
                           )}
+                        <div
+                          style={{
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 800,
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--apricot-ink)',
+                          }}
+                        >
+                          Pudding break! We&apos;ll try this again in{' '}
+                          {reinsertOffset}{' '}
+                          {reinsertOffset === 1 ? 'card' : 'cards'}.
+                        </div>
+                        {currentConcept.remediationNote && !explainOpen && (
                           <div
                             style={{
                               fontSize: 'var(--text-xs)',
@@ -2032,24 +2477,11 @@ export function ActiveRecallStage({
                               marginTop: '2px',
                             }}
                           >
-                            Pudding break! We&apos;ll try this again in{' '}
-                            {reinsertOffset}{' '}
-                            {reinsertOffset === 1 ? 'card' : 'cards'}.
+                            {currentConcept.remediationNote}
                           </div>
-                          {currentConcept.remediationNote && (
-                            <div
-                              style={{
-                                fontSize: 'var(--text-xs)',
-                                color: 'var(--ink-secondary)',
-                                marginTop: '2px',
-                              }}
-                            >
-                              {currentConcept.remediationNote}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </>
+                        )}
+                      </div>
+                    )
                   )}
                 </div>
               )}
@@ -2591,111 +3023,264 @@ export function ActiveRecallStage({
             </article>
           )}
         </div>
+
+        {/* Inline Typing Bar, Slim 3-Pill Helper Strip & Collapsible Explain Drawer */}
+        {isTypedQaMode && currentConcept && (
+          <div className="study-typed-controls">
+            {!activeResolution && !session.puddingBreakActive && (
+              <>
+                <form
+                  className={`study-inline-input-wrap${
+                    inputErrorFlash ? ' anim-input-shake' : ''
+                  }`}
+                  data-error={inputErrorFlash ? 'true' : 'false'}
+                  data-shake-seq={inputShakeKey}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    handleCheckTypedQa()
+                  }}
+                >
+                  <input
+                    ref={typedQaInputRef}
+                    type="text"
+                    className="study-inline-input"
+                    value={typedQaInput}
+                    onChange={(e) => {
+                      setTypedQaInput(e.target.value)
+                      if (inputErrorFlash) setInputErrorFlash(false)
+                    }}
+                    placeholder="Type your answer..."
+                    aria-label="Type your answer"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="submit"
+                    className="study-inline-send-btn"
+                    data-ready={typedQaInput.trim().length > 0 ? 'true' : 'false'}
+                    disabled={!typedQaInput.trim()}
+                    aria-label="Submit answer"
+                    title="Submit answer (Enter)"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <SendArrowIcon size={17} />
+                  </button>
+                </form>
+
+                <div
+                  className="study-helper-strip"
+                  role="group"
+                  aria-label="Study helpers"
+                >
+                  <button
+                    type="button"
+                    className="study-helper-pill"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleHintTypedQa}
+                  >
+                    <HintKeyIcon size={15} />
+                    <span>Hint</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="study-helper-pill"
+                    onClick={handleRevealTypedQa}
+                  >
+                    <RevealEyeIcon size={15} />
+                    <span>Reveal</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="study-helper-pill"
+                    data-active={explainOpen ? 'true' : 'false'}
+                    aria-expanded={explainOpen}
+                    onClick={handleToggleExplain}
+                  >
+                    <ExplainFlameIcon size={15} />
+                    <span>Explain</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            {explainOpen && (
+              <section
+                className="study-explain-drawer anim-drawer-unfold"
+                aria-label="Concept explanation"
+              >
+                <div className="study-explain-header">
+                  <span className="study-explain-title">
+                    <ExplainFlameIcon size={14} />
+                    <span>Explanation</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-icon--ghost"
+                    style={{ width: '26px', height: '26px', minWidth: '26px' }}
+                    aria-label="Close explanation"
+                    onClick={handleStopExplain}
+                  >
+                    <CloseIcon size={14} />
+                  </button>
+                </div>
+
+                {explainStatus === 'loading' && (
+                  <div className="study-explain-row" role="status">
+                    <span className="study-explain-status-text">
+                      {explainElapsedSec > 0
+                        ? `Explaining... ${explainElapsedSec}s`
+                        : 'Explaining...'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{
+                        minHeight: '30px',
+                        padding: '0 10px',
+                        fontSize: 'var(--text-xs)',
+                      }}
+                      onClick={handleStopExplain}
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
+
+                {explainStatus === 'ready' && (
+                  <p className="study-explain-body">
+                    {explainText || currentConcept.remediationNote}
+                  </p>
+                )}
+
+                {explainStatus === 'no-key' && (
+                  <div className="study-explain-row">
+                    <span className="study-explain-status-text">
+                      Add a free Gemini AI key to explain cards inline.
+                    </span>
+                    {onOpenAiSettings && (
+                      <button
+                        type="button"
+                        className="btn-stationery"
+                        style={{
+                          minHeight: '32px',
+                          padding: '0 12px',
+                          fontSize: 'var(--text-xs)',
+                        }}
+                        onClick={() => onOpenAiSettings()}
+                      >
+                        Add AI Key
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {explainStatus === 'error' && (
+                  <div className="study-explain-row">
+                    <span className="study-explain-error-text">
+                      {explainError ?? 'Could not load explanation.'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-stationery"
+                      style={{
+                        minHeight: '32px',
+                        padding: '0 12px',
+                        fontSize: 'var(--text-xs)',
+                      }}
+                      onClick={() => void handleRunExplain()}
+                    >
+                      Try Again
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        )}
         </main>
 
-        {/* Bottom Action Dock (Tightened vertical proximity on desktop) */}
-        <footer className="study-dock-inline">
-        {session.puddingBreakActive ? (
-          <button
-            type="button"
-            className="btn-pudding"
-            style={{ width: '100%' }}
-            onClick={handleContinueAfterBreak}
-          >
-            <span>Try Again Later</span>
-            <span className="keycap">Space</span>
-          </button>
-        ) : isTypedQaMode ? (
-          activeResolution?.isCorrect ? (
-            <button
-              type="button"
-              className="btn-pudding"
-              style={{ width: '100%' }}
-              onClick={handleAdvanceAfterTypedCorrect}
-            >
-              <CheckIcon size={18} />
-              <span>Got It — Next</span>
-              <span className="keycap">↵</span>
-            </button>
-          ) : (
-            <div
-              className="rating-grid--binary"
-              role="group"
-              aria-label="Answer actions"
-            >
-              <button
-                type="button"
-                className="btn-rating"
-                data-rating="again"
-                onClick={handleDontKnowTypedQa}
-              >
-                <span>Don&apos;t Know</span>
-              </button>
+        {/* Bottom Action Dock (Hidden while actively typing Q&A/Image for clean mobile keyboard clearance) */}
+        {(!isTypedQaMode ||
+          Boolean(activeResolution) ||
+          session.puddingBreakActive) && (
+          <footer className="study-dock-inline">
+            {session.puddingBreakActive ? (
               <button
                 type="button"
                 className="btn-pudding"
-                style={{ minHeight: '54px' }}
-                disabled={!typedQaInput.trim()}
-                onClick={handleCheckTypedQa}
+                style={{ width: '100%' }}
+                onClick={handleContinueAfterBreak}
               >
-                <CheckIcon size={17} />
-                <span>Check Answer</span>
-                <span className="keycap">↵</span>
+                <span>Try Again Later</span>
+                <span className="keycap">Space</span>
               </button>
-            </div>
-          )
-        ) : isFlipCardMode ? (
-          !isFlipped ? (
-            <button
-              type="button"
-              className="btn-pudding"
-              style={{ width: '100%' }}
-              onClick={handleReveal}
-            >
-              <span>Reveal Answer</span>
-              <span className="keycap">Space</span>
-            </button>
-          ) : (
-            <div
-              className="rating-grid--binary"
-              role="group"
-              aria-label="Did you know it?"
-            >
-              <button
-                type="button"
-                className="btn-rating"
-                data-rating="again"
-                onClick={() => void handleBinaryRate(1)}
+            ) : isTypedQaMode ? (
+              activeResolution?.isCorrect ? (
+                <button
+                  type="button"
+                  className="btn-pudding"
+                  style={{ width: '100%' }}
+                  onClick={handleAdvanceAfterTypedCorrect}
+                >
+                  <CheckIcon size={18} />
+                  <span>Got It — Next</span>
+                  <span className="keycap">↵</span>
+                </button>
+              ) : null
+            ) : isFlipCardMode ? (
+              !isFlipped ? (
+                <button
+                  type="button"
+                  className="btn-pudding"
+                  style={{ width: '100%' }}
+                  onClick={handleReveal}
+                >
+                  <span>Reveal Answer</span>
+                  <span className="keycap">Space</span>
+                </button>
+              ) : (
+                <div
+                  className="rating-grid--binary"
+                  role="group"
+                  aria-label="Did you know it?"
+                >
+                  <button
+                    type="button"
+                    className="btn-rating"
+                    data-rating="again"
+                    onClick={() => void handleBinaryRate(1)}
+                  >
+                    <span>Still Learning</span>
+                    <span className="keycap">1</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-rating"
+                    data-rating="good"
+                    onClick={() => void handleBinaryRate(3)}
+                  >
+                    <span>Got It!</span>
+                    <span className="keycap">2</span>
+                  </button>
+                </div>
+              )
+            ) : (
+              <div
+                style={{
+                  fontSize: 'var(--text-xs)',
+                  color: 'var(--ink-muted)',
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 800,
+                }}
               >
-                <span>Still Learning</span>
-                <span className="keycap">1</span>
-              </button>
-              <button
-                type="button"
-                className="btn-rating"
-                data-rating="good"
-                onClick={() => void handleBinaryRate(3)}
-              >
-                <span>Got It!</span>
-                <span className="keycap">2</span>
-              </button>
-            </div>
-          )
-        ) : (
-          <div
-            style={{
-              fontSize: 'var(--text-xs)',
-              color: 'var(--ink-muted)',
-              fontFamily: 'var(--font-display)',
-              fontWeight: 800,
-            }}
-          >
-            {renderedMode === 'match_pairs'
-              ? 'Match every pair on the board to advance'
-              : 'Auto-graded · answer above to continue'}
-          </div>
+                {renderedMode === 'match_pairs'
+                  ? 'Match every pair on the board to advance'
+                  : 'Auto-graded · answer above to continue'}
+              </div>
+            )}
+          </footer>
         )}
-        </footer>
       </div>
 
       {isEditing && currentConcept && (

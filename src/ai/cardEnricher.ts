@@ -19,6 +19,14 @@ import { CONCURRENCY, runWorkerPool, type WorkerPoolItem } from './workerPool'
 const ENRICHER_MODEL: FreeTierModel = 'gemini-3.5-flash-lite'
 const ENRICHER_TIMEOUT_MS = 12_000
 const ENRICHER_MAX_OUTPUT_TOKENS = 420
+const EXPLAIN_MAX_OUTPUT_TOKENS = 280
+
+const EXPLAIN_SYSTEM_INSTRUCTION = [
+  'You are a concise, warm study tutor inside Purin Study.',
+  'Explain the flashcard concept in 2 to 3 crisp, plain-language sentences: what it means and why the answer fits.',
+  'Use zero markdown headers, zero bullet lists, zero heavy jargon, and zero introductory fluff.',
+  'Return plain text only.',
+].join('\n')
 
 const cardEnrichmentSchema = z.object({
   plausibleDistractors: z
@@ -404,4 +412,71 @@ export async function enrichDeckDistractorsBatch(
     cancelled: Boolean(options.signal?.aborted),
     lastError,
   }
+}
+
+export interface ExplainConceptInlineInput {
+  questionPrompt: string
+  idealAnswer: string
+  coreTerm?: string
+  deckTitle?: string
+  subjectTag?: string
+  signal?: AbortSignal
+}
+
+/**
+ * Generates an on-demand 2–3 sentence plain-language inline tutor explanation for a
+ * flashcard via `gemini-3.5-flash-lite` ($0 free tier, 12s timeout, AbortController-safe).
+ */
+export async function explainConceptInline(
+  input: ExplainConceptInlineInput,
+): Promise<string> {
+  const question = input.questionPrompt.trim()
+  const answer = input.idealAnswer.trim()
+  if (!question && !answer) {
+    throw new Error('This card has no question or answer to explain yet.')
+  }
+
+  const ai = createGeminiClient()
+  const prompt = [
+    input.deckTitle?.trim() ? `Deck: ${input.deckTitle.trim()}` : null,
+    input.subjectTag?.trim() ? `Subject: ${input.subjectTag.trim()}` : null,
+    input.coreTerm?.trim() &&
+    input.coreTerm.trim().toLowerCase() !== question.toLowerCase()
+      ? `Topic: ${input.coreTerm.trim()}`
+      : null,
+    question ? `Question: ${question}` : null,
+    answer ? `Answer: ${answer}` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n')
+
+  const response = await executeWithFreeTierModel(
+    ENRICHER_MODEL,
+    (model, abortSignal) =>
+      generateFastEnrichment(
+        ai,
+        model,
+        prompt,
+        {
+          systemInstruction: EXPLAIN_SYSTEM_INSTRUCTION,
+          temperature: 0.35,
+          maxOutputTokens: EXPLAIN_MAX_OUTPUT_TOKENS,
+        },
+        abortSignal,
+      ),
+    { timeoutMs: ENRICHER_TIMEOUT_MS, signal: input.signal },
+  )
+
+  const cleaned = (response.text ?? '')
+    .replace(/^```[\w-]*\s*|\s*```$/g, '')
+    .replace(/^#+\s*/gm, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\s*\n+\s*/g, ' ')
+    .trim()
+
+  if (!cleaned) {
+    throw new Error('Gemini returned an empty explanation. Please try again.')
+  }
+
+  return cleaned
 }

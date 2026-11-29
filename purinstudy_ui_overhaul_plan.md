@@ -61,9 +61,10 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.4** | **Full-App QA & Stress-Testing Pass** | Systematic end-to-end verification across Desktop Chrome and iPhone 13 Safari PWA covering all 7 test modes, verbatim/AI imports, offline mode, sync, and deck sharing. |
 | **Phase 6.5** | **Desktop Sidebar Workspace, 3-Tier Buttons & UX Law Overhaul** | Upgrade desktop (`>= 1024px`) to a full-viewport 2-column sidebar workspace, enforce a strict 3-tier button hierarchy, add Gizmo-style empty-deck instant actions, fix zero-state progress bars, collapse Active Recall into 1 unified top bar, and balance Stats into a 2-column wide layout. |
 | **Phase 6.6** | **Add Cards Workspace Redesign, Boss Round Removal, Scoped Daily Review & Subject/Tag Filtering** | Mount `AddCardsWorkspace` inside `.purin-main-canvas` with integrated footer bar and live deck cards column, remove Weekly Boss Round completely, add a Scoped Daily Review picker modal, and add Home subject filter pills + Deck Detail tag filters with tag-scoped `Study Now`. |
-| **Phase 6.7** | **Study Mode Pool Isolation, PDF Truncation Fix, Tag Taxonomy Cleanup & Filter Bar Polish** | Isolate boolean True/False cards from Q&A/MCQ/Match Pairs distractor pools, harden two-column PDF gutter detection (`pdf-col-v3:`) and verbatim question accumulation against mid-sentence truncation, strip exam-format noise tags & default `Q&A` pills, and fix filter bar clipping & desktop wrapping. |
+| **Phase 6.7** | **Study Mode Pool Isolation, PDF Truncation Fix, Tag Taxonomy Cleanup & Filter Bar Polish** | Isolate boolean True/False cards from Q&A/MCQ/Match Pairs distractor pools, harden two-column PDF gutter detection (`pdf-col-v4:`) and verbatim question accumulation against mid-sentence truncation, strip exam-format noise tags & default `Q&A` pills, and fix filter bar clipping & desktop wrapping. |
 | **Phase 6.8** | **True AI Feynman Concept Tutor & Modal UX Redesign** | Upgrade `feynmanGrader.ts` into a subject-matter AI professor returning a `miniLesson` with chapter/topic cluster support and conceptual card prioritization; rebuild `FeynmanTeachBackModal.tsx` as a 3-part `.stationery-modal` with sticky `.modal-footer`, topic/concept selector pills, unified Purin Tutor summary, zero duplicate prompts or empty alert boxes, and strict 3-tier button hierarchy. |
 | **Phase 6.9** | **Fast Feynman Grading, Unclipped Modal Layout & Smart Entity-Aware MCQ Distractors** | Route Feynman grading to `gemini-3.5-flash-lite` (`12s` failover timeout, `maxOutputTokens: 700`), add live elapsed timer + `Stop` cancel control, fix Feynman modal `680px` desktop width & unclipped mascot clearance, upgrade offline `buildMcqChoices()` with structural entity-bucket matching + person-name synthesis, and add `Generate Smart Choices (AI)` batch enrichment to Deck `Manage ▾`. |
+| **Phase 6.10** | **Gizmo-Style Progressive Word-Slot Recall, Study Helper Strip & Pompompurin Highlighter** | Add word-by-word answer slot recall (`buildProgressiveAnswerPlan()`, `matchProgressiveInput()`, `formatSlotHintMask()`), inline typing bar + `SendArrowIcon`, slim 3-pill `Hint` / `Reveal` / `Explain` helper strip (with `explainConceptInline()` + Dexie `remediationNote` caching), hidden bottom dock while typing, and Pompompurin highlighter affordance + live Study preview in `PolymorphicCardForm`. |
 
 ---
 
@@ -332,7 +333,8 @@ Execute a full, structured test pass across **Windows Desktop (Chrome)** and **i
 | **Home & Nav** | Decks appear above the fold; tapping Purin triggers bounce reaction; `+ New Deck` opens modal | [ ] | [ ] |
 | **Home & Nav** | Settings Drawer opens cleanly; all 3 tabs (`Sync & Share`, `AI Key`, `Preferences`) scroll inside rounded borders | [ ] | [ ] |
 | **Daily Review** | Launching `Review Due Cards` renders active question + input cleanly (zero blank cards) | [ ] | [ ] |
-| **All 7 Test Modes** | `Q&A` (typed + answer highlighting), `Multiple Choice`, `Fill the blanks`, `Match pairs`, `True or False`, `Order items`, `Image question` all grade and advance cleanly | [ ] | [ ] |
+| **All 7 Test Modes** | `Q&A` (progressive word slots + `Hint`/`Reveal`/`Explain`), `Multiple Choice`, `Fill the blanks`, `Match pairs`, `True or False`, `Order items`, `Image question` all grade and advance cleanly | [ ] | [ ] |
+| **Study Helpers & Highlighter** | Word-slot locking keeps iPhone keyboard open; `Hint` (2-step mask → reveal), `Reveal` (Pudding Break), `Explain` (offline cache + AI), and `PurinHighlighterIcon` live preview work cleanly | [ ] | [ ] |
 | **Quiz Settings** | Switching `Mixed`, `Multiple choice only`, `Typing preferred`, `Flashcards only`, and `All / Shuffle / Due` applies immediately | [ ] | [ ] |
 | **File Importers** | Exact Reviewer (Verbatim) imports 106-card Rizal PDF cleanly (`< 1s`, 0 AI); AI extraction works on lecture notes/slides | [ ] | [ ] |
 | **Deck Management** | Card search filters 106 cards instantly; Rename, Reset Progress, Clear Cards, Delete Deck, and inline Edit (`E`) work cleanly | [ ] | [ ] |
@@ -441,7 +443,7 @@ Eliminate boolean `"True"`/`"False"` contamination across all study modes, preve
    * Exported `filterMatchPairsEligibleConcepts()` and wired it into both `buildMatchPairsBoard()` and `ActiveRecallStage` so mixed decks filter out boolean cards before batching (falling back safely on exclusively-boolean decks).
 2. **Two-Column PDF Gutter Detection & Verbatim Multi-Line Accumulation (`src/parsers/fileParsers.ts`, `src/parsers/reviewerParser.ts`):**
    * Hardened `extractOrderedPdfPageLines()` to group items onto horizontal baselines first, merge adjacent word items into unbroken horizontal `RowRun` segments separated only by genuine column gaps (`minGutterWidth`), dynamically detect the central column gutter (`detectTwoColumnGutter()`), emit genuine full-width banners intact, and keep slightly overflowing left-column lines intact within the left column without premature band flushes or mid-sentence severance.
-   * Bumped PDF Dexie cache version prefix from `pdf-col-v2:` to **`pdf-col-v3:`** while preserving raw `sha256` on `ParsedDocumentResult` and `Concept.sourceDocHash`.
+   * Bumped PDF Dexie cache version prefix from `pdf-col-v2:` to **`pdf-col-v4:`** while preserving raw `sha256` on `ParsedDocumentResult` and `Concept.sourceDocHash`.
    * Hardened `parseVerbatimReviewer()` so wrapped continuation lines starting with initials (`A. Bonifacio`, `A. Luna`) or lowercase words (`identification`, `part 2`) never falsely trigger `ANSWER_LABEL_RE`, `QUESTION_LABEL_RE`, or section headings—continuing accumulation cleanly until an unmistakable new numbered item, explicit heading, or `Question:`/`Answer:` prefix.
 3. **Clean Tag Taxonomy, Card Row Declutter & Filter Bar Polish (`src/engine/testModes.ts`, `src/parsers/reviewerParser.ts`, `src/components/FileImportTab.tsx`, `src/components/DeckDetailView.tsx`, `src/components/AddCardsWorkspace.tsx`, `src/styles/primitives.css`):**
    * Exported `isExamFormatNoiseTag(tag)` and `filterCleanStudyTags(tags)` matching generic exam-section headers (`Identification`, `Matching`, `Matching Type`, `True or False`, `True/False`, `Multiple Choice`, `Enumeration`, `Fill in the Blank(s)`, `Q&A`, `Essay`, `Short Answer`, case-insensitive).
@@ -511,6 +513,41 @@ Eliminate slow Feynman grading hangs and desktop modal stretch/clipping issues, 
    * Upgraded `enrichManualCard()` with optional `deckTitle`, `subjectTag`, `timeoutMs` (default `12_000`), `signal`, `maxOutputTokens: 420`, fast thinking suppression, and same-category non-boolean distractor enforcement.
    * Added `enrichDeckDistractorsBatch(concepts, { deckTitle, subjectTag, onProgress, signal })` and `countSavedSmartDistractors()` in `src/ai/cardEnricher.ts` (exported via `src/ai/index.ts`) filtering non-boolean cards with `< 3` saved distractors, running via `runWorkerPool` (`CONCURRENCY = 3`), and persisting each enriched card directly to Dexie via `updateConceptContent()`.
    * Surfaced **`Generate Smart Choices (AI)`** inside `DeckDetailView`'s **`Manage ▾`** menu: opens `SettingsDrawerModal` on the `'ai'` tab if no BYOK API key is configured, or runs batch enrichment with an inline `.deck-enrich-status` progress bar (`Generating smart choices (12/61)...` + Tier 3 ghost `Stop` button) and clean completion banner (`Updated 61 cards with smart choices`).
+
+---
+
+## Phase 6.10 — Gizmo-Style Progressive Word-Slot Recall, Study Helper Strip (`Hint` / `Reveal` / `Explain`) & Pompompurin Highlighter Affordance *(Completed)*
+
+### Objective
+Elevate typed `Q&A` and `Image question` active recall to a fluid Gizmo-style progressive word-slot experience with compact inline controls (`Type your answer...` + `SendArrowIcon`, slim 3-pill `Hint` / `Reveal` / `Explain` strip, and Dexie-cached $0-cost AI explanations) that clear the iPhone 13 virtual keyboard effortlessly, and make Answer word highlighting immediately discoverable with a Pompompurin beret-highlighter icon and live Study preview.
+
+### Target Files
+* `src/engine/testModes.ts`
+* `src/ai/cardEnricher.ts`
+* `src/ai/index.ts`
+* `src/assets/purin/NavIcons.tsx`
+* `src/assets/purin/index.ts`
+* `src/components/ActiveRecallStage.tsx`
+* `src/components/PolymorphicCardForm.tsx`
+* `src/components/HighlightNoteEditor.tsx`
+* `src/styles/primitives.css`
+* `src/styles/animations.css`
+
+### Implemented Specifications
+1. **Progressive Word-by-Word Slot Engine (`src/engine/testModes.ts`):**
+   * Exported `AnswerSlotToken`, `ProgressiveAnswerPlan`, `buildProgressiveAnswerPlan()`, `matchProgressiveInput()`, and `formatSlotHintMask()`.
+   * Parses explicit `{{c1::...}}` highlighted answers into visible context tokens and blankable word tokens (auto-skipping connector glue words `of, the, a, an, and, or, in, on, to, for, de, y, ng, sa` inside `>= 3`-word phrases), or enables progressive slots automatically for unhighlighted `1`–`6` blankable-word answers while preserving single-shot typed recall for long unhighlighted paragraphs (`> 6` blankable words).
+   * Matches typed words order-independently (1 word or multiple words at once) with NFD diacritic stripping and per-word fuzzy typo tolerance for words `>= 4` chars (strict matching for pure numbers).
+2. **On-Demand Inline AI Explanation (`src/ai/cardEnricher.ts`, `src/ai/index.ts`):**
+   * Exported `explainConceptInline()` routed strictly through `executeWithFreeTierModel('gemini-3.5-flash-lite', ...)` (`timeoutMs: 12_000`, `maxOutputTokens: 280`, model-aware zero/minimal thinking suppression, `AbortController` forwarding) returning crisp 2–3 sentence plain-language tutor explanations.
+3. **Custom `2.5px`-Stroke Study & Highlighter Icons (`src/assets/purin/NavIcons.tsx`, `src/assets/purin/index.ts`):**
+   * Added and exported `HintKeyIcon`, `RevealEyeIcon`, `ExplainFlameIcon`, `SendArrowIcon`, and `PurinHighlighterIcon` (chisel-tip highlighter topped with a tiny Pompompurin beret cap).
+4. **Gizmo-Style Typed Recall Stage & Slim 3-Pill Helper Strip (`src/components/ActiveRecallStage.tsx`, `src/styles/primitives.css`, `src/styles/animations.css`):**
+   * Renders `.study-slot-divider` + `.study-slot-row` inside the flashcard with `.study-slot-pill--blank`, `.study-slot-pill--solved` (`.anim-slot-pop`), `.study-slot-pill--hinted`, and `.study-slot-pill--revealed` pills.
+   * Places `.study-inline-input-wrap` + `SendArrowIcon` and the single-row `.study-helper-strip` (`Hint`, `Reveal` replacing `Don't Know`, `Explain` toggling `.study-explain-drawer` with Dexie `remediationNote` caching, live elapsed timer + Tier 3 ghost `Stop`, and `Add AI Key` handoff) directly beneath the card while hiding `.study-dock-inline` during active typing for clean iPhone 13 keyboard ergonomics.
+   * Keeps synchronous input focus across word locks (`preventScroll: true`), plays a `220ms` `.anim-input-shake` + apricot border flash on wrong words, grades FSRS rating `3` (clean) or `2` (*Hard*, when `Hint` or `Explain` was used; rating `1` if every slot was revealed via Hint or `Reveal`), and reveals the single Tier 1 **`Got It — Next`** or **`Try Again Later`** CTA on resolution.
+5. **Pompompurin Highlighter Affordance & Live Slot Preview (`src/components/PolymorphicCardForm.tsx`, `src/components/HighlightNoteEditor.tsx`, `src/styles/primitives.css`):**
+   * Added `.highlighter-header-row` above the Answer `HighlightNoteEditor` for `qa` and `image` cards (`PurinHighlighterIcon` pill badge + `"Tap or drag words to blank"` / `"N word(s) blanked"` + conditional Tier 3 ghost `Clear`), added warm hover custard tint and dashed underline affordance on unhighlighted words in `'answer'` mode, and rendered a compact 1-line **Study preview** strip (`.study-preview-strip`) below the Answer editor showing live `.study-slot-pill--blank` slots.
 
 ---
 

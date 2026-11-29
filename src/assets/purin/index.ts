@@ -37,4 +37,9 @@ export {
   ShareIcon,
   LinkIcon,
   SearchIcon,
+  HintKeyIcon,
+  RevealEyeIcon,
+  ExplainFlameIcon,
+  SendArrowIcon,
+  PurinHighlighterIcon,
 } from './NavIcons'

@@ -5267,3 +5267,435 @@
   min-width: 28px;
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   Phase 6.10 — Gizmo-Style Progressive Word-Slot Recall, Study Helper Strip
+                & Pompompurin Highlighter Affordance
+   ========================================================================== */
+
+.study-slot-divider {
+  border: none;
+  border-top: 1.5px dashed var(--border-caramel);
+  margin: 0;
+  width: 100%;
+}
+
+.study-slot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px 6px;
+  line-height: 1.6;
+  text-align: center;
+  width: 100%;
+}
+
+.study-slot-row--compact {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 5px;
+}
+
+.study-slot-context {
+  font-family: var(--font-body);
+  font-size: clamp(0.96rem, 2vw, 1.08rem);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.study-slot-context--tight-left {
+  margin-left: -4px;
+}
+
+.study-slot-context--tight-right {
+  margin-right: -4px;
+}
+
+.study-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 2px 11px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(0.92rem, 1.9vw, 1.02rem);
+  line-height: 1.25;
+  transition:
+    background-color var(--dur-tap) var(--ease-smooth),
+    border-color var(--dur-tap) var(--ease-smooth),
+    color var(--dur-tap) var(--ease-smooth);
+}
+
+.study-slot-pill--blank {
+  min-width: 44px;
+  background-color: var(--custard-tint);
+  border: 1.5px dashed var(--caramel-border);
+  color: var(--caramel-accent);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.88rem;
+  letter-spacing: 0.06em;
+}
+
+.study-slot-pill--masked {
+  border-style: solid;
+  border-color: var(--purin-gold);
+  background-color: var(--caramel-soft);
+  color: var(--ink-primary);
+  letter-spacing: 0.08em;
+}
+
+.study-slot-pill--solved {
+  background-color: var(--matcha-soft);
+  border: 1.5px solid var(--matcha-ink);
+  color: var(--matcha-ink);
+}
+
+.study-slot-pill--hinted {
+  background-color: var(--caramel-soft);
+  border: 1.5px solid var(--caramel-border);
+  color: var(--caramel-accent);
+}
+
+.study-slot-pill--revealed {
+  background-color: var(--apricot-soft);
+  border: 1.5px solid var(--apricot-ink);
+  color: var(--apricot-ink);
+}
+
+.study-slot-row--compact .study-slot-pill {
+  min-height: 24px;
+  min-width: 32px;
+  padding: 1px 8px;
+  font-size: 0.78rem;
+}
+
+.study-slot-row--compact .study-slot-context {
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.study-nonslot-hint {
+  padding: 9px 13px;
+  border-radius: var(--radius-md);
+  background-color: var(--custard-tint);
+  border: 1.5px dashed var(--caramel-border);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+  text-align: center;
+}
+
+/* --- Inline Typing Bar & Slim 3-Pill Study Helper Strip --- */
+.study-typed-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.study-inline-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background-color: var(--surface-card);
+  border: 2px solid var(--border-ink-color);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-hard-sm);
+  padding: 4px 5px 4px 16px;
+  gap: 8px;
+  transition:
+    border-color var(--dur-press) var(--ease-press),
+    box-shadow var(--dur-press) var(--ease-press),
+    background-color var(--dur-press) var(--ease-press);
+}
+
+.study-inline-input-wrap:focus-within {
+  border-color: var(--border-ink-color);
+  box-shadow: 0 2px 0 var(--accent-chestnut), 0 0 0 3px rgba(246, 196, 69, 0.35);
+}
+
+.study-inline-input-wrap[data-error="true"] {
+  border-color: var(--apricot-ink);
+  background-color: var(--apricot-soft);
+  box-shadow: 0 2px 0 var(--apricot-ink);
+}
+
+.study-inline-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: 600;
+  outline: none;
+}
+
+.study-inline-input::placeholder {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.study-inline-send-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--border-caramel);
+  background-color: var(--surface-elevated);
+  color: var(--ink-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-press) var(--ease-press),
+    border-color var(--dur-press) var(--ease-press),
+    color var(--dur-press) var(--ease-press),
+    transform var(--dur-press) var(--ease-press),
+    box-shadow var(--dur-press) var(--ease-press);
+}
+
+.study-inline-send-btn[data-ready="true"] {
+  background-color: var(--purin-gold);
+  border: 2px solid var(--border-ink-color);
+  color: var(--ink-on-accent);
+  box-shadow: 0 2px 0 var(--accent-chestnut);
+}
+
+@media (hover: hover) {
+  .study-inline-send-btn[data-ready="true"]:hover {
+    background-color: var(--accent-purin-hover);
+    transform: translateY(-1px);
+  }
+}
+
+.study-inline-send-btn[data-ready="true"]:active {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-hard-pressed);
+}
+
+.study-inline-send-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.study-inline-send-btn:focus-visible {
+  outline: 3px solid var(--accent-purin);
+  outline-offset: 2px;
+}
+
+/* Slim 3-Pill Horizontal Helper Strip (36px-38px height, Tier 2 stationery pills) */
+.study-helper-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.study-helper-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 37px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border-caramel);
+  background-color: var(--surface-card);
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-press) var(--ease-press),
+    border-color var(--dur-press) var(--ease-press),
+    color var(--dur-press) var(--ease-press),
+    transform var(--dur-press) var(--ease-press);
+}
+
+@media (hover: hover) {
+  .study-helper-pill:hover:not(:disabled) {
+    background-color: var(--custard-tint);
+    border-color: var(--border-ink-color);
+    transform: translateY(-1px);
+  }
+}
+
+.study-helper-pill:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.study-helper-pill[data-active="true"] {
+  background-color: var(--custard-tint);
+  border-color: var(--border-ink-color);
+  color: var(--ink-primary);
+}
+
+.study-helper-pill:focus-visible {
+  outline: 3px solid var(--accent-purin);
+  outline-offset: 2px;
+}
+
+/* Inline Collapsible Explain Drawer */
+.study-explain-drawer {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-card);
+  border: 1.5px solid var(--caramel-border);
+  color: var(--ink-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.study-explain-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.study-explain-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--text-xs);
+  color: var(--caramel-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.study-explain-body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-primary);
+  line-height: var(--leading-relaxed);
+}
+
+.study-explain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.study-explain-status-text {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.study-explain-error-text {
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  color: var(--apricot-ink);
+}
+
+/* --- Pompompurin Highlighter Affordance & Live Study Preview --- */
+.highlighter-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
+}
+
+.highlighter-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.highlighter-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background-color: var(--custard-tint);
+  border: 1.5px solid var(--caramel-border);
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+
+.highlighter-header-label {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.highlighter-header-label[data-active="true"] {
+  color: var(--caramel-accent);
+}
+
+.highlighter-clear-btn {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: var(--text-xs);
+}
+
+.highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"] {
+  border-bottom: 1.5px dashed var(--caramel-border);
+}
+
+@media (hover: hover) {
+  .highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"]:hover {
+    background-color: var(--custard-tint);
+    border-bottom: 2px solid var(--purin-gold);
+  }
+}
+
+.study-preview-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: var(--space-3);
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-elevated);
+  border: 1.5px dashed var(--caramel-border);
+}
+
+.study-preview-label {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--caramel-accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
