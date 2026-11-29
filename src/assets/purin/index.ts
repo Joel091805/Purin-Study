@@ -1,6 +1,18 @@
 export { PeekingPurinHead, PeekingPurinPaws } from './PeekingPurin'
 export type { PurinExpression } from './PeekingPurin'
 export { PurinBrandMark } from './PurinBrandMark'
+export { PurinSticker } from './PurinSticker'
+export type { PurinStickerProps } from './PurinSticker'
+export {
+  PURIN_STICKERS,
+  purinGraduateUrl,
+  purinQuizLoadingUrl,
+  purinRelaxingUrl,
+  purinSchoolUrl,
+  purinStudyIconUrl,
+  purinStudyingUrl,
+} from './stickers'
+export type { PurinStickerAnimation, PurinStickerName } from './stickers'
 export { PuddingMeter, PuddingMeterTrack } from './PuddingMeter'
 export { SleepingPurinMuffin } from './SleepingPurinMuffin'
 export { BeretStamp } from './BeretStamp'

@@ -37,12 +37,12 @@ import {
   MoreIcon,
   OrderItemsIcon,
   PlusIcon,
+  PurinSticker,
   QaModeIcon,
   ResetIcon,
   SearchIcon,
   SettingsIcon,
   ShareIcon,
-  SleepingPurinMuffin,
   SparklesIcon,
   StudioIcon,
   StudyIcon,
@@ -804,12 +804,27 @@ export function DeckDetailView({
             )}
           </div>
 
-          {stats.masteredCount > 0 && (
-            <div
-              style={{ flexShrink: 0 }}
-              title={`${stats.masteredCount} mastered concepts`}
-            >
-              <BeretStamp size={46} />
+          {(stats.masteredCount > 0 ||
+            (stats.totalCount >= 1 && stats.masteryPct === 100)) && (
+            <div className="deck-mastered-celebration">
+              {stats.totalCount >= 1 && stats.masteryPct === 100 && (
+                <div title="Deck 100% mastered!">
+                  <PurinSticker
+                    name="graduate"
+                    size={48}
+                    animation="graduate"
+                    alt="Pompompurin celebrating 100% deck mastery"
+                  />
+                </div>
+              )}
+              {stats.masteredCount > 0 && (
+                <div
+                  style={{ flexShrink: 0 }}
+                  title={`${stats.masteredCount} mastered concepts`}
+                >
+                  <BeretStamp size={46} />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1266,7 +1281,12 @@ export function DeckDetailView({
         {concepts.length === 0 ? (
           <div className="surface-panel deck-empty-quickstart anim-pop-in">
             <div className="deck-empty-header">
-              <SleepingPurinMuffin width={128} />
+              <PurinSticker
+                name="study-icon"
+                size={116}
+                animation="float"
+                alt="Pompompurin studying with books and snacks"
+              />
               <div style={{ minWidth: 0 }}>
                 <h3
                   style={{

@@ -5,15 +5,13 @@ import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
 import { triggerHaptic } from '../platform'
 import {
   BeretStamp,
-  PeekingPurinHead,
-  PeekingPurinPaws,
   PlusIcon,
   PuddingMeterTrack,
   PurinPawBadge,
+  PurinSticker,
   SleepingPurinMuffin,
   StudyIcon,
   TrashIcon,
-  type PurinExpression,
 } from '../assets/purin'
 
 interface StudyHubProps {
@@ -178,15 +176,6 @@ export function StudyHub({
     }
   }, [allConcepts, decks, nowMs, reviewLogs])
 
-  const purinExpression: PurinExpression =
-    allConcepts.length === 0
-      ? 'idle'
-      : totalDue === 0
-        ? 'celebrate'
-        : todayReviews >= 5
-          ? 'streak'
-          : 'focused'
-
   const distinctSubjects = useMemo(() => {
     const set = new Set<string>()
     for (const deck of decks) {
@@ -224,41 +213,58 @@ export function StudyHub({
       className="purin-stage purin-stage--wide"
       style={{ gap: 'var(--space-4)' }}
     >
-      {/* Compact Daily Companion Strip with Interactive Peeking Purin */}
-      <div className="purin-peeking-card purin-peeking-card--compact">
-        <div className="peeking-purin-head-layer">
-          <PeekingPurinHead expression={purinExpression} interactive />
-        </div>
-        <div className="peeking-purin-paws-layer">
-          <PeekingPurinPaws />
-        </div>
+      {/* Compact Daily Companion Strip with Sticker Mascots */}
+      <div
+        className={`daily-strip-shell${totalDue > 0 ? ' daily-strip-shell--with-perch' : ''}`}
+      >
+        {totalDue > 0 && (
+          <div className="daily-strip-megaphone-perch" aria-hidden="true">
+            <PurinSticker
+              name="quiz-loading"
+              size={64}
+              animation="megaphone"
+              decorative
+            />
+          </div>
+        )}
 
         <section
           className="surface-panel daily-companion-strip anim-pop-in"
           aria-label="Daily study summary"
         >
-          <div className="daily-strip-main">
-            <div className="daily-strip-badges">
-              <span className="pill-caramel">
-                <PurinPawBadge size={15} />
-                <span>{dailyStreak}d streak</span>
-              </span>
-              <span className={totalDue > 0 ? 'pill-apricot' : 'pill-matcha'}>
-                {totalDue > 0 ? `${totalDue} due` : 'All caught up'}
-              </span>
-              <span className="daily-strip-meta">
-                {todayReviews} today
-              </span>
-            </div>
+          <div className={totalDue === 0 ? 'daily-strip-relax-row' : 'daily-strip-main'}>
+            {totalDue === 0 && (
+              <PurinSticker
+                name="relaxing"
+                size={76}
+                animation="relax"
+                alt="Pompompurin relaxing with headphones"
+              />
+            )}
 
-            <PuddingMeterTrack
-              progressPct={dailyProgressPct}
-              wobbleKey={todayReviews}
-              size={26}
-              compact
-              className="daily-strip-meter"
-              ariaLabel={`Daily study progress ${dailyProgressPct}%`}
-            />
+            <div className="daily-strip-main">
+              <div className="daily-strip-badges">
+                <span className="pill-caramel">
+                  <PurinPawBadge size={15} />
+                  <span>{dailyStreak}d streak</span>
+                </span>
+                <span className={totalDue > 0 ? 'pill-apricot' : 'pill-matcha'}>
+                  {totalDue > 0 ? `${totalDue} due` : 'All caught up!'}
+                </span>
+                <span className="daily-strip-meta">
+                  {todayReviews} today
+                </span>
+              </div>
+
+              <PuddingMeterTrack
+                progressPct={dailyProgressPct}
+                wobbleKey={todayReviews}
+                size={26}
+                compact
+                className="daily-strip-meter"
+                ariaLabel={`Daily study progress ${dailyProgressPct}%`}
+              />
+            </div>
           </div>
 
           {scopedDue > 0 && (

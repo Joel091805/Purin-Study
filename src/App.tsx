@@ -566,7 +566,7 @@ function App() {
             onClick={() => handleSelectTab('decks')}
             aria-label="Purin Study home"
           >
-            <PurinBrandMark size={30} />
+            <PurinBrandMark size={34} />
             <span className="purin-brand-title">Purin Study</span>
           </button>
         </div>
@@ -727,7 +727,7 @@ function App() {
             onClick={() => handleSelectTab('decks')}
             aria-label="Purin Study home"
           >
-            <PurinBrandMark size={32} />
+            <PurinBrandMark size={34} />
             <span className="purin-brand-title">Purin Study</span>
           </button>
         </div>

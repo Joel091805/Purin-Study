@@ -1,3 +1,5 @@
+import { PurinSticker } from './PurinSticker'
+
 interface PuddingMeterProps {
   /** Incrementing key triggers a fresh pudding wobble on correct recall */
   wobbleKey?: number
@@ -11,6 +13,8 @@ interface PuddingMeterTrackProps {
   size?: number
   compact?: boolean
   slim?: boolean
+  /** Shows Pompompurin marching forward along the progress fill leading edge. */
+  showRunner?: boolean
   ariaLabel?: string
   className?: string
 }
@@ -89,6 +93,7 @@ export function PuddingMeterTrack({
   size = 28,
   compact = false,
   slim = false,
+  showRunner = false,
   ariaLabel,
   className,
 }: PuddingMeterTrackProps) {
@@ -102,21 +107,46 @@ export function PuddingMeterTrack({
     .filter(Boolean)
     .join(' ')
 
+  const barClasses = [
+    'pudding-meter-bar',
+    showRunner ? 'pudding-meter-bar--with-runner' : '',
+    className ?? '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   return (
     <div
-      className={`pudding-meter-bar${className ? ` ${className}` : ''}`}
+      className={barClasses}
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={clamped}
       aria-label={ariaLabel ?? `Progress ${clamped}%`}
     >
-      <div className={trackClasses}>
-        <div
-          className="pudding-fill pudding-meter-fill"
-          data-empty={isEmpty ? 'true' : 'false'}
-          style={{ width: isEmpty ? '0%' : `${Math.max(4, clamped)}%` }}
-        />
+      <div className="pudding-track-stage">
+        {showRunner && (
+          <div
+            className="pudding-runner-anchor"
+            style={{ left: `clamp(0%, ${clamped}%, calc(100% - 34px))` }}
+            aria-hidden="true"
+          >
+            <PurinSticker
+              name="school"
+              size={34}
+              flipX
+              animation="march"
+              decorative
+            />
+          </div>
+        )}
+        <div className={trackClasses}>
+          <div
+            className="pudding-fill pudding-meter-fill"
+            data-empty={isEmpty ? 'true' : 'false'}
+            style={{ width: isEmpty ? '0%' : `${Math.max(4, clamped)}%` }}
+          />
+        </div>
       </div>
       <PuddingMeter wobbleKey={wobbleKey} size={size} />
     </div>

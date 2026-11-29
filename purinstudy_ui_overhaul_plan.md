@@ -67,6 +67,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.10** | **Gizmo-Style Progressive Word-Slot Recall, Study Helper Strip & Pompompurin Highlighter** | Add word-by-word answer slot recall (`buildProgressiveAnswerPlan()`, `matchProgressiveInput()`, `formatSlotHintMask()`), inline typing bar + `SendArrowIcon`, slim 3-pill `Hint` / `Reveal` / `Explain` helper strip (with `explainConceptInline()` + Dexie `remediationNote` caching), hidden bottom dock while typing, and Pompompurin highlighter affordance + live Study preview in `PolymorphicCardForm`. |
 | **Phase 6.11** | **Retry Helper-Strip Reset, Unified Fill-Blanks, Highlighter Cursor/Selection & Cloud-Delete Tombstones** | Fix per-card retry state reset (including 1-card decks), unify `Fill Blanks` / `cloze` with progressive `_ _` slots and `Hint` / `Reveal` / `Explain`, add custom Pompompurin highlighter SVG cursor + tactile word chips + textarea selection **`Blank "<text>"`** bridge, persist `purin_deleted_deck_ids_v1` cloud-delete tombstones, and enable fast `visibilitychange` + `controllerchange` PWA Service Worker updates. |
 | **Phase 6.12** | **Single Unified Answer Box & Multi-Word Drag-to-Highlight Fix** | Remove the duplicate second Answer box in `PolymorphicCardForm` / `InlineCardEditorModal`, add direct `<textarea>` drag-to-blank with the Pompompurin SVG cursor + `Highlight Words` / `Edit Text` ghost toggle, and fix multi-word mouse/touch drag sweeping in `HighlightNoteEditor` via parent `onPointerMove` + `document.elementFromPoint()` over `[data-token-idx]` spans. |
+| **Phase 6.13** | **Pompompurin Sticker Illustrations, Sprite Auto-Trim & Pudding-Physics Micro-Animations** | Auto-trim transparent padding on all 6 sticker PNGs (`alpha > 10` + `4px` margin), export typed `stickers.ts` + `<PurinSticker />` with dark-mode outline contrast and 6 reduced-motion-safe animations, and place stickers across brand emblem, intro splash, empty decks, Home strip, AI loading states, marching progress runner, Daily Review header, and mastery/completion celebrations. |
 
 ---
 
@@ -601,6 +602,46 @@ Eliminate the duplicate second Answer box inside `.unified-card-box` when author
 2. **Direct Textarea Drag-to-Blank & Bug-Free Multi-Word Sweep (`src/components/PolymorphicCardForm.tsx`, `src/components/HighlightNoteEditor.tsx`, `src/styles/primitives.css`):**
    * Applied the Pompompurin chisel-tip highlighter SVG cursor (`.unified-card-textarea--highlighter`, `2 22` hotspot) whenever `idealAnswer.trim().length > 0`; dragging across text inside the Answer `<textarea>` (`onMouseUp` / `onTouchEnd`) expands cleanly to whole-word boundaries via `applyTextareaRangeToCloze()`, writes `{{c1::...}}` phrases immediately, collapses the browser OS selection, and switches into the inline word-chip canvas (with 1-click `Edit Text` or canvas double-click switching back).
    * Fixed multi-word drag stopping at word 1 in `HighlightNoteEditor.tsx` by rendering `<span role="button" tabIndex={0} data-token-idx={wordIdx}>` with `user-select: none; -webkit-user-select: none; touch-action: none;`, handling parent `.highlight-token-canvas` `onPointerMove` via `document.elementFromPoint(e.clientX, e.clientY)` to apply `dragTargetStateRef` across the entire contiguous range `[Math.min(start, hoverIdx) .. Math.max(start, hoverIdx)]`, and guarding `onClick` on `window` `pointerup`/`pointercancel` so multi-word drags never reset on release.
+
+---
+
+## Phase 6.13 — Pompompurin Sticker Illustrations, Sprite Auto-Trim & Pudding-Physics Micro-Animations *(Completed)*
+
+### Objective
+Integrate all 6 handcrafted Pompompurin sticker illustrations across the app with crisp transparent bounding-box auto-trimming, dark-mode outline contrast, and pure-CSS pudding-physics micro-animations that pause cleanly under `prefers-reduced-motion: reduce`, while keeping `PeekingPurinHead` + `PeekingPurinPaws` intact on active flashcards.
+
+### Target Files
+* `src/assets/purin/stickers/*.png` *(auto-trimmed)*
+* `src/assets/purin/stickers.ts` *(new)*
+* `src/assets/purin/PurinSticker.tsx` *(new)*
+* `src/assets/purin/index.ts`
+* `src/assets/purin/PurinBrandMark.tsx`
+* `src/assets/purin/PuddingMeter.tsx`
+* `src/styles/animations.css`
+* `src/styles/primitives.css`
+* `src/App.tsx`
+* `src/components/PurinIntroSplash.tsx`
+* `src/components/StudyHub.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/components/FileImportTab.tsx`
+* `src/components/FeynmanTeachBackModal.tsx`
+* `src/components/DailyReviewModal.tsx`
+* `src/components/ActiveRecallStage.tsx`
+
+### Implemented Specifications
+1. **Sprite Auto-Trim & Typed Sticker Kit (`src/assets/purin/stickers/`, `src/assets/purin/stickers.ts`, `src/assets/purin/PurinSticker.tsx`, `src/assets/purin/index.ts`):**
+   * Auto-trimmed all 6 PNG stickers to their non-transparent pixel bounding boxes (`alpha > 10`) + `4px` margin (`purin_graduate.png` `375×666` → `141×171`, `purin_quiz_loading.png` `500×500` → `435×253`, `purin_relaxing.png` `500×500` → `356×327`, `purin_school.png` `500×500` → `262×242`, `purin_studying.png` `500×500` → `417×439`, `purin_study_icon.png` `500×500` → `491×376`).
+   * Exported static Vite URLs (`stickers.ts`) and `<PurinSticker />` (`PurinSticker.tsx`) with `decoding="async"`, `draggable={false}`, `object-fit: contain`, accessible `alt`/`decorative` handling, and `flipX` wrapper mirroring.
+2. **Pudding-Physics Animations & Night-Mode Contrast (`src/styles/animations.css`, `src/styles/primitives.css`):**
+   * Added `.anim-sticker-megaphone`, `.anim-sticker-relax`, `.anim-sticker-graduate`, `.anim-sticker-march`, `.anim-sticker-float`, `.anim-sticker-emblem`, and `.purin-intro-sticker-enter`, all disabled cleanly under `@media (prefers-reduced-motion: reduce)`.
+   * Added warm custard dark-mode outline halo (`filter: drop-shadow(0 0 5px rgba(255, 245, 220, 0.22));`) on `[data-theme="dark"] .purin-sticker`.
+3. **Strategic Sticker Placements:**
+   * **`purin_studying.png`:** `34×34` circular custard `.purin-brand-badge` in `PurinBrandMark.tsx` with `.anim-sticker-emblem` hover wiggle.
+   * **`purin_study_icon.png`:** Centerpiece in `PurinIntroSplash.tsx` (`clamp(148px, 24vw, 188px)`, `.purin-intro-sticker-enter` + `.anim-sticker-float`) and top of `.deck-empty-quickstart` in `DeckDetailView.tsx` (`116px`).
+   * **`purin_quiz_loading.png`:** Perched flush along the top border of `.daily-companion-strip` in `StudyHub.tsx` (`64px`, when `totalDue > 0`) and mounted in AI loading states in `FileImportTab.tsx` (`60px`), `FeynmanTeachBackModal.tsx` (`56px`), and `ActiveRecallStage.tsx`'s `.study-explain-drawer` (`52px`).
+   * **`purin_relaxing.png`:** Displayed in `StudyHub.tsx` (`76px`, when `totalDue === 0`) and `ActiveRecallStage.tsx` (`96px`, empty due-scope state).
+   * **`purin_school.png`:** Marching progress bar runner (`showRunner` on `PuddingMeterTrack`, `34px`, `scaleX(-1)` + `.anim-sticker-march`, `left: clamp(0%, ${pct}%, calc(100% - 34px))`) in `ActiveRecallStage.tsx`, and beside the title in `DailyReviewModal.tsx` (`44px`).
+   * **`purin_graduate.png`:** Celebrates Session Complete in `ActiveRecallStage.tsx` (`112px`), `result.score >= 85` in `FeynmanTeachBackModal.tsx` (`76px`), and `masteryPct === 100` decks in `DeckDetailView.tsx` (`48px`).
 
 ---
 

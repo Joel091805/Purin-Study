@@ -59,6 +59,7 @@ import {
   PeekingPurinHead,
   PeekingPurinPaws,
   PuddingMeterTrack,
+  PurinSticker,
   QaModeIcon,
   RevealEyeIcon,
   SendArrowIcon,
@@ -1761,6 +1762,7 @@ export function ActiveRecallStage({
             wobbleKey={wobbleKey}
             size={24}
             slim
+            showRunner
             className="study-topbar-meter"
             ariaLabel={`Session progress ${progressPct}%`}
           />
@@ -1858,7 +1860,16 @@ export function ActiveRecallStage({
               gap: 'var(--space-4)',
             }}
           >
-            <SleepingPurinMuffin width={200} />
+            {isDueEmpty ? (
+              <PurinSticker
+                name="relaxing"
+                size={96}
+                animation="relax"
+                alt="Pompompurin relaxing with headphones"
+              />
+            ) : (
+              <SleepingPurinMuffin width={200} />
+            )}
             <h2
               style={{
                 margin: 0,
@@ -1966,31 +1977,26 @@ export function ActiveRecallStage({
       <>
         {renderUnifiedTopBar(false)}
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
-          <div
-            className="card-stage-wrapper"
-            style={{ flex: '0 0 auto', minHeight: 'auto' }}
+          <section
+            className="card-stationery anim-pop-in"
+            style={{
+              position: 'relative',
+              zIndex: 'var(--z-card)',
+              padding: 'var(--space-8) var(--space-6)',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 'var(--space-4)',
+            }}
           >
-            <div className="peeking-purin-head-layer">
-              <PeekingPurinHead expression="celebrate" />
-            </div>
-            <div className="peeking-purin-paws-layer">
-              <PeekingPurinPaws />
-            </div>
-            <section
-              className="card-stationery anim-pop-in"
-              style={{
-                position: 'relative',
-                zIndex: 'var(--z-card)',
-                padding: 'var(--space-8) var(--space-6)',
-                textAlign: 'center',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 'var(--space-4)',
-              }}
-            >
-              <SleepingPurinMuffin width={196} />
-              <span className="pill-matcha">Session Complete</span>
+            <PurinSticker
+              name="graduate"
+              size={112}
+              animation="graduate"
+              alt="Pompompurin celebrating session completion"
+            />
+            <span className="pill-matcha">Session Complete</span>
               <h2
                 style={{
                   margin: 0,
@@ -2045,7 +2051,6 @@ export function ActiveRecallStage({
                 </button>
               </div>
             </section>
-          </div>
         </main>
         <div
           className="purin-bottom-dock purin-bottom-dock--overlay"
@@ -3156,11 +3161,19 @@ export function ActiveRecallStage({
 
                 {explainStatus === 'loading' && (
                   <div className="study-explain-row" role="status">
-                    <span className="study-explain-status-text">
-                      {explainElapsedSec > 0
-                        ? `Explaining... ${explainElapsedSec}s`
-                        : 'Explaining...'}
-                    </span>
+                    <div className="study-explain-loading-lead">
+                      <PurinSticker
+                        name="quiz-loading"
+                        size={52}
+                        animation="megaphone"
+                        decorative
+                      />
+                      <span className="study-explain-status-text">
+                        {explainElapsedSec > 0
+                          ? `Explaining... ${explainElapsedSec}s`
+                          : 'Explaining...'}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       className="btn-ghost"

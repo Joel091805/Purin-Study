@@ -5737,3 +5737,142 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   Phase 6.13 — Pompompurin Sticker Illustrations & Layout Integration
+   ========================================================================== */
+.purin-sticker {
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.purin-sticker-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .purin-sticker {
+  filter: drop-shadow(0 0 5px rgba(255, 245, 220, 0.22));
+}
+
+/* Circular Custard Brand Emblem (PurinBrandMark) */
+.purin-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid var(--border-ink-color);
+  background: radial-gradient(
+    circle at 50% 42%,
+    var(--custard-tint) 0%,
+    #FDE49B 68%,
+    #F6C445 100%
+  );
+  overflow: hidden;
+  flex-shrink: 0;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+[data-theme="dark"] .purin-brand-badge {
+  background: radial-gradient(
+    circle at 50% 42%,
+    #4A3526 0%,
+    #3A281C 72%,
+    #2E2119 100%
+  );
+}
+
+/* StudyHub Daily Companion Strip Sticker Placements */
+.daily-strip-shell {
+  position: relative;
+}
+
+.daily-strip-shell--with-perch {
+  margin-top: 52px;
+}
+
+.daily-strip-megaphone-perch {
+  position: absolute;
+  bottom: calc(100% - 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  line-height: 0;
+}
+
+.daily-strip-relax-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Progress Bar Marching Runner (PuddingMeterTrack showRunner) */
+.pudding-track-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.pudding-track-stage > .pudding-track {
+  width: 100%;
+}
+
+.pudding-meter-bar--with-runner {
+  padding-top: 24px;
+}
+
+.pudding-runner-anchor {
+  position: absolute;
+  bottom: calc(100% - 4px);
+  z-index: 4;
+  pointer-events: none;
+  line-height: 0;
+  transition: left 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pudding-runner-anchor {
+    transition: none;
+  }
+}
+
+/* AI Loading & Grading Sticker Rows */
+.feynman-grading-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-elevated);
+  border: 1.5px solid var(--border-caramel);
+}
+
+.study-explain-loading-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Deck Mastered Celebration Accent */
+.deck-mastered-celebration {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}

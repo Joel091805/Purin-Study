@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Deck } from '../db/schema'
 import { triggerHaptic } from '../platform'
-import { CheckIcon, CloseIcon, StudyIcon } from '../assets/purin'
+import { CheckIcon, CloseIcon, PurinSticker, StudyIcon } from '../assets/purin'
 
 interface DailyReviewModalProps {
   decks: Deck[]
@@ -158,10 +158,14 @@ export function DailyReviewModal({
         style={{ maxWidth: '520px' }}
       >
         <div className="modal-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <span className="pill-caramel" style={{ padding: '6px 9px' }}>
-              <StudyIcon size={17} />
-            </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+            <PurinSticker
+              name="school"
+              size={44}
+              flipX
+              animation="march"
+              decorative
+            />
             <div style={{ minWidth: 0 }}>
               <h2
                 id="daily-review-picker-title"

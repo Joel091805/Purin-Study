@@ -20,6 +20,7 @@ import type {
 import {
   CheckIcon,
   CloseIcon,
+  PurinSticker,
   QaModeIcon,
   ResetIcon,
   SparklesIcon,
@@ -1186,18 +1187,12 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                   gap: 'var(--space-3)',
                 }}
               >
-                <span
-                  className="pill-sky"
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    padding: 0,
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <SparklesIcon size={16} />
-                </span>
+                <PurinSticker
+                  name="quiz-loading"
+                  size={60}
+                  animation="megaphone"
+                  decorative
+                />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div
                     style={{

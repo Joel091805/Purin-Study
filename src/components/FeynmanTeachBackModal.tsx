@@ -19,6 +19,7 @@ import {
   CheckIcon,
   CloseIcon,
   PeekingPurinHead,
+  PurinSticker,
   ResetIcon,
   SparklesIcon,
   StudyIcon,
@@ -591,6 +592,43 @@ export function FeynmanTeachBackModal({
                     }
                   />
 
+                  {grading && (
+                    <div
+                      className="feynman-grading-banner anim-pop-in"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <PurinSticker
+                        name="quiz-loading"
+                        size={56}
+                        animation="megaphone"
+                        decorative
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 900,
+                            fontSize: 'var(--text-sm)',
+                            color: 'var(--ink-primary)',
+                          }}
+                        >
+                          Professor Purin is reviewing...{' '}
+                          {elapsedSeconds > 0 ? `${elapsedSeconds}s` : ''}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--ink-secondary)',
+                            marginTop: '2px',
+                          }}
+                        >
+                          Checking your explanation and preparing a mini-lesson.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {errorMsg && (
                     <div
                       className="pill-apricot feynman-error-banner"
@@ -609,10 +647,19 @@ export function FeynmanTeachBackModal({
                   >
                     <div className="feynman-tutor-top">
                       <div className="feynman-tutor-avatar">
-                        <PeekingPurinHead
-                          expression={purinExpression}
-                          reactionKey={reactionKey}
-                        />
+                        {result.score >= 85 ? (
+                          <PurinSticker
+                            name="graduate"
+                            size={76}
+                            animation="graduate"
+                            alt="Pompompurin celebrating a high Teach-Back score"
+                          />
+                        ) : (
+                          <PeekingPurinHead
+                            expression={purinExpression}
+                            reactionKey={reactionKey}
+                          />
+                        )}
                       </div>
                       <div className="feynman-tutor-meta">
                         <span className="feynman-tutor-eyebrow">
