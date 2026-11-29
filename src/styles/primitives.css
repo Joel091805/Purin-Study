@@ -2332,45 +2332,52 @@
 }
 
 /* --- Gizmo-Style Highlight-to-Answer Token Canvas --- */
-.highlight-token-canvas {
+.highlight-token-canvas,
+.highlight-editor-surface {
   padding: var(--space-4);
   background-color: var(--surface-card);
   border: 1.5px solid var(--border-caramel);
   border-radius: var(--radius-md);
   font-family: var(--font-body);
   font-size: var(--text-base);
-  line-height: 1.9;
+  line-height: 2.05;
   color: var(--ink-primary);
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
   white-space: pre-wrap;
   word-break: break-word;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 22 L4.5 16.2 L7.8 19.5 Z' fill='%23FDECC8' stroke='%235C3A21' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M5.2 15.6 L14.4 6.4 L17.6 9.6 L8.4 18.8 Z' fill='%23F6C445' stroke='%235C3A21' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M13.8 5.8 C15.2 3.2 18.4 3.2 19.6 5.2 C20.8 7.2 19.6 9.6 18.2 10.2 Z' fill='%235C3A21'/%3E%3Cline x1='18.6' y1='3.4' x2='20' y2='2' stroke='%235C3A21' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 2 22, pointer;
 }
 
-.highlight-word {
+.highlight-word,
+.highlight-token {
   display: inline;
-  padding: 2px 3px;
+  padding: 2px 6px;
   border-radius: 6px;
   border-bottom: 2px solid transparent;
-  cursor: pointer;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 22 L4.5 16.2 L7.8 19.5 Z' fill='%23FDECC8' stroke='%235C3A21' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M5.2 15.6 L14.4 6.4 L17.6 9.6 L8.4 18.8 Z' fill='%23F6C445' stroke='%235C3A21' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M13.8 5.8 C15.2 3.2 18.4 3.2 19.6 5.2 C20.8 7.2 19.6 9.6 18.2 10.2 Z' fill='%235C3A21'/%3E%3Cline x1='18.6' y1='3.4' x2='20' y2='2' stroke='%235C3A21' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 2 22, pointer;
   transition:
     background-color 120ms var(--ease-smooth),
-    border-color 120ms var(--ease-smooth);
+    border-color 120ms var(--ease-smooth),
+    color 120ms var(--ease-smooth);
 }
 
-.highlight-word:hover {
-  background-color: var(--surface-elevated);
+.highlight-word:hover,
+.highlight-token:hover {
+  background-color: rgba(246, 196, 69, 0.24);
 }
 
-.highlight-word[data-highlighted="true"] {
+.highlight-word[data-highlighted="true"],
+.highlight-token[data-highlighted="true"] {
   background-color: #FDECC8;
   border-bottom: 2px solid #F6C445;
   color: #5C3A21;
   font-weight: 700;
 }
 
-[data-theme="dark"] .highlight-word[data-highlighted="true"] {
+[data-theme="dark"] .highlight-word[data-highlighted="true"],
+[data-theme="dark"] .highlight-token[data-highlighted="true"] {
   background-color: #5C4324;
   border-bottom: 2px solid #F6C445;
   color: #FFF9E6;
@@ -5660,20 +5667,44 @@
   color: var(--caramel-accent);
 }
 
+.highlighter-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.highlighter-blank-selection-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .highlighter-clear-btn {
   min-height: 28px;
   padding: 0 9px;
   font-size: var(--text-xs);
 }
 
-.highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"] {
-  border-bottom: 1.5px dashed var(--caramel-border);
+.highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"],
+.highlight-editor-surface[data-mode="answer"] .highlight-token[data-highlighted="false"] {
+  background: rgba(246, 196, 69, 0.12);
+  border-bottom: 2px dashed var(--caramel-accent);
+  border-radius: 6px;
+  padding: 2px 6px;
 }
 
 @media (hover: hover) {
-  .highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"]:hover {
-    background-color: var(--custard-tint);
-    border-bottom: 2px solid var(--purin-gold);
+  .highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"]:hover,
+  .highlight-editor-surface[data-mode="answer"] .highlight-token[data-highlighted="false"]:hover {
+    background-color: rgba(246, 196, 69, 0.28);
+    border-bottom: 2px solid #F6C445;
   }
 }
 

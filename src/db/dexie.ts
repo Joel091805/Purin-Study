@@ -104,6 +104,56 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
   }
 }
 
+export const DELETED_DECK_TOMBSTONES_KEY = 'purin_deleted_deck_ids_v1'
+
+function writeDeletedDeckTombstones(ids: Set<string>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    window.localStorage.setItem(
+      DELETED_DECK_TOMBSTONES_KEY,
+      JSON.stringify(Array.from(ids)),
+    )
+  } catch {
+    // Ignore storage quota or privacy restrictions
+  }
+}
+
+export function getDeletedDeckTombstones(): Set<string> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return new Set()
+    }
+    const raw = window.localStorage.getItem(DELETED_DECK_TOMBSTONES_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(
+      parsed.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0,
+      ),
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+export function addDeletedDeckTombstone(deckId: string): void {
+  const trimmed = deckId.trim()
+  if (!trimmed) return
+  const next = getDeletedDeckTombstones()
+  next.add(trimmed)
+  writeDeletedDeckTombstones(next)
+}
+
+export function removeDeletedDeckTombstone(deckId: string): void {
+  const trimmed = deckId.trim()
+  if (!trimmed) return
+  const next = getDeletedDeckTombstones()
+  if (next.delete(trimmed)) {
+    writeDeletedDeckTombstones(next)
+  }
+}
+
 export async function createDeck(input: {
   title: string
   subjectTag: string
@@ -118,6 +168,7 @@ export async function createDeck(input: {
     createdAt: now,
     updatedAt: now,
   }
+  removeDeletedDeckTombstone(deck.id)
   await db.decks.add(deck)
   return deck
 }
@@ -243,11 +294,18 @@ export async function deleteDeckCascade(deckId: string): Promise<void> {
   ) {
     markSampleDeckSeededFlag()
   }
+  addDeletedDeckTombstone(deckId)
   await db.transaction('rw', db.decks, db.concepts, db.reviewLogs, async () => {
     await db.concepts.where('deckId').equals(deckId).delete()
     await db.reviewLogs.where('deckId').equals(deckId).delete()
     await db.decks.delete(deckId)
   })
+  // Trigger non-blocking cloud purge so deleted decks never resurrect on boot sync
+  void import('../platform/backupSync')
+    .then(({ deleteDeckFromCloud }) => deleteDeckFromCloud(deckId))
+    .catch(() => {
+      // Offline or signed out — tombstone purges remote docs on next cloud sync
+    })
 }
 
 export async function persistReviewOutcome(params: {
@@ -802,6 +860,8 @@ export async function importLibraryFromJson(
   const remappedDecks: Deck[] = parsed.data.decks.map((deck, idx) => {
     const newId = createId('deck')
     deckIdMap.set(deck.id, newId)
+    removeDeletedDeckTombstone(deck.id)
+    removeDeletedDeckTombstone(newId)
     let title = deck.title.trim()
     if (existingTitles.has(title.toLowerCase())) {
       title = `${title} (Imported)`
@@ -911,6 +971,7 @@ export async function cloneSharedDeckToDexie(
     createdAt: now,
     updatedAt: now,
   }
+  removeDeletedDeckTombstone(newDeck.id)
 
   const freshConcepts: Concept[] = input.concepts
     .filter(

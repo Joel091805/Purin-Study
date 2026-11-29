@@ -24,10 +24,12 @@ export type {
   QuizSettings,
 } from './quizSettings'
 export {
+  addDeletedDeckTombstone,
   clearLastRedirectAuthError,
   clearPastedFirebaseConfig,
   cloneSharedDeckToDexie,
   completeFirebaseRedirectSignIn,
+  deleteDeckFromCloud,
   downloadDeckBackup,
   downloadFullLibraryBackup,
   exportDeckToJson,
@@ -38,6 +40,7 @@ export {
   formatFirebaseSyncError,
   getActiveFirebaseConfigInfo,
   getCurrentCloudUser,
+  getDeletedDeckTombstones,
   getLastRedirectAuthError,
   getLastSyncTimestamp,
   importLibraryFromJson,
@@ -48,6 +51,7 @@ export {
   normalizeShareCode,
   publishDeckShareCode,
   readStoredFirebaseConfig,
+  removeDeletedDeckTombstone,
   savePastedFirebaseConfig,
   signInWithGoogle,
   signOutFromFirebase,

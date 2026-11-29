@@ -23,18 +23,23 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  query,
   setDoc,
+  where,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore'
 import { z } from 'zod'
 import {
+  addDeletedDeckTombstone,
   cloneSharedDeckToDexie,
   db,
   deduplicateSampleDeckIfNeeded,
   exportDeckToJson,
   exportFullLibraryToJson,
+  getDeletedDeckTombstones,
   importLibraryFromJson,
+  removeDeletedDeckTombstone,
   type CloneSharedDeckResult,
   type ExportJsonResult,
   type ImportLibraryResult,
@@ -43,10 +48,13 @@ import {
 import type { Concept, Deck } from '../db/schema'
 
 export {
+  addDeletedDeckTombstone,
   cloneSharedDeckToDexie,
   exportDeckToJson,
   exportFullLibraryToJson,
+  getDeletedDeckTombstones,
   importLibraryFromJson,
+  removeDeletedDeckTombstone,
   type CloneSharedDeckResult,
   type ExportJsonResult,
   type ImportLibraryResult,
@@ -764,6 +772,43 @@ async function commitBatchedDeletes(
 }
 
 /**
+ * Deletes a deck document (`users/{uid}/decks/{deckId}`) and any remote
+ * concept documents belonging to that deck from Firestore. Safe no-op when
+ * Firebase is unconfigured or the user is signed out.
+ */
+export async function deleteDeckFromCloud(
+  deckId: string,
+  uid?: string,
+): Promise<void> {
+  const trimmed = deckId.trim()
+  if (!trimmed) return
+
+  const services = ensureFirebaseServices()
+  if (!services) return
+
+  const activeUid = uid ?? services.auth.currentUser?.uid
+  if (!activeUid) return
+
+  const conceptsCol = collection(
+    services.firestore,
+    'users',
+    activeUid,
+    'concepts',
+  )
+  const conceptsQuery = query(conceptsCol, where('deckId', '==', trimmed))
+  const conceptsSnap = await getDocs(conceptsQuery)
+
+  const deletePaths: Array<[string, string, string, string]> = [
+    ['users', activeUid, 'decks', trimmed],
+  ]
+  conceptsSnap.forEach((docSnap) => {
+    deletePaths.push(['users', activeUid, 'concepts', docSnap.id])
+  })
+
+  await commitBatchedDeletes(services.firestore, deletePaths)
+}
+
+/**
  * Performs a non-blocking bidirectional merge between local IndexedDB (Dexie)
  * and Firestore `users/{uid}/decks` + `users/{uid}/concepts` using `updatedAt`
  * last-write-wins semantics. Images > 500 KB are kept local-only so documents
@@ -834,7 +879,10 @@ export async function syncLibraryWithFirestore(
   let pushedConcepts = 0
   let omittedLargeImages = 0
 
-  // 1. Merge Decks (updatedAt last-write-wins)
+  const tombstonedDeckIds = getDeletedDeckTombstones()
+  const tombstoneDeletePaths: Array<[string, string, string, string]> = []
+
+  // 1. Merge Decks (updatedAt last-write-wins, respecting local deletion tombstones)
   const allDeckIds = new Set<string>([
     ...localDeckMap.keys(),
     ...remoteDeckMap.keys(),
@@ -842,6 +890,12 @@ export async function syncLibraryWithFirestore(
   for (const id of allDeckIds) {
     const local = localDeckMap.get(id)
     const remote = remoteDeckMap.get(id)
+    if (tombstonedDeckIds.has(id) && !local) {
+      if (remote) {
+        tombstoneDeletePaths.push(['users', activeUid, 'decks', id])
+      }
+      continue
+    }
     if (local && (!remote || local.updatedAt > remote.updatedAt)) {
       writeOps.push({
         path: ['users', activeUid, 'decks', local.id],
@@ -861,6 +915,10 @@ export async function syncLibraryWithFirestore(
   for (const id of allConceptIds) {
     const local = localConceptMap.get(id)
     const remote = remoteConceptMap.get(id)
+    if (remote && !local && tombstonedDeckIds.has(remote.deckId)) {
+      tombstoneDeletePaths.push(['users', activeUid, 'concepts', remote.id])
+      continue
+    }
     if (local && (!remote || local.updatedAt > remote.updatedAt)) {
       const prepared = prepareConceptForFirestore(local)
       if (prepared.omittedImage) omittedLargeImages++
@@ -907,17 +965,33 @@ export async function syncLibraryWithFirestore(
     ...postDedup.removedDeckIds,
   ])
 
-  const deletePaths: Array<[string, string, string, string]> = []
+  const deletePathMap = new Map<string, [string, string, string, string]>()
+  for (const path of tombstoneDeletePaths) {
+    deletePathMap.set(path.join('/'), path)
+  }
   for (const id of staleConceptIds) {
     if (remoteConceptMap.has(id)) {
-      deletePaths.push(['users', activeUid, 'concepts', id])
+      const path: [string, string, string, string] = [
+        'users',
+        activeUid,
+        'concepts',
+        id,
+      ]
+      deletePathMap.set(path.join('/'), path)
     }
   }
   for (const id of staleDeckIds) {
     if (remoteDeckMap.has(id)) {
-      deletePaths.push(['users', activeUid, 'decks', id])
+      const path: [string, string, string, string] = [
+        'users',
+        activeUid,
+        'decks',
+        id,
+      ]
+      deletePathMap.set(path.join('/'), path)
     }
   }
+  const deletePaths = Array.from(deletePathMap.values())
   if (deletePaths.length > 0) {
     await commitBatchedDeletes(services.firestore, deletePaths)
   }

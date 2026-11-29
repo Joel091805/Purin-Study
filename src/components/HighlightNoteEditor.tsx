@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Concept } from '../db/schema'
 import { addConceptsBulk, type NewConceptDraft } from '../db/dexie'
 import { CheckIcon, PlusIcon, TrashIcon } from '../assets/purin'
@@ -25,6 +25,16 @@ export interface SingleCardClozeOutput {
   clozeSentence: string
   phrases: string[]
   wordCount?: number
+}
+
+export interface TextareaSelectionRange {
+  text: string
+  start: number
+  end: number
+}
+
+export interface HighlightNoteEditorHandle {
+  toggleSelectionRange: (start: number, end: number) => void
 }
 
 const WORD_OR_GAP_REGEX =
@@ -137,6 +147,8 @@ interface HighlightNoteEditorProps {
   placeholder?: string
   externalAnswerHeader?: boolean
   clearHighlightsSignal?: number
+  editorHandleRef?: RefObject<HighlightNoteEditorHandle | null>
+  onSelectionChange?: (selection: TextareaSelectionRange | null) => void
   onClozeChange?: (output: SingleCardClozeOutput) => void
   onCardsCreated?: (created: Concept[]) => void
 }
@@ -148,6 +160,8 @@ export function HighlightNoteEditor({
   placeholder,
   externalAnswerHeader = false,
   clearHighlightsSignal = 0,
+  editorHandleRef,
+  onSelectionChange,
   onClozeChange,
   onCardsCreated,
 }: HighlightNoteEditorProps) {
@@ -160,6 +174,7 @@ export function HighlightNoteEditor({
   const [creating, setCreating] = useState(false)
 
   // Drag-selection state refs for smooth desktop mouse drag + mobile tap
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const dragActiveRef = useRef(false)
   const dragStartWordRef = useRef<number | null>(null)
   const dragTargetHighlightRef = useRef(true)
@@ -279,6 +294,53 @@ export function HighlightNoteEditor({
     }
   }, [clearHighlightsSignal])
 
+  useImperativeHandle(
+    editorHandleRef,
+    () => ({
+      toggleSelectionRange: (start: number, end: number) => {
+        const matchingWordIndices: number[] = []
+        for (const tok of tokens) {
+          if (
+            tok.isWord &&
+            tok.wordIndex !== null &&
+            tok.end > start &&
+            tok.start < end
+          ) {
+            matchingWordIndices.push(tok.wordIndex)
+          }
+        }
+
+        if (matchingWordIndices.length > 0) {
+          setHighlightedWords((prev) => {
+            const next = new Set(prev)
+            const allHighlighted = matchingWordIndices.every((idx) =>
+              next.has(idx),
+            )
+            for (const idx of matchingWordIndices) {
+              if (allHighlighted) {
+                next.delete(idx)
+              } else {
+                next.add(idx)
+              }
+            }
+            return next
+          })
+        }
+
+        const el = textareaRef.current
+        if (el) {
+          const collapsePos = Math.min(end, el.value.length)
+          try {
+            el.setSelectionRange(collapsePos, collapsePos)
+          } catch {
+            // Ignore selection collapse restrictions
+          }
+        }
+      },
+    }),
+    [tokens],
+  )
+
   // Notify parent in single_card / answer mode
   useEffect(() => {
     if ((mode !== 'single_card' && mode !== 'answer') || !onClozeChange) return
@@ -301,6 +363,40 @@ export function HighlightNoteEditor({
     setRawText(nextText)
     // Reset highlight indices when underlying text changes to keep spans accurate
     setHighlightedWords(new Set())
+    onSelectionChange?.(null)
+  }
+
+  const reportTextareaSelection = () => {
+    if (!onSelectionChange) return
+    const el = textareaRef.current
+    if (!el) {
+      onSelectionChange(null)
+      return
+    }
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? 0
+    if (end <= start) {
+      onSelectionChange(null)
+      return
+    }
+    const selected = rawText.slice(start, end)
+    const trimmed = selected.trim()
+    if (!trimmed) {
+      onSelectionChange(null)
+      return
+    }
+    const hasOverlappingWord = tokens.some(
+      (tok) =>
+        tok.isWord &&
+        tok.wordIndex !== null &&
+        tok.end > start &&
+        tok.start < end,
+    )
+    if (!hasOverlappingWord) {
+      onSelectionChange(null)
+      return
+    }
+    onSelectionChange({ text: trimmed, start, end })
   }
 
   const handleWordPointerDown = (
@@ -446,6 +542,7 @@ export function HighlightNoteEditor({
         )}
 
         <textarea
+          ref={textareaRef}
           id={`highlight-source-${mode}`}
           className={
             mode === 'answer' ? 'unified-card-textarea' : 'textarea-stationery'
@@ -459,6 +556,9 @@ export function HighlightNoteEditor({
           }
           value={rawText}
           onChange={(e) => handleTextChange(e.target.value)}
+          onSelect={reportTextareaSelection}
+          onMouseUp={reportTextareaSelection}
+          onKeyUp={reportTextareaSelection}
           placeholder={
             placeholder ??
             (mode === 'notes'
@@ -509,7 +609,7 @@ export function HighlightNoteEditor({
           )}
 
           <div
-            className="highlight-token-canvas"
+            className="highlight-token-canvas highlight-editor-surface"
             data-mode={mode}
             role="region"
             aria-label="Interactive word highlighter"
@@ -536,7 +636,7 @@ export function HighlightNoteEditor({
                   role="button"
                   tabIndex={0}
                   aria-pressed={isHighlighted}
-                  className="highlight-word"
+                  className="highlight-word highlight-token"
                   data-highlighted={isHighlighted ? 'true' : 'false'}
                   onPointerDown={(e) => handleWordPointerDown(e, wordIdx)}
                   onPointerEnter={() => handleWordPointerEnter(wordIdx)}

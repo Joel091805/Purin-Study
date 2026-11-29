@@ -65,6 +65,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.8** | **True AI Feynman Concept Tutor & Modal UX Redesign** | Upgrade `feynmanGrader.ts` into a subject-matter AI professor returning a `miniLesson` with chapter/topic cluster support and conceptual card prioritization; rebuild `FeynmanTeachBackModal.tsx` as a 3-part `.stationery-modal` with sticky `.modal-footer`, topic/concept selector pills, unified Purin Tutor summary, zero duplicate prompts or empty alert boxes, and strict 3-tier button hierarchy. |
 | **Phase 6.9** | **Fast Feynman Grading, Unclipped Modal Layout & Smart Entity-Aware MCQ Distractors** | Route Feynman grading to `gemini-3.5-flash-lite` (`12s` failover timeout, `maxOutputTokens: 700`), add live elapsed timer + `Stop` cancel control, fix Feynman modal `680px` desktop width & unclipped mascot clearance, upgrade offline `buildMcqChoices()` with structural entity-bucket matching + person-name synthesis, and add `Generate Smart Choices (AI)` batch enrichment to Deck `Manage ▾`. |
 | **Phase 6.10** | **Gizmo-Style Progressive Word-Slot Recall, Study Helper Strip & Pompompurin Highlighter** | Add word-by-word answer slot recall (`buildProgressiveAnswerPlan()`, `matchProgressiveInput()`, `formatSlotHintMask()`), inline typing bar + `SendArrowIcon`, slim 3-pill `Hint` / `Reveal` / `Explain` helper strip (with `explainConceptInline()` + Dexie `remediationNote` caching), hidden bottom dock while typing, and Pompompurin highlighter affordance + live Study preview in `PolymorphicCardForm`. |
+| **Phase 6.11** | **Retry Helper-Strip Reset, Unified Fill-Blanks, Highlighter Cursor/Selection & Cloud-Delete Tombstones** | Fix per-card retry state reset (including 1-card decks), unify `Fill Blanks` / `cloze` with progressive `_ _` slots and `Hint` / `Reveal` / `Explain`, add custom Pompompurin highlighter SVG cursor + tactile word chips + textarea selection **`Blank "<text>"`** bridge, persist `purin_deleted_deck_ids_v1` cloud-delete tombstones, and enable fast `visibilitychange` + `controllerchange` PWA Service Worker updates. |
 
 ---
 
@@ -548,6 +549,36 @@ Elevate typed `Q&A` and `Image question` active recall to a fluid Gizmo-style pr
    * Keeps synchronous input focus across word locks (`preventScroll: true`), plays a `220ms` `.anim-input-shake` + apricot border flash on wrong words, grades FSRS rating `3` (clean) or `2` (*Hard*, when `Hint` or `Explain` was used; rating `1` if every slot was revealed via Hint or `Reveal`), and reveals the single Tier 1 **`Got It — Next`** or **`Try Again Later`** CTA on resolution.
 5. **Pompompurin Highlighter Affordance & Live Slot Preview (`src/components/PolymorphicCardForm.tsx`, `src/components/HighlightNoteEditor.tsx`, `src/styles/primitives.css`):**
    * Added `.highlighter-header-row` above the Answer `HighlightNoteEditor` for `qa` and `image` cards (`PurinHighlighterIcon` pill badge + `"Tap or drag words to blank"` / `"N word(s) blanked"` + conditional Tier 3 ghost `Clear`), added warm hover custard tint and dashed underline affordance on unhighlighted words in `'answer'` mode, and rendered a compact 1-line **Study preview** strip (`.study-preview-strip`) below the Answer editor showing live `.study-slot-pill--blank` slots.
+
+---
+
+## Phase 6.11 — Retry Helper-Strip Reset, Unified Fill-Blanks Slots, Highlighter Cursor/Selection, Cloud-Delete Tombstones & Fast PWA SW Updates *(Completed)*
+
+### Objective
+Ensure `Hint` / `Reveal` / `Explain` and `_ _` word slots reset reliably on every card retry (including 1-card decks), unify `Fill Blanks` / `cloze` with the progressive word-slot experience, make Answer highlighting unmistakable with a custom Pompompurin highlighter cursor and direct textarea selection-to-blank pill, stop deleted decks from resurrecting on cloud boot sync via persistent tombstones, and activate fresh PWA bundles promptly after deploys.
+
+### Target Files
+* `src/components/ActiveRecallStage.tsx`
+* `src/components/HighlightNoteEditor.tsx`
+* `src/components/PolymorphicCardForm.tsx`
+* `src/styles/primitives.css`
+* `src/db/dexie.ts`
+* `src/platform/backupSync.ts`
+* `src/platform/index.ts`
+* `src/main.tsx`
+* `vite.config.ts`
+
+### Implemented Specifications
+1. **Retry Helper-Strip Reset & Unified `Fill Blanks` (`src/components/ActiveRecallStage.tsx`):**
+   * Keyed per-card state reset on `[session.currentIndex, currentConcept?.id, testMode, quizSettings.questionStyle]` alongside explicit resets inside `handleContinueAfterBreak` before `dismissPuddingBreak`, guaranteeing clean `_ _` slots, empty input, and visible `Hint` / `Reveal` / `Explain` pills on every retry turn.
+   * Unified `renderedMode === 'fill_blanks'` (including `cardFormat === 'cloze'` / Highlight Notes) with progressive `_ _` slots, inline `"Type your answer..."` + `SendArrowIcon`, and the 3-pill `Hint` / `Reveal` / `Explain` strip whenever `progressivePlan.enabled` is `true`, hiding `.study-dock-inline` while actively typing.
+2. **Custom Pompompurin Highlighter Cursor & Textarea Selection-to-Blank Bridge (`src/styles/primitives.css`, `src/components/HighlightNoteEditor.tsx`, `src/components/PolymorphicCardForm.tsx`):**
+   * Styled `.highlight-token-canvas` / `.highlight-editor-surface` and `.highlight-word` / `.highlight-token` with a custom inline SVG data-URI cursor depicting a tilted custard-yellow (`#F6C445`) chisel-tip marker with a beret-brown (`#5C3A21`) cap (`2 22` hotspot) and upgraded unhighlighted answer tokens to tactile dashed-underline chips.
+   * Tracked `onSelect` / `onMouseUp` / `onKeyUp` on the Answer `<textarea>` and exposed an imperative `toggleSelectionRange()` handle, surfacing a Tier 2 `.btn-stationery` **`Blank "<trimmedSelection>"`** pill (`PurinHighlighterIcon`) in `.highlighter-header-row` that toggles `{{c1::...}}` highlighting and keeps the live **Study preview** strip synced.
+3. **Permanent Cloud Deletion Tombstones (`src/db/dexie.ts`, `src/platform/backupSync.ts`, `src/platform/index.ts`):**
+   * Persisted `purin_deleted_deck_ids_v1` in `localStorage` (`getDeletedDeckTombstones()`, `addDeletedDeckTombstone()`, `removeDeletedDeckTombstone()`), wired `deleteDeckCascade()` to tombstone + call non-blocking `deleteDeckFromCloud()`, updated `syncLibraryWithFirestore()` to skip and batch-delete tombstoned remote decks/concepts, and cleared tombstones on explicit create/import/clone.
+4. **Fast PWA Service Worker Update Activation (`src/main.tsx`, `vite.config.ts`):**
+   * Enabled Workbox `cleanupOutdatedCaches`, `clientsClaim`, and `skipWaiting`, and added `setupFastServiceWorkerUpdates()` in `src/main.tsx` to check `registration.update()` on `visibilitychange` and reload cleanly on `controllerchange`.
 
 ---
 

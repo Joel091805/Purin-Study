@@ -19,7 +19,9 @@ import {
 import { AiSettingsModal } from './AiSettingsModal'
 import {
   HighlightNoteEditor,
+  type HighlightNoteEditorHandle,
   type SingleCardClozeOutput,
+  type TextareaSelectionRange,
 } from './HighlightNoteEditor'
 
 export interface PolymorphicCardValues {
@@ -190,6 +192,9 @@ export function PolymorphicCardForm({
   })
   const [qaAnswerEditorKey, setQaAnswerEditorKey] = useState(0)
   const [qaClearHighlightsSignal, setQaClearHighlightsSignal] = useState(0)
+  const [qaTextareaSelection, setQaTextareaSelection] =
+    useState<TextareaSelectionRange | null>(null)
+  const qaEditorHandleRef = useRef<HighlightNoteEditorHandle | null>(null)
   const [qaAnswerInitialText, setQaAnswerInitialText] = useState<string>(
     () => getInitialQaAnswerState(initialConcept).initialText,
   )
@@ -331,6 +336,7 @@ export function PolymorphicCardForm({
     }
     setCardFormat(nextFormat)
     setFormatMenuOpen(false)
+    setQaTextareaSelection(null)
     onFormatChange?.(nextFormat)
   }
 
@@ -350,6 +356,7 @@ export function PolymorphicCardForm({
     setClozeEditorKey((k) => k + 1)
     setQaAnswerInitialText('')
     setQaAnswerOutput({ rawText: '', clozeSentence: '', phrases: [] })
+    setQaTextareaSelection(null)
     setQaAnswerEditorKey((k) => k + 1)
     setEnrichedRemediationNote(undefined)
     setEnrichedClozeSentence('')
@@ -817,15 +824,40 @@ export function PolymorphicCardForm({
                       : 'Tap or drag words to blank'}
                   </span>
                 </div>
-                {qaHighlightedWordCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn-ghost highlighter-clear-btn"
-                    onClick={() => setQaClearHighlightsSignal((s) => s + 1)}
-                  >
-                    Clear
-                  </button>
-                )}
+                <div className="highlighter-header-actions">
+                  {qaTextareaSelection && (
+                    <button
+                      type="button"
+                      className="btn-stationery highlighter-blank-selection-btn"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        qaEditorHandleRef.current?.toggleSelectionRange(
+                          qaTextareaSelection.start,
+                          qaTextareaSelection.end,
+                        )
+                        setQaTextareaSelection(null)
+                      }}
+                    >
+                      <PurinHighlighterIcon size={14} />
+                      <span>
+                        Blank &ldquo;
+                        {qaTextareaSelection.text.length > 24
+                          ? `${qaTextareaSelection.text.slice(0, 24)}…`
+                          : qaTextareaSelection.text}
+                        &rdquo;
+                      </span>
+                    </button>
+                  )}
+                  {qaHighlightedWordCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn-ghost highlighter-clear-btn"
+                      onClick={() => setQaClearHighlightsSignal((s) => s + 1)}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
 
               <HighlightNoteEditor
@@ -833,6 +865,8 @@ export function PolymorphicCardForm({
                 mode="answer"
                 externalAnswerHeader
                 clearHighlightsSignal={qaClearHighlightsSignal}
+                editorHandleRef={qaEditorHandleRef}
+                onSelectionChange={setQaTextareaSelection}
                 initialText={qaAnswerInitialText}
                 placeholder="Type or paste an answer..."
                 onClozeChange={handleQaAnswerChange}

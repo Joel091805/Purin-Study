@@ -407,6 +407,57 @@ function renderFallbackDomError(rootEl: HTMLElement, error: unknown): void {
   rootEl.append(wrapper)
 }
 
+function setupFastServiceWorkerUpdates(): void {
+  if (
+    import.meta.env.DEV ||
+    typeof window === 'undefined' ||
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !navigator.serviceWorker
+  ) {
+    return
+  }
+
+  let hadController = Boolean(navigator.serviceWorker.controller)
+  let reloading = false
+  let lastUpdateCheckAt = 0
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) {
+      hadController = true
+      return
+    }
+    if (reloading) return
+    reloading = true
+    window.location.reload()
+  })
+
+  const checkForUpdate = () => {
+    const now = Date.now()
+    if (now - lastUpdateCheckAt < 30_000) return
+    lastUpdateCheckAt = now
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        for (const registration of registrations) {
+          void registration.update().catch(() => undefined)
+        }
+      })
+      .catch(() => undefined)
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      checkForUpdate()
+    }
+  })
+
+  // Also trigger a quick post-boot update check so newly deployed bundles activate promptly
+  window.setTimeout(checkForUpdate, 2500)
+}
+
+setupFastServiceWorkerUpdates()
+
 const rootEl = document.getElementById('root')
 if (rootEl) {
   try {

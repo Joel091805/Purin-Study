@@ -386,11 +386,6 @@ export function ActiveRecallStage({
       ? quizResolution
       : null
 
-  // Reset per-card response timing when active queue entry changes
-  useEffect(() => {
-    cardShownAtRef.current = Date.now()
-  }, [activeEntryId])
-
   const clearCardDraftState = useCallback(() => {
     abortInFlightExplain()
     if (inputErrorTimerRef.current !== null) {
@@ -420,6 +415,27 @@ export function ActiveRecallStage({
     setExplainError(null)
     setExplainElapsedSec(0)
   }, [abortInFlightExplain])
+
+  // Reset all per-card interactive state & response timing on every queue turn
+  // (including retries where currentConcept.id matches the previous turn, e.g. 1-card decks)
+  useEffect(() => {
+    cardShownAtRef.current = Date.now()
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      setFlippedEntryId(null)
+      clearCardDraftState()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    session.currentIndex,
+    currentConcept?.id,
+    testMode,
+    quizSettings.questionStyle,
+    clearCardDraftState,
+  ])
 
   const resetInteractiveDrafts = useCallback(() => {
     clearJoyfulReaction()
@@ -663,13 +679,17 @@ export function ActiveRecallStage({
     isQaOrImageMode && quizSettings.questionStyle === 'flashcards_only'
   const isTypedQaMode =
     isQaOrImageMode && quizSettings.questionStyle !== 'flashcards_only'
+  const isFillBlanksMode = renderedMode === 'fill_blanks'
 
   const progressivePlan = useMemo(() => {
-    if (!currentConcept || !isTypedQaMode) {
+    if (!currentConcept || (!isTypedQaMode && !isFillBlanksMode)) {
       return { enabled: false, tokens: [] }
     }
     return buildProgressiveAnswerPlan(currentConcept)
-  }, [currentConcept, isTypedQaMode])
+  }, [currentConcept, isFillBlanksMode, isTypedQaMode])
+
+  const isUnifiedFillBlanks = isFillBlanksMode && progressivePlan.enabled
+  const isInlineTypedMode = isTypedQaMode || isUnifiedFillBlanks
 
   const expression: PurinExpression = useMemo(() => {
     if (complete) return 'celebrate'
@@ -1473,10 +1493,10 @@ export function ActiveRecallStage({
     }
   }
 
-  // Auto-focus the typed Q&A input whenever a new unsubmitted card appears
+  // Auto-focus the inline typed input whenever a new unsubmitted card appears
   useEffect(() => {
     if (
-      !isTypedQaMode ||
+      !isInlineTypedMode ||
       activeResolution ||
       session.puddingBreakActive ||
       isEditing ||
@@ -1495,7 +1515,7 @@ export function ActiveRecallStage({
     activeResolution,
     complete,
     isEditing,
-    isTypedQaMode,
+    isInlineTypedMode,
     session.puddingBreakActive,
     settingsOpen,
   ])
@@ -1519,7 +1539,7 @@ export function ActiveRecallStage({
         event.preventDefault()
         if (session.puddingBreakActive) {
           handleContinueAfterBreak()
-        } else if (isTypedQaMode && activeResolution?.isCorrect) {
+        } else if (isInlineTypedMode && activeResolution?.isCorrect) {
           handleAdvanceAfterTypedCorrect()
         } else if (isFlipCardMode && !isFlipped && currentConcept) {
           handleReveal()
@@ -1533,7 +1553,7 @@ export function ActiveRecallStage({
           handleContinueAfterBreak()
           return
         }
-        if (isTypedQaMode && activeResolution?.isCorrect) {
+        if (isInlineTypedMode && activeResolution?.isCorrect) {
           event.preventDefault()
           handleAdvanceAfterTypedCorrect()
           return
@@ -1618,7 +1638,7 @@ export function ActiveRecallStage({
     isEditing,
     isFlipCardMode,
     isFlipped,
-    isTypedQaMode,
+    isInlineTypedMode,
     mcqChoices,
     renderedMode,
     session.puddingBreakActive,
@@ -2284,8 +2304,8 @@ export function ActiveRecallStage({
                 )}
               </header>
 
-              {/* MODE 1B: TYPED ACTIVE RECALL (Q&A / Image Q&A unless Flashcards Only) */}
-              {isTypedQaMode && currentConcept && (
+              {/* MODE 1B / UNIFIED FILL BLANKS: TYPED ACTIVE RECALL WITH PROGRESSIVE SLOTS */}
+              {isInlineTypedMode && currentConcept && (
                 <div
                   style={{
                     flex: '1 1 auto',
@@ -2302,15 +2322,23 @@ export function ActiveRecallStage({
                       className="card-attached-image"
                     />
                   )}
-                  <p className="study-prompt-centered">
-                    {currentConcept.questionPrompt ||
-                      currentConcept.coreTerm ||
-                      'Study Card'}
-                  </p>
+                  {!(
+                    isUnifiedFillBlanks &&
+                    currentConcept.cardFormat === 'cloze'
+                  ) && (
+                    <p className="study-prompt-centered">
+                      {currentConcept.questionPrompt ||
+                        currentConcept.coreTerm ||
+                        'Study Card'}
+                    </p>
+                  )}
 
                   {progressivePlan.enabled ? (
                     <>
-                      <hr className="study-slot-divider" />
+                      {!(
+                        isUnifiedFillBlanks &&
+                        currentConcept.cardFormat === 'cloze'
+                      ) && <hr className="study-slot-divider" />}
                       <div
                         className="study-slot-row"
                         aria-label="Answer slots"
@@ -2531,8 +2559,9 @@ export function ActiveRecallStage({
                 </div>
               )}
 
-              {/* MODE 3: FILL THE BLANKS */}
+              {/* MODE 3: FILL THE BLANKS (Fallback when progressive slots are disabled) */}
               {renderedMode === 'fill_blanks' &&
+                !isUnifiedFillBlanks &&
                 currentConcept &&
                 fillChallenge && (
                   <div
@@ -3025,7 +3054,7 @@ export function ActiveRecallStage({
         </div>
 
         {/* Inline Typing Bar, Slim 3-Pill Helper Strip & Collapsible Explain Drawer */}
-        {isTypedQaMode && currentConcept && (
+        {isInlineTypedMode && currentConcept && (
           <div className="study-typed-controls">
             {!activeResolution && !session.puddingBreakActive && (
               <>
@@ -3200,8 +3229,8 @@ export function ActiveRecallStage({
         )}
         </main>
 
-        {/* Bottom Action Dock (Hidden while actively typing Q&A/Image for clean mobile keyboard clearance) */}
-        {(!isTypedQaMode ||
+        {/* Bottom Action Dock (Hidden while actively typing Q&A/Image/Fill-Blanks for clean mobile keyboard clearance) */}
+        {(!isInlineTypedMode ||
           Boolean(activeResolution) ||
           session.puddingBreakActive) && (
           <footer className="study-dock-inline">
@@ -3215,7 +3244,7 @@ export function ActiveRecallStage({
                 <span>Try Again Later</span>
                 <span className="keycap">Space</span>
               </button>
-            ) : isTypedQaMode ? (
+            ) : isInlineTypedMode ? (
               activeResolution?.isCorrect ? (
                 <button
                   type="button"
