@@ -3,6 +3,8 @@ import type { Concept, Deck, ReviewLog } from '../db/schema'
 import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
 import {
   BeretStamp,
+  PeekingPurinHead,
+  PeekingPurinPaws,
   PuddingMeter,
   PurinCleanRecallBadge,
   PurinPawBadge,
@@ -153,192 +155,214 @@ export function StatsView({
         </div>
       </section>
 
-      {/* Card Mastery Breakdown */}
-      <section className="surface-panel stats-section-card anim-pop-in">
-        <div className="stats-section-header">
-          <h2 className="stats-section-title">Card Mastery Breakdown</h2>
-          <span className="pill-caramel">
-            {allConcepts.length} {allConcepts.length === 1 ? 'card' : 'cards'}
-          </span>
+      {/* Balanced 2-Column Wide Desktop Grid: Card Mastery Breakdown + Deck Mastery Overview */}
+      <div className="stats-panels-grid">
+        {/* Card Mastery Breakdown with Interactive Peeking Purin */}
+        <div className="purin-peeking-card stats-peeking-panel">
+          <div className="peeking-purin-head-layer">
+            <PeekingPurinHead
+              expression={
+                summary.mastered > 0
+                  ? 'celebrate'
+                  : summary.reviewedToday > 0
+                    ? 'streak'
+                    : 'focused'
+              }
+              interactive
+            />
+          </div>
+          <div className="peeking-purin-paws-layer">
+            <PeekingPurinPaws />
+          </div>
+
+          <section className="surface-panel stats-section-card anim-pop-in">
+            <div className="stats-section-header">
+              <h2 className="stats-section-title">Card Mastery Breakdown</h2>
+              <span className="pill-caramel">
+                {allConcepts.length}{' '}
+                {allConcepts.length === 1 ? 'card' : 'cards'}
+              </span>
+            </div>
+
+            <div className="stats-breakdown-list">
+              {(
+                [
+                  {
+                    label: 'New & Learning',
+                    count: summary.learningCount,
+                    tier: 'learning',
+                  },
+                  {
+                    label: 'Familiar',
+                    count: summary.familiarCount,
+                    tier: 'familiar',
+                  },
+                  {
+                    label: 'Mastered',
+                    count: summary.mastered,
+                    tier: 'mastered',
+                  },
+                ] as const
+              ).map((row) => {
+                const pct =
+                  allConcepts.length > 0
+                    ? Math.round((row.count / allConcepts.length) * 100)
+                    : 0
+                return (
+                  <div key={row.label} className="stats-breakdown-row">
+                    <div className="stats-breakdown-meta">
+                      <span className="stats-tier-label">
+                        <span
+                          className="stats-tier-dot"
+                          data-tier={row.tier}
+                          aria-hidden="true"
+                        />
+                        <span>{row.label}</span>
+                      </span>
+                      <span className="stats-mono-metric">
+                        {row.count} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="stability-track stability-track--stats">
+                      <div
+                        className="stability-fill"
+                        data-tier={row.tier}
+                        data-mastered={row.tier === 'mastered' ? 'true' : 'false'}
+                        style={{
+                          width: `${row.count > 0 ? Math.max(4, pct) : 0}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
         </div>
 
-        <div className="stats-breakdown-list">
-          {(
-            [
-              {
-                label: 'New & Learning',
-                count: summary.learningCount,
-                tier: 'learning',
-              },
-              {
-                label: 'Familiar',
-                count: summary.familiarCount,
-                tier: 'familiar',
-              },
-              {
-                label: 'Mastered',
-                count: summary.mastered,
-                tier: 'mastered',
-              },
-            ] as const
-          ).map((row) => {
-            const pct =
-              allConcepts.length > 0
-                ? Math.round((row.count / allConcepts.length) * 100)
-                : 0
-            return (
-              <div key={row.label} className="stats-breakdown-row">
-                <div className="stats-breakdown-meta">
-                  <span className="stats-tier-label">
-                    <span
-                      className="stats-tier-dot"
-                      data-tier={row.tier}
-                      aria-hidden="true"
-                    />
-                    <span>{row.label}</span>
-                  </span>
-                  <span className="stats-mono-metric">
-                    {row.count} ({pct}%)
-                  </span>
-                </div>
-                <div className="stability-track stability-track--stats">
-                  <div
-                    className="stability-fill"
-                    data-tier={row.tier}
-                    data-mastered={row.tier === 'mastered' ? 'true' : 'false'}
-                    style={{
-                      width: `${row.count > 0 ? Math.max(4, pct) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </section>
-
-      {showEmptyOnboarding ? (
-        <section
-          className="surface-panel anim-pop-in"
-          style={{
-            padding: 'var(--space-6)',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 'var(--space-3)',
-          }}
-        >
-          <SleepingPurinMuffin width={160} />
-          <p
+        {showEmptyOnboarding ? (
+          <section
+            className="surface-panel anim-pop-in"
             style={{
-              margin: 0,
-              fontSize: 'var(--text-sm)',
-              color: 'var(--ink-secondary)',
-              maxWidth: '38ch',
+              padding: 'var(--space-6)',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 'var(--space-3)',
             }}
           >
-            Complete your first review session to start tracking progress and
-            daily streaks!
-          </p>
-          <button
-            type="button"
-            className="btn-pudding"
-            onClick={onOpenStudy}
-          >
-            <StudyIcon size={18} />
-            <span>Start Studying</span>
-          </button>
-        </section>
-      ) : (
-        <section className="surface-panel stats-section-card anim-pop-in">
-          <div className="stats-section-header">
-            <h2 className="stats-section-title">Deck Mastery Overview</h2>
-            {reviewLogs.length === 0 && (
-              <button
-                type="button"
-                className="btn-pudding"
-                style={{ minHeight: '38px', padding: '0 var(--space-3)' }}
-                onClick={onOpenStudy}
-              >
-                <StudyIcon size={16} />
-                <span>Start Studying</span>
-              </button>
-            )}
-          </div>
+            <SleepingPurinMuffin width={160} />
+            <p
+              style={{
+                margin: 0,
+                fontSize: 'var(--text-sm)',
+                color: 'var(--ink-secondary)',
+                maxWidth: '38ch',
+              }}
+            >
+              Complete your first review session to start tracking progress and
+              daily streaks!
+            </p>
+            <button
+              type="button"
+              className="btn-pudding"
+              onClick={onOpenStudy}
+            >
+              <StudyIcon size={18} />
+              <span>Start Studying</span>
+            </button>
+          </section>
+        ) : (
+          <section className="surface-panel stats-section-card anim-pop-in">
+            <div className="stats-section-header">
+              <h2 className="stats-section-title">Deck Mastery Overview</h2>
+              {reviewLogs.length === 0 && (
+                <button
+                  type="button"
+                  className="btn-pudding"
+                  style={{ minHeight: '38px', padding: '0 var(--space-3)' }}
+                  onClick={onOpenStudy}
+                >
+                  <StudyIcon size={16} />
+                  <span>Start Studying</span>
+                </button>
+              )}
+            </div>
 
-          <div className="stats-deck-list">
-            {decks.map((deck) => {
-              const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
-              const avg =
-                deckCards.length > 0
-                  ? deckCards.reduce((sum, c) => sum + c.stability, 0) /
-                    deckCards.length
-                  : 0
-              const pct = Math.min(
-                100,
-                Math.round((avg / MASTERY_STABILITY_DAYS) * 100),
-              )
-              const masteredInDeck = deckCards.filter(
-                (c) => c.stability >= MASTERY_STABILITY_DAYS,
-              ).length
-              const tier =
-                pct >= 80 ? 'mastered' : pct >= 30 ? 'familiar' : 'learning'
-
-              const rowContent = (
-                <>
-                  <div className="stats-deck-row-top">
-                    <div className="stats-deck-title-group">
-                      <span
-                        className="deck-folder-dot"
-                        style={{ backgroundColor: deck.colorAccent }}
-                        aria-hidden="true"
-                      />
-                      <span className="stats-deck-name">{deck.title}</span>
-                    </div>
-                    <div className="stats-deck-meta-group">
-                      <span className="stats-mono-metric">
-                        {deckCards.length}{' '}
-                        {deckCards.length === 1 ? 'card' : 'cards'} · {pct}%
-                      </span>
-                      {masteredInDeck > 0 && <BeretStamp size={26} />}
-                    </div>
-                  </div>
-                  <div className="stability-track stability-track--stats">
-                    <div
-                      className="stability-fill"
-                      data-tier={tier}
-                      data-mastered={tier === 'mastered' ? 'true' : 'false'}
-                      style={{
-                        width: `${deckCards.length > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
-                      }}
-                    />
-                  </div>
-                </>
-              )
-
-              if (onOpenDeck) {
-                return (
-                  <button
-                    key={deck.id}
-                    type="button"
-                    className="card-list-row stats-deck-row stats-deck-row--interactive"
-                    onClick={() => onOpenDeck(deck.id)}
-                  >
-                    {rowContent}
-                  </button>
+            <div className="stats-deck-list">
+              {decks.map((deck) => {
+                const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
+                const avg =
+                  deckCards.length > 0
+                    ? deckCards.reduce((sum, c) => sum + c.stability, 0) /
+                      deckCards.length
+                    : 0
+                const pct = Math.min(
+                  100,
+                  Math.round((avg / MASTERY_STABILITY_DAYS) * 100),
                 )
-              }
+                const masteredInDeck = deckCards.filter(
+                  (c) => c.stability >= MASTERY_STABILITY_DAYS,
+                ).length
+                const tier =
+                  pct >= 80 ? 'mastered' : pct >= 30 ? 'familiar' : 'learning'
 
-              return (
-                <div key={deck.id} className="card-list-row stats-deck-row">
-                  {rowContent}
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      )}
+                const rowContent = (
+                  <>
+                    <div className="stats-deck-row-top">
+                      <div className="stats-deck-title-group">
+                        <span
+                          className="deck-folder-dot"
+                          style={{ backgroundColor: deck.colorAccent }}
+                          aria-hidden="true"
+                        />
+                        <span className="stats-deck-name">{deck.title}</span>
+                      </div>
+                      <div className="stats-deck-meta-group">
+                        <span className="stats-mono-metric">
+                          {deckCards.length}{' '}
+                          {deckCards.length === 1 ? 'card' : 'cards'} · {pct}%
+                        </span>
+                        {masteredInDeck > 0 && <BeretStamp size={26} />}
+                      </div>
+                    </div>
+                    <div className="stability-track stability-track--stats">
+                      <div
+                        className="stability-fill"
+                        data-tier={tier}
+                        data-mastered={tier === 'mastered' ? 'true' : 'false'}
+                        style={{
+                          width: `${deckCards.length > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
+                        }}
+                      />
+                    </div>
+                  </>
+                )
+
+                if (onOpenDeck) {
+                  return (
+                    <button
+                      key={deck.id}
+                      type="button"
+                      className="card-list-row stats-deck-row stats-deck-row--interactive"
+                      onClick={() => onOpenDeck(deck.id)}
+                    >
+                      {rowContent}
+                    </button>
+                  )
+                }
+
+                return (
+                  <div key={deck.id} className="card-list-row stats-deck-row">
+                    {rowContent}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
+      </div>
     </main>
   )
 }

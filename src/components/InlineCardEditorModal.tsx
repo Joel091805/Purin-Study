@@ -76,7 +76,7 @@ export function InlineCardEditorModal({
           </h2>
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon--ghost"
             onClick={onClose}
             aria-label="Close editor"
           >

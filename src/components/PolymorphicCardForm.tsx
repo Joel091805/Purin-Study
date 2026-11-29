@@ -1288,7 +1288,7 @@ export function PolymorphicCardForm({
         }}
       >
         {onCancel && (
-          <button type="button" className="btn-stationery" onClick={onCancel}>
+          <button type="button" className="btn-ghost" onClick={onCancel}>
             Cancel
           </button>
         )}

@@ -183,7 +183,7 @@ export function ShareDeckModal({
 
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon--ghost"
             onClick={onClose}
             aria-label="Close Share Deck Code"
           >
@@ -236,7 +236,7 @@ export function ShareDeckModal({
             >
               <button
                 type="button"
-                className="btn-stationery"
+                className="btn-ghost"
                 onClick={onClose}
               >
                 Cancel

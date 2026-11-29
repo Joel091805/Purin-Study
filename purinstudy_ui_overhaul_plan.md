@@ -59,6 +59,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.2** | **Shell, Above-the-Fold Home & Deck Detail** | Consolidate the top bar into a Brand Header + unified Settings Drawer; put Decks above the fold on Desktop & iPhone 13 with a tappable Purin companion; move `+ New Deck` to a modal; fix Deck Detail layout & add card search. |
 | **Phase 6.3** | **Expressive Study Stage, Boss Round & Add Cards** | Add live reactive Purin animations during study, fit Weekly Boss Round into 1 viewport, polish Stats KPIs, and refine Add Cards / Import File + iPhone safe-area spacing. |
 | **Phase 6.4** | **Full-App QA & Stress-Testing Pass** | Systematic end-to-end verification across Desktop Chrome and iPhone 13 Safari PWA covering all 7 test modes, verbatim/AI imports, offline mode, sync, and deck sharing. |
+| **Phase 6.5** | **Desktop Sidebar Workspace, 3-Tier Buttons & UX Law Overhaul** | Upgrade desktop (`>= 1024px`) to a full-viewport 2-column sidebar workspace, enforce a strict 3-tier button hierarchy, add Gizmo-style empty-deck instant actions, fix zero-state progress bars, collapse Active Recall into 1 unified top bar, and balance Stats into a 2-column wide layout. |
 
 ---
 
@@ -334,6 +335,48 @@ Execute a full, structured test pass across **Windows Desktop (Chrome)** and **i
 | **Deck Management** | Card search filters 106 cards instantly; Rename, Reset Progress, Clear Cards, Delete Deck, and inline Edit (`E`) work cleanly | [ ] | [ ] |
 | **Cloud & Sharing** | Google Sign-In works on both devices; `Networking 2` stays at 6 unique cards after sync; `?deck=XXXXXX` clones cleanly on a fresh/incognito device | [ ] | [ ] |
 | **Offline Resilience** | Airplane Mode boot from Home Screen icon loads cached app + decks + study sessions with zero errors | [ ] | [ ] |
+
+---
+
+## Phase 6.5 — Desktop Full-Screen Sidebar Workspace, 3-Tier Button Hierarchy & UX Law Overhaul *(Completed)*
+
+### Objective
+Apply Jakob's Law, Von Restorff Effect, Hick's Law, Fitts's Law, and Law of Proximity to eliminate cramped desktop side margins, noisy button chrome, dead empty states, and stacked study headers—while preserving Pompompurin's tactile Japanese stationery soul and mobile `< 1024px` bottom-tab ergonomics for iPhone 13.
+
+### Target Files
+* `src/App.tsx`
+* `src/components/StudyHub.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/components/ActiveRecallStage.tsx`
+* `src/components/AddCardsWorkspace.tsx`
+* `src/components/FileImportTab.tsx`
+* `src/components/StatsView.tsx`
+* `src/components/SettingsDrawerModal.tsx`
+* `src/components/NewDeckModal.tsx`
+* `src/components/BossRoundStage.tsx`
+* `src/assets/purin/PuddingMeter.tsx`
+* `src/styles/primitives.css`
+
+### Implemented Specifications
+1. **Full-Screen Desktop Sidebar Shell (`>= 1024px`):**
+   * Replaced the centered `1080px` single-column layout and desktop top header with a full-viewport 2-column grid (`.purin-shell--workspace`: `256px` sticky `.purin-sidebar` + `minmax(0, 1fr)` `.purin-main-canvas`).
+   * Sidebar houses the clickable `PurinBrandMark` + `Purin Study` brand, Primary Nav (`Home`, `Daily Review` with live due pill, `Boss Round` when library `>= 4` cards, `Stats`), 1-click **Decks** switcher with ghost `+` trigger and subtle due pills, and a pinned bottom utility rail (Theme, Sound, Settings & Account with matcha status dot).
+   * Main canvas flows fluidly (`padding: 28px clamp(24px, 3vw, 44px) 44px`, deck grid `repeat(auto-fill, minmax(280px, 1fr))`) while `< 1024px` preserves the compact top bar and `< 768px` fixed bottom nav for iPhone 13.
+2. **Strict 3-Tier Button Hierarchy (Von Restorff Effect):**
+   * **Tier 1 (`.btn-pudding`, max 1 per screen/modal):** Solid Custard Gold (`#F6C445`) + `2px solid var(--border-ink-color)` + `0 4px 0` hard offset shadow.
+   * **Tier 2 (`.btn-stationery`, `.mode-switcher-pill`):** Vanilla cardstock + `1.5px solid var(--border-caramel)` + no hard offset shadow; hover shifts to `var(--custard-tint)` with `var(--border-ink-color)`.
+   * **Tier 3 (`.btn-ghost`, `.btn-icon--ghost`):** No border, no drop shadow, soft `var(--custard-tint)` hover pill (`Cancel`, `← All Decks`, `← Back to Deck`, `Manage ▾`, modal `X` buttons, card edit/delete icons, `Settings` gear, and study top-bar utilities).
+3. **Purged AI-Card Patterns, Zero-State Progress Bar Fix & Empty-Deck Instant Actions:**
+   * Exported `PuddingMeterTrack` (`src/assets/purin/PuddingMeter.tsx`) and `.pudding-fill[data-empty="true"]` / `.pudding-meter-fill[data-empty="true"]` (`width: 0; opacity: 0;`) so 0% bars render genuinely empty across Home, Study, and Boss Round.
+   * Replaced the desktop bottom `Weekly Boss Round` card on `StudyHub` with sidebar access and kept a slim 1-line subtitle-free `.boss-round-mobile-strip` on `< 1024px`.
+   * Upgraded empty decks in `DeckDetailView` to remove redundant `Empty deck` badges and mount an inline **Quick Card** form + **Drop a Reviewer / Notes File** trigger (jumping directly to `AddCardsWorkspace` `Import File` tab); anchored `+ Add Cards` to the far right (`margin-left: auto` at `>= 768px`) on populated decks.
+   * Collapsed `AddCardsWorkspace` header to one line (`Add Cards · <DeckName>`) and hid the empty `Recently Added` column until `>= 1` card is added in the session.
+   * Harmonized `SettingsDrawerModal` Quick Preferences tiles with explicit right-side `Day`/`Night` and `On`/`Off` pills and removed filler subtitles across all 3 tabs.
+4. **Single-Bar Distraction-Free Study Stage (Hick's Law):**
+   * Collapsed 3 stacked study header rows into one sleek centered `.study-unified-topbar` (`max-width: 760px`): ghost `X` left, slim `PuddingMeterTrack` + compact `0/N` counter center, and compact `Mode ▾` pill + ghost `Settings`, audio, and theme toggles right.
+   * Tightened desktop vertical centering (`.study-focus-column`, `justify-content: center; gap: 20px;`) to eliminate vertical voids between the card and action dock.
+5. **Balanced Dense Stats View:**
+   * Bumped KPI metrics (`.stat-kpi-value`) to `1.85rem` (`font-weight: 900`), added interactive `PeekingPurinHead` + `PeekingPurinPaws` over **Card Mastery Breakdown**, and placed **Card Mastery Breakdown** + **Deck Mastery Overview** side-by-side in a 2-column `.stats-panels-grid` on wide desktop (`>= 1100px`).
 
 ---
 

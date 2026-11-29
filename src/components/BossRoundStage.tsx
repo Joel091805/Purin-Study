@@ -26,7 +26,7 @@ import {
   MoonIcon,
   PeekingPurinHead,
   PeekingPurinPaws,
-  PuddingMeter,
+  PuddingMeterTrack,
   ResetIcon,
   SleepingPurinMuffin,
   SparklesIcon,
@@ -301,7 +301,7 @@ export function BossRoundStage({
       <header className="purin-top-chrome purin-top-chrome--study purin-top-chrome--boss">
         <button
           type="button"
-          className="btn-icon btn-icon--compact"
+          className="btn-icon--ghost"
           onClick={() => {
             abortRef.current?.abort()
             onClose()
@@ -331,13 +331,13 @@ export function BossRoundStage({
           <span>Weekly Boss Round</span>
         </span>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <button
             type="button"
-            className="btn-icon btn-icon--compact"
+            className="btn-icon--ghost"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute study chimes' : 'Mute study chimes'}
-            aria-pressed={muted}
+            aria-pressed={!muted}
             title={muted ? 'Sound Muted' : 'Sound On'}
           >
             {muted ? <VolumeOffIcon size={17} /> : <VolumeOnIcon size={17} />}
@@ -345,7 +345,7 @@ export function BossRoundStage({
 
           <button
             type="button"
-            className="btn-icon btn-icon--compact"
+            className="btn-icon--ghost"
             onClick={onToggleTheme}
             aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
             title={theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'}
@@ -570,18 +570,13 @@ export function BossRoundStage({
                 </span>
               </div>
 
-              <div
-                className="pudding-meter-bar"
-                aria-label={`Boss Round progress ${progressPct}%`}
-              >
-                <div className="pudding-track pudding-track--compact">
-                  <div
-                    className="pudding-fill"
-                    style={{ width: `${Math.max(4, progressPct)}%` }}
-                  />
-                </div>
-                <PuddingMeter wobbleKey={wobbleKey} size={26} />
-              </div>
+              <PuddingMeterTrack
+                progressPct={progressPct}
+                wobbleKey={wobbleKey}
+                size={26}
+                compact
+                ariaLabel={`Boss Round progress ${progressPct}%`}
+              />
             </div>
 
             {/* Scenario MCQ Card with Peeking Purin ("Paws Over the Border") */}

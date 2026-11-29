@@ -14,14 +14,13 @@ import {
   PeekingPurinHead,
   PeekingPurinPaws,
   PlusIcon,
-  PuddingMeter,
+  PuddingMeterTrack,
   PurinPawBadge,
   SleepingPurinMuffin,
   StudyIcon,
   TrashIcon,
   type PurinExpression,
 } from '../assets/purin'
-import { NewDeckModal } from './NewDeckModal'
 
 interface StudyHubProps {
   decks: Deck[]
@@ -30,6 +29,7 @@ interface StudyHubProps {
   onOpenDeck: (deckId: string) => void
   onReviewDueCards: () => void
   onStartBossRound: () => void
+  onOpenNewDeck: () => void
 }
 
 interface DeckStats {
@@ -78,9 +78,9 @@ export function StudyHub({
   onOpenDeck,
   onReviewDueCards,
   onStartBossRound,
+  onOpenNewDeck,
 }: StudyHubProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
-  const [showNewDeckModal, setShowNewDeckModal] = useState(false)
   const [deckToDelete, setDeckToDelete] = useState<Deck | null>(null)
   const [deletingDeck, setDeletingDeck] = useState(false)
 
@@ -234,18 +234,14 @@ export function StudyHub({
               </span>
             </div>
 
-            <div
-              className="pudding-meter-bar daily-strip-meter"
-              aria-label={`Daily study progress ${dailyProgressPct}%`}
-            >
-              <div className="pudding-track pudding-track--compact">
-                <div
-                  className="pudding-fill"
-                  style={{ width: `${Math.max(4, dailyProgressPct)}%` }}
-                />
-              </div>
-              <PuddingMeter wobbleKey={todayReviews} size={26} />
-            </div>
+            <PuddingMeterTrack
+              progressPct={dailyProgressPct}
+              wobbleKey={todayReviews}
+              size={26}
+              compact
+              className="daily-strip-meter"
+              ariaLabel={`Daily study progress ${dailyProgressPct}%`}
+            />
           </div>
 
           {totalDue > 0 && (
@@ -283,7 +279,7 @@ export function StudyHub({
             className="btn-stationery btn-compact-action"
             onClick={() => {
               triggerHaptic('light')
-              setShowNewDeckModal(true)
+              onOpenNewDeck()
             }}
           >
             <PlusIcon size={16} />
@@ -329,7 +325,7 @@ export function StudyHub({
             <button
               type="button"
               className="btn-pudding"
-              onClick={() => setShowNewDeckModal(true)}
+              onClick={() => onOpenNewDeck()}
             >
               <PlusIcon size={18} />
               <span>Create Your First Deck</span>
@@ -415,15 +411,14 @@ export function StudyHub({
                             marginTop: 'var(--space-2)',
                           }}
                         >
-                          {stats.totalCount === 0 ? (
-                            <span className="pill-caramel">Empty</span>
-                          ) : stats.dueCount > 0 ? (
-                            <span className="pill-apricot">
-                              {stats.dueCount} due
-                            </span>
-                          ) : (
-                            <span className="pill-matcha">All caught up</span>
-                          )}
+                          {stats.totalCount > 0 &&
+                            (stats.dueCount > 0 ? (
+                              <span className="pill-apricot">
+                                {stats.dueCount} due
+                              </span>
+                            ) : (
+                              <span className="pill-matcha">All caught up</span>
+                            ))}
 
                           <span className="pill-caramel">
                             {stats.totalCount}{' '}
@@ -489,83 +484,38 @@ export function StudyHub({
         )}
       </section>
 
-      {/* Secondary Weekly Boss Round Card (Demoted Below Decks) */}
+      {/* Mobile/Tablet Slim 1-Line Boss Round Strip (hidden on desktop >= 1024px; lives in left sidebar) */}
       {bossRoundEligible && (
         <section
-          className="surface-panel boss-round-secondary anim-pop-in"
+          className="surface-panel boss-round-mobile-strip anim-pop-in"
           aria-label="Weekly Boss Round"
         >
-          <div className="boss-round-secondary-info">
-            <span className="boss-round-crown-badge" aria-hidden="true">
-              <CrownIcon size={18} />
-            </span>
-            <div style={{ minWidth: 0 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: 'var(--space-2)',
-                }}
-              >
-                <h2
-                  style={{
-                    margin: 0,
-                    fontFamily: 'var(--font-display)',
-                    fontWeight: 900,
-                    fontSize: 'var(--text-base)',
-                    lineHeight: 'var(--leading-tight)',
-                  }}
-                >
-                  Weekly Boss Round
-                </h2>
-                {targetedWeakSpots > 0 ? (
-                  <span className="pill-apricot">
-                    {targetedWeakSpots}{' '}
-                    {targetedWeakSpots === 1 ? 'weak spot' : 'weak spots'}
-                  </span>
-                ) : (
-                  <span className="pill-caramel">
-                    {bossTargetCount} cards
-                  </span>
-                )}
-              </div>
-              <p
-                style={{
-                  margin: '3px 0 0',
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--ink-secondary)',
-                  lineHeight: 'var(--leading-snug)',
-                }}
-              >
-                {bossTargetCount}-card mixed challenge
-              </p>
-            </div>
+          <div className="boss-round-mobile-leading">
+            <CrownIcon size={17} />
+            <span className="boss-round-mobile-title">Boss Round</span>
+            {targetedWeakSpots > 0 ? (
+              <span className="pill-apricot">
+                {targetedWeakSpots} weak
+              </span>
+            ) : (
+              <span className="pill-caramel">
+                {bossTargetCount} cards
+              </span>
+            )}
           </div>
 
           <button
             type="button"
-            className="btn-stationery boss-round-start-btn"
+            className="btn-stationery"
+            style={{ minHeight: '36px', padding: '0 14px', fontSize: 'var(--text-xs)', flexShrink: 0 }}
             onClick={() => {
               triggerHaptic('medium')
               onStartBossRound()
             }}
           >
-            <CrownIcon size={16} />
-            <span>Start Boss Round</span>
+            <span>Start</span>
           </button>
         </section>
-      )}
-
-      {/* Modal New Deck Creator */}
-      {showNewDeckModal && (
-        <NewDeckModal
-          onClose={() => setShowNewDeckModal(false)}
-          onCreated={(deckId) => {
-            setShowNewDeckModal(false)
-            onOpenDeck(deckId)
-          }}
-        />
       )}
 
       {/* Quick Delete Deck Confirmation Dialog */}
@@ -621,7 +571,7 @@ export function StudyHub({
             >
               <button
                 type="button"
-                className="btn-stationery"
+                className="btn-ghost"
                 disabled={deletingDeck}
                 onClick={() => setDeckToDelete(null)}
               >

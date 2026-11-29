@@ -17,7 +17,7 @@ import {
 } from './PolymorphicCardForm'
 import { StationeryBackdrop } from './StationeryBackdrop'
 
-type AddCardTab = 'quick' | 'highlight' | 'bulk' | 'import'
+export type AddCardTab = 'quick' | 'highlight' | 'bulk' | 'import'
 
 const ADD_CARD_TABS: ReadonlyArray<{ id: AddCardTab; label: string }> = [
   { id: 'quick', label: 'Quick Card' },
@@ -32,6 +32,7 @@ Photosynthesis\tProcess by which plants convert light energy into chemical energ
 
 interface AddCardsWorkspaceProps {
   deck: Deck
+  initialTab?: AddCardTab
   initialTestMode?: TestMode
   onSelectMode?: (mode: TestMode) => void
   onClose: () => void
@@ -39,11 +40,12 @@ interface AddCardsWorkspaceProps {
 
 export function AddCardsWorkspace({
   deck,
+  initialTab = 'quick',
   initialTestMode = DEFAULT_TEST_MODE,
   onSelectMode,
   onClose,
 }: AddCardsWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<AddCardTab>('quick')
+  const [activeTab, setActiveTab] = useState<AddCardTab>(initialTab)
   const [bulkText, setBulkText] = useState('')
   const [savingBulk, setSavingBulk] = useState(false)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
@@ -149,40 +151,21 @@ export function AddCardsWorkspace({
           >
             <button
               type="button"
-              className="btn-stationery"
-              style={{ minHeight: '42px', flexShrink: 0 }}
+              className="btn-ghost"
+              style={{ flexShrink: 0 }}
               onClick={onClose}
             >
               <span aria-hidden="true">←</span>
               <span>Back to Deck</span>
             </button>
 
-            <div style={{ minWidth: 0 }}>
-              <h1
-                id="add-cards-workspace-title"
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-xl)',
-                  lineHeight: 'var(--leading-tight)',
-                }}
-              >
-                Add Cards
-              </h1>
-              <p
-                style={{
-                  margin: '2px 0 0',
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--ink-secondary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                Adding to <strong>{deck.title}</strong>
-              </p>
-            </div>
+            <h1 id="add-cards-workspace-title" className="workspace-title-inline">
+              <span>Add Cards</span>
+              <span className="workspace-title-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="workspace-title-deck">{deck.title}</span>
+            </h1>
           </div>
 
           {toastMessage && (
@@ -224,8 +207,10 @@ export function AddCardsWorkspace({
           </div>
         </div>
 
-        {/* Main Responsive Workspace Grid (Editor + Live Recently Added List) */}
-        <div className="workspace-grid">
+        {/* Main Responsive Workspace Grid (Single centered column until >= 1 card is added) */}
+        <div
+          className={`workspace-grid${sessionAdded.length === 0 ? ' workspace-grid--single' : ''}`}
+        >
           {/* Left / Primary Authoring Column */}
           <section aria-label="Card editor">
             {activeTab === 'quick' && (
@@ -379,44 +364,33 @@ export function AddCardsWorkspace({
             )}
           </section>
 
-          {/* Right / Bottom Live Session Feed: Recently Added in This Session */}
-          <aside
-            className="surface-panel workspace-recent-panel"
-            aria-label="Recently added in this session"
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 'var(--space-2)',
-              }}
+          {/* Right / Bottom Live Session Feed: Revealed smoothly once >= 1 card is added */}
+          {sessionAdded.length > 0 && (
+            <aside
+              className="surface-panel workspace-recent-panel anim-pop-in"
+              aria-label="Recently added in this session"
             >
-              <h2
+              <div
                 style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-base)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-2)',
                 }}
               >
-                Recently Added in This Session
-              </h2>
-              <span className="pill-caramel">{sessionAdded.length}</span>
-            </div>
+                <h2
+                  style={{
+                    margin: 0,
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 900,
+                    fontSize: 'var(--text-base)',
+                  }}
+                >
+                  Recently Added
+                </h2>
+                <span className="pill-caramel">{sessionAdded.length}</span>
+              </div>
 
-            {sessionAdded.length === 0 ? (
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--ink-secondary)',
-                  lineHeight: 'var(--leading-relaxed)',
-                }}
-              >
-                New cards appear here.
-              </p>
-            ) : (
               <div
                 style={{
                   display: 'flex',
@@ -472,7 +446,7 @@ export function AddCardsWorkspace({
 
                       <button
                         type="button"
-                        className="btn-icon"
+                        className="btn-icon--ghost"
                         style={{
                           width: '32px',
                           height: '32px',
@@ -488,8 +462,8 @@ export function AddCardsWorkspace({
                   )
                 })}
               </div>
-            )}
-          </aside>
+            </aside>
+          )}
         </div>
       </div>
     </div>

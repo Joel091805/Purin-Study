@@ -32,6 +32,7 @@ import {
 import { ActiveRecallStage } from './components/ActiveRecallStage'
 import { BossRoundStage } from './components/BossRoundStage'
 import { DeckDetailView } from './components/DeckDetailView'
+import { NewDeckModal } from './components/NewDeckModal'
 import { PurinIntroSplash } from './components/PurinIntroSplash'
 import {
   SettingsDrawerModal,
@@ -40,17 +41,20 @@ import {
 import { StationeryBackdrop } from './components/StationeryBackdrop'
 import { StudyHub } from './components/StudyHub'
 import { StatsView } from './components/StatsView'
-import { hasApiKey } from './ai'
+import { BOSS_ROUND_MIN_LIBRARY_CARDS, hasApiKey } from './ai'
 import {
   CloseIcon,
   CloudSyncIcon,
+  CrownIcon,
   DecksIcon,
   DownloadIcon,
   MoonIcon,
+  PlusIcon,
   PurinBrandMark,
   SettingsIcon,
   ShareIcon,
   StatsIcon,
+  StudyIcon,
   SunIcon,
   VolumeOffIcon,
   VolumeOnIcon,
@@ -107,6 +111,8 @@ function App() {
   const [aiKeySaved, setAiKeySaved] = useState<boolean>(() => hasApiKey())
   const [cloudSignedIn, setCloudSignedIn] = useState(false)
   const [bossRoundOpen, setBossRoundOpen] = useState(false)
+  const [showNewDeckModal, setShowNewDeckModal] = useState(false)
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
   const [initialShareParam] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null
     try {
@@ -140,6 +146,14 @@ function App() {
   useEffect(() => {
     applyTheme(theme)
   }, [theme])
+
+  // Keep sidebar due counts fresh every minute
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 60_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   // Tag document platform ('native' vs 'web') for Capacitor WebView styling/diagnostics
   useEffect(() => {
@@ -257,6 +271,21 @@ function App() {
     if (!selectedDeck || !allConcepts) return []
     return allConcepts.filter((c) => c.deckId === selectedDeck.id)
   }, [allConcepts, selectedDeck])
+
+  const { totalDue, dueByDeckId } = useMemo(() => {
+    const map = new Map<string, number>()
+    let dueSum = 0
+    for (const c of allConcepts ?? []) {
+      if (c.due <= nowMs) {
+        dueSum++
+        map.set(c.deckId, (map.get(c.deckId) ?? 0) + 1)
+      }
+    }
+    return { totalDue: dueSum, dueByDeckId: map }
+  }, [allConcepts, nowMs])
+
+  const bossRoundEligible =
+    (allConcepts?.length ?? 0) >= BOSS_ROUND_MIN_LIBRARY_CARDS
 
   const overlayTarget = useMemo<{
     key: string
@@ -404,72 +433,11 @@ function App() {
     )
   }
 
-  // Full-Screen Study Overlay (never an empty Study tab dead-end)
+  // Full-Screen Study Overlay (Single-Bar Distraction-Free Stage)
   if (overlayTarget) {
     return (
       <div className="bg-paper-grain purin-shell study-overlay-shell">
         <StationeryBackdrop />
-        <header className="purin-top-chrome purin-top-chrome--study">
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => setStudyOverlay(null)}
-            aria-label="Exit study session"
-            title="Exit study session"
-          >
-            <CloseIcon />
-          </button>
-
-          <span
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-base)',
-              color: 'var(--ink-primary)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              minWidth: 0,
-            }}
-          >
-            {overlayTarget.deck.title}
-          </span>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-              flexShrink: 0,
-            }}
-          >
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={handleToggleMute}
-              aria-label={muted ? 'Unmute study chimes' : 'Mute study chimes'}
-              aria-pressed={muted}
-              title={muted ? 'Sound Muted' : 'Sound On'}
-            >
-              {muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
-            </button>
-
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() =>
-                setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
-              }
-              aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
-              title={
-                theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'
-              }
-            >
-              {theme === 'light' ? <MoonIcon /> : <SunIcon />}
-            </button>
-          </div>
-        </header>
-
         <ActiveRecallStage
           key={overlayTarget.key}
           deck={overlayTarget.deck}
@@ -480,6 +448,12 @@ function App() {
           quizSettings={quizSettings}
           onUpdateQuizSettings={handleUpdateQuizSettings}
           onOpenAiSettings={() => setSettingsDrawerTab('ai')}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          theme={theme}
+          onToggleTheme={() =>
+            setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+          }
           onClose={() => setStudyOverlay(null)}
         />
         {settingsDrawerTab && (
@@ -509,12 +483,196 @@ function App() {
   }
 
   const hasAccountStatus = cloudSignedIn || aiKeySaved
+  const settingsTooltip =
+    cloudSignedIn && aiKeySaved
+      ? 'Settings (Cloud Sync & AI Key active)'
+      : cloudSignedIn
+        ? 'Settings (Cloud Sync active)'
+        : aiKeySaved
+          ? 'Settings (AI Key configured)'
+          : 'Settings, Backup & Account'
 
   return (
-    <div className="bg-paper-grain purin-shell">
+    <div className="bg-paper-grain purin-shell purin-shell--workspace">
       <StationeryBackdrop />
 
-      {/* Consolidated 3-Zone Top Chrome (max-width: 1080px, CLS = 0) */}
+      {/* Desktop Persistent Left Sidebar (256px, visible >= 1024px) */}
+      <aside className="purin-sidebar" aria-label="Workspace navigation">
+        <div className="sidebar-brand-row">
+          <button
+            type="button"
+            className="purin-brand-btn"
+            onClick={() => handleSelectTab('decks')}
+            aria-label="Purin Study home"
+          >
+            <PurinBrandMark size={30} />
+            <span className="purin-brand-title">Purin Study</span>
+          </button>
+        </div>
+
+        <nav className="sidebar-nav-group" aria-label="Primary navigation">
+          <button
+            type="button"
+            className="sidebar-nav-item"
+            data-active={activeTab === 'decks' && !selectedDeckId ? 'true' : 'false'}
+            onClick={() => handleSelectTab('decks')}
+          >
+            <span className="sidebar-nav-item-label">
+              <DecksIcon size={17} />
+              <span>Home</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="sidebar-nav-item"
+            disabled={(allConcepts?.length ?? 0) === 0}
+            onClick={() => handleLaunchDailyReview()}
+          >
+            <span className="sidebar-nav-item-label">
+              <StudyIcon size={17} />
+              <span>Daily Review</span>
+            </span>
+            {totalDue > 0 && (
+              <span className="sidebar-due-pill">{totalDue}</span>
+            )}
+          </button>
+
+          {bossRoundEligible && (
+            <button
+              type="button"
+              className="sidebar-nav-item"
+              onClick={() => {
+                triggerHaptic('medium')
+                setBossRoundOpen(true)
+              }}
+            >
+              <span className="sidebar-nav-item-label">
+                <CrownIcon size={17} />
+                <span>Boss Round</span>
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="sidebar-nav-item"
+            data-active={activeTab === 'stats' ? 'true' : 'false'}
+            onClick={() => handleSelectTab('stats')}
+          >
+            <span className="sidebar-nav-item-label">
+              <StatsIcon size={17} />
+              <span>Stats</span>
+            </span>
+          </button>
+        </nav>
+
+        {/* Your Decks — 1-click switching per Fitts's Law */}
+        <section className="sidebar-decks-section" aria-label="Your decks">
+          <div className="sidebar-decks-header">
+            <span className="sidebar-section-label">Decks</span>
+            <button
+              type="button"
+              className="btn-icon--ghost"
+              style={{ width: '28px', height: '28px', minWidth: '28px' }}
+              aria-label="Create new deck"
+              title="New Deck"
+              onClick={() => {
+                triggerHaptic('light')
+                setShowNewDeckModal(true)
+              }}
+            >
+              <PlusIcon size={15} />
+            </button>
+          </div>
+
+          <div className="sidebar-decks-list">
+            {decks && decks.length > 0 ? (
+              decks.map((deck) => {
+                const deckDue = dueByDeckId.get(deck.id) ?? 0
+                const isSelected =
+                  activeTab === 'decks' && selectedDeckId === deck.id
+                return (
+                  <button
+                    key={deck.id}
+                    type="button"
+                    className="sidebar-deck-item"
+                    data-active={isSelected ? 'true' : 'false'}
+                    title={deck.title}
+                    onClick={() => {
+                      triggerHaptic('light')
+                      setActiveTab('decks')
+                      setSelectedDeckId(deck.id)
+                    }}
+                  >
+                    <span className="sidebar-deck-leading">
+                      <span
+                        className="deck-folder-dot"
+                        style={{ backgroundColor: deck.colorAccent || '#F6C445' }}
+                        aria-hidden="true"
+                      />
+                      <span className="sidebar-deck-title">{deck.title}</span>
+                    </span>
+                    {deckDue > 0 && (
+                      <span className="sidebar-due-pill sidebar-due-pill--subtle">
+                        {deckDue}
+                      </span>
+                    )}
+                  </button>
+                )
+              })
+            ) : (
+              <p className="sidebar-empty-hint">No decks yet</p>
+            )}
+          </div>
+        </section>
+
+        {/* Pinned Bottom Utility Rail */}
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="btn-icon--ghost"
+            onClick={() => {
+              triggerHaptic('light')
+              setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+            }}
+            aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
+            title={theme === 'light' ? 'Switch to Night Caramel' : 'Switch to Day Custard'}
+          >
+            {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
+          </button>
+
+          <button
+            type="button"
+            className="btn-icon--ghost"
+            onClick={handleToggleMute}
+            aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+            aria-pressed={!muted}
+            title={muted ? 'Sound Muted' : 'Sound On'}
+          >
+            {muted ? <VolumeOffIcon size={17} /> : <VolumeOnIcon size={17} />}
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost sidebar-settings-btn"
+            onClick={() => {
+              triggerHaptic('light')
+              setSettingsDrawerTab('share')
+            }}
+            aria-label="Open Settings and Account"
+            title={settingsTooltip}
+          >
+            <SettingsIcon size={17} />
+            <span>Settings</span>
+            {hasAccountStatus && (
+              <span className="sidebar-settings-dot" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile / Tablet Top Chrome (hidden on Desktop >= 1024px) */}
       <header className="purin-top-chrome purin-top-chrome--main">
         <div className="purin-header-left">
           <button
@@ -528,7 +686,7 @@ function App() {
           </button>
         </div>
 
-        {/* Center: Desktop 2-Tab Segmented Switcher (Decks | Stats) */}
+        {/* Center: Tablet 2-Tab Segmented Switcher (768px–1023px) */}
         <nav
           className="folder-tabs purin-desktop-nav purin-header-center"
           aria-label="Primary navigation"
@@ -547,7 +705,7 @@ function App() {
           ))}
         </nav>
 
-        {/* Right: Single Tactile Settings / Account Trigger */}
+        {/* Right: Single Ghost Settings / Account Trigger */}
         <div className="purin-header-right">
           <button
             type="button"
@@ -557,15 +715,7 @@ function App() {
               setSettingsDrawerTab('share')
             }}
             aria-label="Open Settings and Account"
-            title={
-              cloudSignedIn && aiKeySaved
-                ? 'Settings (Cloud Sync & AI Key active)'
-                : cloudSignedIn
-                  ? 'Settings (Cloud Sync active)'
-                  : aiKeySaved
-                    ? 'Settings (AI Key configured)'
-                    : 'Settings, Backup & Account'
-            }
+            title={settingsTooltip}
           >
             <SettingsIcon size={18} />
             <span className="settings-trigger-label">Settings</span>
@@ -576,53 +726,56 @@ function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      {isLoading ? (
-        <main
-          className="purin-stage"
-          style={{ justifyContent: 'center', alignItems: 'center' }}
-        >
-          <div className="pill-caramel">Preparing your study desk...</div>
-        </main>
-      ) : activeTab === 'decks' ? (
-        selectedDeck ? (
-          <DeckDetailView
-            deck={selectedDeck}
-            concepts={selectedDeckConcepts}
-            quizSettings={quizSettings}
-            onUpdateQuizSettings={handleUpdateQuizSettings}
-            onBack={() => setSelectedDeckId(null)}
-            onStudyNow={(mode, focusConceptId) =>
-              handleLaunchDeckStudy(selectedDeck.id, mode, focusConceptId)
-            }
-            onOpenAiSettings={() => setSettingsDrawerTab('ai')}
-            onOpenBackupSync={() => setSettingsDrawerTab('cloud')}
-          />
+      {/* Full-Bleed Fluid Main Canvas */}
+      <div className="purin-main-canvas">
+        {isLoading ? (
+          <main
+            className="purin-stage"
+            style={{ justifyContent: 'center', alignItems: 'center' }}
+          >
+            <div className="pill-caramel">Preparing your study desk...</div>
+          </main>
+        ) : activeTab === 'decks' ? (
+          selectedDeck ? (
+            <DeckDetailView
+              deck={selectedDeck}
+              concepts={selectedDeckConcepts}
+              quizSettings={quizSettings}
+              onUpdateQuizSettings={handleUpdateQuizSettings}
+              onBack={() => setSelectedDeckId(null)}
+              onStudyNow={(mode, focusConceptId) =>
+                handleLaunchDeckStudy(selectedDeck.id, mode, focusConceptId)
+              }
+              onOpenAiSettings={() => setSettingsDrawerTab('ai')}
+              onOpenBackupSync={() => setSettingsDrawerTab('cloud')}
+            />
+          ) : (
+            <StudyHub
+              decks={decks}
+              allConcepts={allConcepts}
+              reviewLogs={reviewLogs}
+              onOpenDeck={(deckId) => setSelectedDeckId(deckId)}
+              onReviewDueCards={() => handleLaunchDailyReview()}
+              onStartBossRound={() => setBossRoundOpen(true)}
+              onOpenNewDeck={() => setShowNewDeckModal(true)}
+            />
+          )
         ) : (
-          <StudyHub
+          <StatsView
             decks={decks}
             allConcepts={allConcepts}
             reviewLogs={reviewLogs}
-            onOpenDeck={(deckId) => setSelectedDeckId(deckId)}
-            onReviewDueCards={() => handleLaunchDailyReview()}
-            onStartBossRound={() => setBossRoundOpen(true)}
+            onOpenStudy={handleStatsStartStudy}
+            onOpenDeck={(deckId) => {
+              triggerHaptic('light')
+              setActiveTab('decks')
+              setSelectedDeckId(deckId)
+            }}
           />
-        )
-      ) : (
-        <StatsView
-          decks={decks}
-          allConcepts={allConcepts}
-          reviewLogs={reviewLogs}
-          onOpenStudy={handleStatsStartStudy}
-          onOpenDeck={(deckId) => {
-            triggerHaptic('light')
-            setActiveTab('decks')
-            setSelectedDeckId(deckId)
-          }}
-        />
-      )}
+        )}
+      </div>
 
-      {/* Mobile 2-Tab Bottom Navigation Bar */}
+      {/* Mobile 2-Tab Bottom Navigation Bar (< 768px) */}
       <nav className="purin-mobile-nav" aria-label="Mobile primary navigation">
         {NAV_ITEMS.map((item) => (
           <button
@@ -637,6 +790,17 @@ function App() {
           </button>
         ))}
       </nav>
+
+      {showNewDeckModal && (
+        <NewDeckModal
+          onClose={() => setShowNewDeckModal(false)}
+          onCreated={(deckId) => {
+            setShowNewDeckModal(false)
+            setActiveTab('decks')
+            setSelectedDeckId(deckId)
+          }}
+        />
+      )}
 
       {settingsDrawerTab && (
         <SettingsDrawerModal
@@ -712,7 +876,7 @@ function App() {
 
               <button
                 type="button"
-                className="btn-icon"
+                className="btn-icon--ghost"
                 disabled={
                   deepLinkImport.status === 'ready' &&
                   Boolean(deepLinkImport.cloning)
@@ -774,7 +938,7 @@ function App() {
                 >
                   <button
                     type="button"
-                    className="btn-stationery"
+                    className="btn-ghost"
                     onClick={() => setDeepLinkImport(null)}
                   >
                     Dismiss
@@ -863,7 +1027,7 @@ function App() {
                 >
                   <button
                     type="button"
-                    className="btn-stationery"
+                    className="btn-ghost"
                     disabled={Boolean(deepLinkImport.cloning)}
                     onClick={() => setDeepLinkImport(null)}
                   >

@@ -101,7 +101,7 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
 
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon--ghost"
             disabled={creating}
             onClick={onClose}
             aria-label="Close new deck modal"
@@ -215,7 +215,7 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
         <div className="modal-footer">
           <button
             type="button"
-            className="btn-stationery"
+            className="btn-ghost"
             style={{ minHeight: '44px' }}
             disabled={creating}
             onClick={onClose}

@@ -1,7 +1,7 @@
 export { PeekingPurinHead, PeekingPurinPaws } from './PeekingPurin'
 export type { PurinExpression } from './PeekingPurin'
 export { PurinBrandMark } from './PurinBrandMark'
-export { PuddingMeter } from './PuddingMeter'
+export { PuddingMeter, PuddingMeterTrack } from './PuddingMeter'
 export { SleepingPurinMuffin } from './SleepingPurinMuffin'
 export { BeretStamp } from './BeretStamp'
 export { PurinPawBadge, PurinCleanRecallBadge } from './PurinAccents'

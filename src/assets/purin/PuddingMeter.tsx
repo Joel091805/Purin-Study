@@ -4,6 +4,17 @@ interface PuddingMeterProps {
   size?: number
 }
 
+interface PuddingMeterTrackProps {
+  /** Progress percentage from 0 to 100. Renders genuinely empty at 0%. */
+  progressPct: number
+  wobbleKey?: number
+  size?: number
+  compact?: boolean
+  slim?: boolean
+  ariaLabel?: string
+  className?: string
+}
+
 const STROKE = '#5C3A21'
 
 /**
@@ -65,5 +76,49 @@ export function PuddingMeter({ wobbleKey = 0, size = 32 }: PuddingMeterProps) {
         strokeLinecap="round"
       />
     </svg>
+  )
+}
+
+/**
+ * Complete progress track + wobbling caramel pudding cup.
+ * Renders the fill genuinely empty (width: 0; opacity: 0) when progressPct <= 0.
+ */
+export function PuddingMeterTrack({
+  progressPct,
+  wobbleKey = 0,
+  size = 28,
+  compact = false,
+  slim = false,
+  ariaLabel,
+  className,
+}: PuddingMeterTrackProps) {
+  const clamped = Math.max(0, Math.min(100, Math.round(progressPct)))
+  const isEmpty = clamped <= 0
+  const trackClasses = [
+    'pudding-track',
+    compact ? 'pudding-track--compact' : '',
+    slim ? 'pudding-track--slim' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <div
+      className={`pudding-meter-bar${className ? ` ${className}` : ''}`}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={clamped}
+      aria-label={ariaLabel ?? `Progress ${clamped}%`}
+    >
+      <div className={trackClasses}>
+        <div
+          className="pudding-fill pudding-meter-fill"
+          data-empty={isEmpty ? 'true' : 'false'}
+          style={{ width: isEmpty ? '0%' : `${Math.max(4, clamped)}%` }}
+        />
+      </div>
+      <PuddingMeter wobbleKey={wobbleKey} size={size} />
+    </div>
   )
 }

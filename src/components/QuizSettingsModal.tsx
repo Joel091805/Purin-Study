@@ -121,7 +121,7 @@ export function QuizSettingsModal({
 
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon--ghost"
             onClick={onClose}
             aria-label="Close quiz settings"
           >

@@ -613,27 +613,16 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
           gap: 'var(--space-2)',
         }}
       >
-        <div>
-          <h2
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-lg)',
-            }}
-          >
-            Import Any Study File
-          </h2>
-          <p
-            style={{
-              margin: '2px 0 0',
-              fontSize: 'var(--text-xs)',
-              color: 'var(--ink-secondary)',
-            }}
-          >
-            PDF, DOCX, PPTX, TXT, or images
-          </p>
-        </div>
+        <h2
+          style={{
+            margin: 0,
+            fontFamily: 'var(--font-display)',
+            fontWeight: 900,
+            fontSize: 'var(--text-lg)',
+          }}
+        >
+          Import Any Study File
+        </h2>
 
         <button
           type="button"
@@ -945,7 +934,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
 
             <button
               type="button"
-              className="btn-icon"
+              className="btn-icon--ghost"
               style={{ width: '34px', height: '34px', minWidth: '34px' }}
               aria-label="Choose a different file"
               title="Choose a different file"
@@ -1334,7 +1323,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <button
                         type="button"
-                        className="btn-icon"
+                        className="btn-icon--ghost"
                         style={{ width: '30px', height: '30px', minWidth: '30px' }}
                         aria-label={isEditing ? 'Done editing card' : 'Edit staged card'}
                         title={isEditing ? 'Done editing' : 'Edit staged card'}
@@ -1348,7 +1337,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                       </button>
                       <button
                         type="button"
-                        className="btn-icon"
+                        className="btn-icon--ghost"
                         style={{ width: '30px', height: '30px', minWidth: '30px' }}
                         aria-label="Remove staged card"
                         title="Remove card"

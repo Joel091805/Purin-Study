@@ -505,7 +505,7 @@ export function SettingsDrawerModal({
 
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon--ghost"
             onClick={onClose}
             aria-label="Close settings"
           >
@@ -515,45 +515,59 @@ export function SettingsDrawerModal({
 
         {/* Scrollable Body */}
         <div className="modal-body">
-          {/* Quick Preferences Row: Theme + Sound Effects */}
+          {/* Quick Preferences Row: Matching Theme & Sound Effects Tiles */}
           <div className="settings-quick-prefs" role="group" aria-label="Quick preferences">
             <button
               type="button"
               className="settings-pref-tile"
-              data-active={theme === 'dark' ? 'true' : 'false'}
               onClick={() => {
                 triggerHaptic('light')
                 onToggleTheme()
               }}
               aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
             >
-              <span className="settings-pref-icon">
-                {theme === 'light' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
-              </span>
-              <span className="settings-pref-text">
-                <span className="settings-pref-label">Theme</span>
-                <span className="settings-pref-value">
-                  {theme === 'light' ? 'Day Custard' : 'Night Caramel'}
+              <span className="settings-pref-leading">
+                <span className="settings-pref-icon">
+                  {theme === 'light' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
                 </span>
+                <span className="settings-pref-text">
+                  <span className="settings-pref-label">Theme</span>
+                  <span className="settings-pref-value">
+                    {theme === 'light' ? 'Custard' : 'Caramel'}
+                  </span>
+                </span>
+              </span>
+              <span
+                className="settings-pref-pill"
+                data-on={theme === 'dark' ? 'true' : 'false'}
+              >
+                {theme === 'light' ? 'Day' : 'Night'}
               </span>
             </button>
 
             <button
               type="button"
               className="settings-pref-tile"
-              data-active={!muted ? 'true' : 'false'}
               aria-pressed={!muted}
               onClick={onToggleMute}
               aria-label={muted ? 'Turn on sound effects' : 'Mute sound effects'}
             >
-              <span className="settings-pref-icon">
-                {muted ? <VolumeOffIcon size={18} /> : <VolumeOnIcon size={18} />}
-              </span>
-              <span className="settings-pref-text">
-                <span className="settings-pref-label">Sound Effects</span>
-                <span className="settings-pref-value">
-                  {muted ? 'Muted' : 'Chimes On'}
+              <span className="settings-pref-leading">
+                <span className="settings-pref-icon">
+                  {muted ? <VolumeOffIcon size={18} /> : <VolumeOnIcon size={18} />}
                 </span>
+                <span className="settings-pref-text">
+                  <span className="settings-pref-label">Sound Effects</span>
+                  <span className="settings-pref-value">
+                    {muted ? 'Muted' : 'Chimes'}
+                  </span>
+                </span>
+              </span>
+              <span
+                className="settings-pref-pill"
+                data-on={!muted ? 'true' : 'false'}
+              >
+                {muted ? 'Off' : 'On'}
               </span>
             </button>
           </div>
@@ -665,18 +679,6 @@ export function SettingsDrawerModal({
                   </button>
                 </form>
 
-                {!configInfo.configured && (
-                  <p
-                    style={{
-                      margin: 0,
-                      fontSize: '0.72rem',
-                      color: 'var(--ink-muted)',
-                    }}
-                  >
-                    Configure Firebase in the Cloud Sync tab to clone share codes.
-                  </p>
-                )}
-
                 {shareBanner && (
                   <div
                     className={
@@ -757,7 +759,7 @@ export function SettingsDrawerModal({
                 <div className="backup-action-row">
                   <button
                     type="button"
-                    className="btn-pudding"
+                    className="btn-stationery"
                     disabled={exporting || deckCount === 0}
                     onClick={() => void handleExportLibrary()}
                   >
@@ -967,18 +969,18 @@ export function SettingsDrawerModal({
                       gap: 'var(--space-2)',
                     }}
                   >
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--ink-secondary)',
-                        lineHeight: 'var(--leading-relaxed)',
-                      }}
-                    >
-                      {isNativeCapacitorApp()
-                        ? 'Transfer decks via Share Code or .json backup if sign-in is blocked.'
-                        : 'Sync decks across devices and publish share codes.'}
-                    </p>
+                    {isNativeCapacitorApp() && (
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 'var(--text-xs)',
+                          color: 'var(--ink-secondary)',
+                          lineHeight: 'var(--leading-relaxed)',
+                        }}
+                      >
+                        Use Share Code or .json backup if sign-in is unavailable.
+                      </p>
+                    )}
                     <button
                       type="button"
                       className="btn-pudding"
@@ -1151,32 +1153,14 @@ export function SettingsDrawerModal({
                   </button>
                 </div>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 'var(--space-2)',
-                  }}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ai-studio-link"
                 >
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="ai-studio-link"
-                  >
-                    Get a free key from Google AI Studio ↗
-                  </a>
-                  <span
-                    style={{
-                      fontSize: 'var(--text-xs)',
-                      color: 'var(--ink-secondary)',
-                    }}
-                  >
-                    Stored on this device only.
-                  </span>
-                </div>
+                  Get a free key from Google AI Studio ↗
+                </a>
 
                 {aiBanner && (
                   <div

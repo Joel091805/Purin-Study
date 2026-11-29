@@ -36,25 +36,31 @@ import {
   playStreakChime,
   triggerHaptic,
   type QuizSettings,
+  type ThemeMode,
 } from '../platform'
 import {
   BeretStamp,
   CheckIcon,
   ChevronDownIcon,
+  CloseIcon,
   FillBlanksIcon,
   ImageIcon,
   MatchPairsIcon,
   McqModeIcon,
+  MoonIcon,
   OrderItemsIcon,
   PeekingPurinHead,
   PeekingPurinPaws,
-  PuddingMeter,
+  PuddingMeterTrack,
   QaModeIcon,
   SettingsIcon,
   SleepingPurinMuffin,
   StudioIcon,
+  SunIcon,
   TeachBackIcon,
   TrueFalseIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
   type PurinExpression,
 } from '../assets/purin'
 import { ClozeText } from './ClozeText'
@@ -118,6 +124,25 @@ function renderTestModeIcon(mode: TestMode, size = 16) {
   }
 }
 
+function getCompactModeLabel(mode: TestMode): string {
+  switch (mode) {
+    case 'qa':
+      return 'Q&A'
+    case 'mcq':
+      return 'MCQ'
+    case 'fill_blanks':
+      return 'Blanks'
+    case 'match_pairs':
+      return 'Match'
+    case 'true_false':
+      return 'T/F'
+    case 'order_items':
+      return 'Order'
+    case 'image_question':
+      return 'Image'
+  }
+}
+
 interface ActiveRecallStageProps {
   deck: Deck
   concepts: Concept[]
@@ -127,6 +152,10 @@ interface ActiveRecallStageProps {
   quizSettings: QuizSettings
   onUpdateQuizSettings: (next: QuizSettings) => void
   onOpenAiSettings?: () => void
+  muted: boolean
+  onToggleMute: () => void
+  theme: ThemeMode
+  onToggleTheme: () => void
   onClose: () => void
 }
 
@@ -151,6 +180,10 @@ export function ActiveRecallStage({
   quizSettings,
   onUpdateQuizSettings,
   onOpenAiSettings,
+  muted,
+  onToggleMute,
+  theme,
+  onToggleTheme,
   onClose,
 }: ActiveRecallStageProps) {
   const safeInitialMode = sanitizeTestMode(initialTestMode)
@@ -1229,7 +1262,7 @@ export function ActiveRecallStage({
     [concepts, nowMs],
   )
 
-  // Compact Gizmo-style Mode Dropdown rendered in session top bar
+  // Compact Gizmo-style Mode Dropdown rendered inside the unified study top bar
   const renderModeSwitcher = () => (
     <div
       className="mode-switcher-wrap"
@@ -1238,16 +1271,14 @@ export function ActiveRecallStage({
     >
       <button
         type="button"
-        className="mode-switcher-pill"
+        className="mode-switcher-pill study-mode-pill-compact"
         aria-haspopup="menu"
         aria-expanded={modeMenuOpen}
+        title={`Test mode: ${activeModeMeta.label}`}
         onClick={() => setModeMenuOpen((v) => !v)}
       >
-        <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>
-          Mode:
-        </span>
-        <span>{activeModeMeta.label}</span>
-        <ChevronDownIcon size={14} />
+        <span>{getCompactModeLabel(testMode)}</span>
+        <ChevronDownIcon size={13} />
       </button>
 
       {modeMenuOpen && (
@@ -1259,7 +1290,7 @@ export function ActiveRecallStage({
             onClick={() => setModeMenuOpen(false)}
           />
           <div
-            className="mode-switcher-menu anim-pop-in"
+            className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
             role="menu"
             aria-label="Switch test mode"
           >
@@ -1314,6 +1345,102 @@ export function ActiveRecallStage({
     </div>
   )
 
+  const renderUnifiedTopBar = (showProgress: boolean) => (
+    <header
+      className={`study-unified-topbar${modeMenuOpen ? ' dropdown-elevated' : ''}`}
+    >
+      <button
+        type="button"
+        className="btn-icon--ghost"
+        onClick={onClose}
+        aria-label="Exit study session"
+        title="Exit study session"
+      >
+        <CloseIcon size={18} />
+      </button>
+
+      {showProgress ? (
+        <div className="study-topbar-center">
+          <PuddingMeterTrack
+            progressPct={progressPct}
+            wobbleKey={wobbleKey}
+            size={24}
+            slim
+            className="study-topbar-meter"
+            ariaLabel={`Session progress ${progressPct}%`}
+          />
+          <span
+            className="study-progress-counter"
+            title={`${deck.title} — ${session.clearedConceptIds.length} of ${session.initialConceptCount} cleared`}
+          >
+            {session.clearedConceptIds.length}/{session.initialConceptCount}
+          </span>
+        </div>
+      ) : (
+        <span
+          style={{
+            flex: '1 1 auto',
+            textAlign: 'center',
+            fontFamily: 'var(--font-display)',
+            fontWeight: 900,
+            fontSize: 'var(--text-base)',
+            color: 'var(--ink-primary)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            minWidth: 0,
+          }}
+        >
+          {deck.title}
+        </span>
+      )}
+
+      <div className="study-topbar-right">
+        {showProgress && (
+          <>
+            {renderModeSwitcher()}
+            <button
+              type="button"
+              className="btn-icon--ghost"
+              aria-label="Quiz settings"
+              title="Quiz settings"
+              onClick={() => {
+                setModeMenuOpen(false)
+                setNowMs(Date.now())
+                setSettingsOpen(true)
+              }}
+            >
+              <SettingsIcon size={17} />
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          className="btn-icon--ghost"
+          onClick={onToggleMute}
+          aria-label={muted ? 'Unmute study chimes' : 'Mute study chimes'}
+          aria-pressed={!muted}
+          title={muted ? 'Sound Muted' : 'Sound On'}
+        >
+          {muted ? <VolumeOffIcon size={17} /> : <VolumeOnIcon size={17} />}
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon--ghost"
+          onClick={onToggleTheme}
+          aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
+          title={
+            theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'
+          }
+        >
+          {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
+        </button>
+      </div>
+    </header>
+  )
+
   // Empty Deck, No Image Cards, or No Due Cards (when scope === 'due') State
   if (effectiveConcepts.length === 0 || session.initialConceptCount === 0) {
     const isImageEmpty = testMode === 'image_question' && concepts.length > 0
@@ -1323,6 +1450,7 @@ export function ActiveRecallStage({
       quizSettings.cardScope === 'due'
     return (
       <>
+        {renderUnifiedTopBar(false)}
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
           <section
             className="card-stationery anim-pop-in"
@@ -1441,6 +1569,7 @@ export function ActiveRecallStage({
   if (complete || (!currentConcept && testMode !== 'match_pairs')) {
     return (
       <>
+        {renderUnifiedTopBar(false)}
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
           <div
             className="card-stage-wrapper"
@@ -1543,59 +1672,15 @@ export function ActiveRecallStage({
   const isMastered =
     currentConcept !== null &&
     currentConcept.stability >= MASTERY_STABILITY_DAYS
-  const remainingCount = Math.max(0, session.items.length - session.currentIndex)
   const reinsertOffset = session.lastReinsertOffset ?? 3
 
   return (
     <>
-      <main className="purin-stage purin-stage--study-active">
-        {/* Session Progress, Mode Switcher Pill & Pudding Meter */}
-        <div
-          className={`study-progress-cluster${modeMenuOpen ? ' dropdown-elevated' : ''}`}
-        >
-          <div className="study-toolbar-row">
-            <div className="study-toolbar-controls">
-              {renderModeSwitcher()}
-              <button
-                type="button"
-                className="btn-icon"
-                style={{ width: '36px', height: '36px', minWidth: '36px' }}
-                aria-label="Quiz settings"
-                title="Quiz settings"
-                onClick={() => {
-                  setModeMenuOpen(false)
-                  setNowMs(Date.now())
-                  setSettingsOpen(true)
-                }}
-              >
-                <SettingsIcon size={17} />
-              </button>
-              {session.streak >= 2 && (
-                <span className="pill-matcha">Streak {session.streak}</span>
-              )}
-            </div>
-            <span className="study-progress-counter">
-              {session.clearedConceptIds.length}/{session.initialConceptCount}{' '}
-              cleared · {remainingCount} left
-            </span>
-          </div>
+      {renderUnifiedTopBar(true)}
 
-          <div
-            className="pudding-meter-bar"
-            aria-label={`Session progress ${progressPct}%`}
-          >
-            <div className="pudding-track">
-              <div
-                className="pudding-fill"
-                style={{ width: `${Math.max(4, progressPct)}%` }}
-              />
-            </div>
-            <PuddingMeter wobbleKey={wobbleKey} size={30} />
-          </div>
-        </div>
-
+      <div className="study-focus-column">
         {/* Soul Anchor: Active Study Card with Paws Over the Border */}
-        <div className="study-card-center">
+        <main className="study-card-center">
         <div className="card-stage-wrapper">
           <div className="peeking-purin-head-layer">
             <PeekingPurinHead
@@ -1654,7 +1739,7 @@ export function ActiveRecallStage({
                       {isMastered && <BeretStamp size={42} />}
                       <button
                         type="button"
-                        className="btn-icon"
+                        className="btn-icon--ghost"
                         aria-label="Edit card (E)"
                         title="Edit card (E)"
                         onClick={() => setIsEditing(true)}
@@ -1709,7 +1794,7 @@ export function ActiveRecallStage({
                       {isMastered && <BeretStamp size={38} />}
                       <button
                         type="button"
-                        className="btn-icon"
+                        className="btn-icon--ghost"
                         aria-label="Edit card (E)"
                         title="Edit card (E)"
                         onClick={() => setIsEditing(true)}
@@ -1813,7 +1898,7 @@ export function ActiveRecallStage({
                     {isMastered && <BeretStamp size={38} />}
                     <button
                       type="button"
-                      className="btn-icon"
+                      className="btn-icon--ghost"
                       aria-label="Edit card (E)"
                       title="Edit card (E)"
                       onClick={() => setIsEditing(true)}
@@ -2489,11 +2574,10 @@ export function ActiveRecallStage({
             </article>
           )}
         </div>
-        </div>
-      </main>
+        </main>
 
-      {/* Bottom Action Dock */}
-      <footer className="purin-bottom-dock purin-bottom-dock--overlay">
+        {/* Bottom Action Dock (Tightened vertical proximity on desktop) */}
+        <footer className="study-dock-inline">
         {session.puddingBreakActive ? (
           <button
             type="button"
@@ -2594,7 +2678,8 @@ export function ActiveRecallStage({
               : 'Auto-graded · answer above to continue'}
           </div>
         )}
-      </footer>
+        </footer>
+      </div>
 
       {isEditing && currentConcept && (
         <InlineCardEditorModal

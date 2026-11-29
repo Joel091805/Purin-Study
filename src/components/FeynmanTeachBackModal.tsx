@@ -236,7 +236,7 @@ export function FeynmanTeachBackModal({
 
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon--ghost"
             onClick={() => {
               abortRef.current?.abort()
               onClose()

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CardFormat, Concept, Deck, TestMode } from '../db/schema'
 import {
+  addConcept,
   deleteAllConceptsInDeck,
   deleteConcept,
   deleteDeckCascade,
@@ -38,9 +39,14 @@ import {
   TeachBackIcon,
   TrashIcon,
   TrueFalseIcon,
+  UploadIcon,
 } from '../assets/purin'
-import { downloadDeckBackup, type QuizSettings } from '../platform'
-import { AddCardsWorkspace } from './AddCardsWorkspace'
+import {
+  downloadDeckBackup,
+  triggerHaptic,
+  type QuizSettings,
+} from '../platform'
+import { AddCardsWorkspace, type AddCardTab } from './AddCardsWorkspace'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
 import { QuizSettingsModal } from './QuizSettingsModal'
@@ -133,11 +139,18 @@ export function DeckDetailView({
   const [deckMenuOpen, setDeckMenuOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [showAddCards, setShowAddCards] = useState(false)
+  const [addCardsInitialTab, setAddCardsInitialTab] =
+    useState<AddCardTab>('quick')
   const [showTeachBack, setShowTeachBack] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
   const [exportFeedback, setExportFeedback] = useState<string | null>(null)
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+
+  // Inline Quick Card state for Empty Decks
+  const [quickQuestion, setQuickQuestion] = useState('')
+  const [quickAnswer, setQuickAnswer] = useState('')
+  const [savingQuickCard, setSavingQuickCard] = useState(false)
 
   // Deck Management state
   const [isRenaming, setIsRenaming] = useState(false)
@@ -275,6 +288,32 @@ export function DeckDetailView({
     }
   }
 
+  const handleSaveInlineQuickCard = async () => {
+    const q = quickQuestion.trim()
+    const a = quickAnswer.trim()
+    if (!q || !a || savingQuickCard) return
+    setSavingQuickCard(true)
+    try {
+      await addConcept({
+        deckId: deck.id,
+        coreTerm: q.slice(0, 60),
+        questionPrompt: q,
+        idealAnswer: a,
+        cardFormat: 'qa',
+      })
+      triggerHaptic('medium')
+      setQuickQuestion('')
+      setQuickAnswer('')
+    } finally {
+      setSavingQuickCard(false)
+    }
+  }
+
+  const handleOpenAddCards = (tab: AddCardTab = 'quick') => {
+    setAddCardsInitialTab(tab)
+    setShowAddCards(true)
+  }
+
   const handleConfirmAction = async () => {
     if (!confirmAction || busyAction) return
     setBusyAction(true)
@@ -313,8 +352,7 @@ export function DeckDetailView({
       >
         <button
           type="button"
-          className="btn-stationery"
-          style={{ minHeight: '40px' }}
+          className="btn-ghost"
           onClick={onBack}
         >
           <span aria-hidden="true">←</span>
@@ -329,8 +367,7 @@ export function DeckDetailView({
         >
           <button
             type="button"
-            className="btn-stationery"
-            style={{ minHeight: '40px', padding: '0 var(--space-3)' }}
+            className="btn-ghost"
             aria-haspopup="menu"
             aria-expanded={deckMenuOpen}
             aria-label="Manage deck"
@@ -502,13 +539,12 @@ export function DeckDetailView({
                 <span>{deck.subjectTag}</span>
               </span>
 
-              {stats.totalCount === 0 ? (
-                <span className="pill-caramel">Empty deck</span>
-              ) : stats.dueCount > 0 ? (
-                <span className="pill-apricot">{stats.dueCount} due</span>
-              ) : (
-                <span className="pill-matcha">All caught up</span>
-              )}
+              {stats.totalCount > 0 &&
+                (stats.dueCount > 0 ? (
+                  <span className="pill-apricot">{stats.dueCount} due</span>
+                ) : (
+                  <span className="pill-matcha">All caught up</span>
+                ))}
 
               <span className="pill-caramel">
                 {stats.totalCount} {stats.totalCount === 1 ? 'card' : 'cards'}
@@ -548,7 +584,7 @@ export function DeckDetailView({
                 </button>
                 <button
                   type="button"
-                  className="btn-stationery"
+                  className="btn-ghost"
                   style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
                   onClick={() => {
                     setIsRenaming(false)
@@ -778,10 +814,10 @@ export function DeckDetailView({
             )}
           </div>
 
-          {/* Tactile Quiz Settings (Gear) Icon Button */}
+          {/* Tier 3 Ghost Quiz Settings (Gear) Icon Button */}
           <button
             type="button"
-            className="btn-icon deck-toolbar-gear"
+            className="btn-icon--ghost deck-toolbar-gear"
             aria-label="Quiz settings"
             title="Quiz settings"
             onClick={() => {
@@ -809,8 +845,8 @@ export function DeckDetailView({
 
           <button
             type="button"
-            className="btn-stationery deck-toolbar-btn"
-            onClick={() => setShowAddCards(true)}
+            className="btn-stationery deck-toolbar-btn deck-add-cards-btn"
+            onClick={() => handleOpenAddCards('quick')}
           >
             <PlusIcon size={17} />
             <span>Add Cards</span>
@@ -903,30 +939,117 @@ export function DeckDetailView({
         )}
 
         {concepts.length === 0 ? (
-          <div
-            className="surface-panel anim-pop-in"
-            style={{
-              padding: 'var(--space-6)',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 'var(--space-3)',
-            }}
-          >
-            <SleepingPurinMuffin width={168} />
-            <p
-              style={{
-                margin: 0,
-                maxWidth: '38ch',
-                fontSize: 'var(--text-sm)',
-                color: 'var(--ink-secondary)',
-                lineHeight: 'var(--leading-relaxed)',
-              }}
-            >
-              No cards in this deck yet. Use <strong>+ Add Cards</strong> above
-              to add your first question or import a reviewer.
-            </p>
+          <div className="surface-panel deck-empty-quickstart anim-pop-in">
+            <div className="deck-empty-header">
+              <SleepingPurinMuffin width={128} />
+              <div style={{ minWidth: 0 }}>
+                <h3
+                  style={{
+                    margin: 0,
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 900,
+                    fontSize: 'var(--text-lg)',
+                    color: 'var(--ink-primary)',
+                  }}
+                >
+                  Add your first card
+                </h3>
+                <p
+                  style={{
+                    margin: '4px 0 0',
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--ink-secondary)',
+                  }}
+                >
+                  Type a quick card below or drop a reviewer file to import.
+                </p>
+              </div>
+            </div>
+
+            <div className="deck-quickstart-grid">
+              {/* Instant Action 1: Inline Quick Card */}
+              <form
+                className="deck-quickcard-panel"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void handleSaveInlineQuickCard()
+                }}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault()
+                    void handleSaveInlineQuickCard()
+                  }
+                }}
+              >
+                <span className="unified-card-label">Quick Card</span>
+                <input
+                  type="text"
+                  className="input-stationery"
+                  placeholder="Type a question..."
+                  aria-label="First card question"
+                  value={quickQuestion}
+                  onChange={(e) => setQuickQuestion(e.target.value)}
+                  disabled={savingQuickCard}
+                />
+                <input
+                  type="text"
+                  className="input-stationery"
+                  placeholder="Type the answer..."
+                  aria-label="First card answer"
+                  value={quickAnswer}
+                  onChange={(e) => setQuickAnswer(e.target.value)}
+                  disabled={savingQuickCard}
+                />
+                <button
+                  type="submit"
+                  className="btn-pudding"
+                  style={{ minHeight: '44px', marginTop: 'auto' }}
+                  disabled={
+                    !quickQuestion.trim() ||
+                    !quickAnswer.trim() ||
+                    savingQuickCard
+                  }
+                >
+                  <PlusIcon size={17} />
+                  <span>{savingQuickCard ? 'Saving...' : 'Save Card'}</span>
+                </button>
+              </form>
+
+              {/* Instant Action 2: Drop a Reviewer / Notes File */}
+              <button
+                type="button"
+                className="deck-drop-trigger"
+                onClick={() => {
+                  triggerHaptic('light')
+                  handleOpenAddCards('import')
+                }}
+              >
+                <span className="dropzone-icon-badge" aria-hidden="true">
+                  <UploadIcon size={22} />
+                </span>
+                <div>
+                  <div
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 900,
+                      fontSize: 'var(--text-base)',
+                      color: 'var(--ink-primary)',
+                    }}
+                  >
+                    Drop a Reviewer / Notes File
+                  </div>
+                  <div
+                    style={{
+                      marginTop: '4px',
+                      fontSize: 'var(--text-xs)',
+                      color: 'var(--ink-muted)',
+                    }}
+                  >
+                    PDF · DOCX · PPTX · TXT · Image
+                  </div>
+                </div>
+              </button>
+            </div>
           </div>
         ) : filteredConcepts.length === 0 ? (
           <div
@@ -1023,7 +1146,7 @@ export function DeckDetailView({
                     {isMastered && <BeretStamp size={32} />}
                     <button
                       type="button"
-                      className="btn-icon"
+                      className="btn-icon--ghost"
                       aria-label={`Edit ${concept.questionPrompt.slice(0, 30)}`}
                       title="Edit card"
                       onClick={() => setEditingConcept(concept)}
@@ -1032,7 +1155,7 @@ export function DeckDetailView({
                     </button>
                     <button
                       type="button"
-                      className="btn-icon"
+                      className="btn-icon--ghost"
                       aria-label={`Delete ${concept.questionPrompt.slice(0, 30)}`}
                       title="Delete card"
                       onClick={() => void deleteConcept(concept.id)}
@@ -1050,6 +1173,7 @@ export function DeckDetailView({
       {showAddCards && (
         <AddCardsWorkspace
           deck={deck}
+          initialTab={addCardsInitialTab}
           initialTestMode={effectiveSelectedMode}
           onSelectMode={setSelectedMode}
           onClose={() => setShowAddCards(false)}
@@ -1137,7 +1261,7 @@ export function DeckDetailView({
             >
               <button
                 type="button"
-                className="btn-stationery"
+                className="btn-ghost"
                 disabled={busyAction}
                 onClick={() => setConfirmAction(null)}
               >
