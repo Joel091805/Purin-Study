@@ -11,6 +11,7 @@ import {
 } from '../ai'
 import { addConceptsBulk, createId, type NewConceptDraft } from '../db/dexie'
 import type { Concept, Deck, ExtractionLens } from '../db/schema'
+import { filterCleanStudyTags, isExamFormatNoiseTag } from '../engine/testModes'
 import type {
   DocumentSection,
   ParsedDocumentResult,
@@ -64,6 +65,30 @@ interface SectionTaskState {
 interface FileImportTabProps {
   deck: Deck
   onCardsSaved: (created: Concept[]) => void
+}
+
+const GENERIC_SECTION_LABEL_RE =
+  /^(?:reviewer|document|image capture|table data|section\s+\d+|page\s+\d+(?:\s*[-–—]\s*page\s+\d+)?)$/i
+
+function deriveCleanImportTags(card: StagedCard): string[] {
+  const fromCardTags = filterCleanStudyTags(card.tags)
+    .filter((t) => t.length <= 40)
+    .slice(0, 4)
+  if (fromCardTags.length > 0) return fromCardTags
+
+  // Fall back to a clean chapter/part label from sectionLabel if present (e.g., "Chapter 5" or "Part 1")
+  const labelParts = card.sectionLabel
+    .split(/[•|]/)
+    .map((part) => part.trim())
+    .filter(
+      (part) =>
+        part.length > 0 &&
+        part.length <= 40 &&
+        !isExamFormatNoiseTag(part) &&
+        !GENERIC_SECTION_LABEL_RE.test(part),
+    )
+
+  return filterCleanStudyTags(labelParts).slice(0, 2)
 }
 
 function wrapDraftsAsStagedCards(
@@ -519,7 +544,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
         remediationNote: card.remediationNote.trim(),
         cognitiveLevel: card.cognitiveLevel,
         cardFormat: card.cardFormat,
-        tags: card.tags,
+        tags: deriveCleanImportTags(card),
       }))
       const created = await addConceptsBulk(drafts)
       onCardsSaved(created)

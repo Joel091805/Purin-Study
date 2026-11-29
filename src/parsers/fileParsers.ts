@@ -61,7 +61,19 @@ interface TextRow {
   items: PositionedTextItem[]
 }
 
-const PDF_CACHE_VERSION_PREFIX = 'pdf-col-v2:'
+interface RowRun {
+  startX: number
+  endX: number
+  items: PositionedTextItem[]
+}
+
+interface SegmentedRow {
+  y: number
+  items: PositionedTextItem[]
+  runs: RowRun[]
+}
+
+const PDF_CACHE_VERSION_PREFIX = 'pdf-col-v3:'
 
 function computeMedian(values: number[], fallback: number): number {
   if (values.length === 0) return fallback
@@ -70,6 +82,20 @@ function computeMedian(values: number[], fallback: number): number {
   return sorted.length % 2 === 1
     ? sorted[mid]
     : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+function computePercentile(
+  values: number[],
+  ratio: number,
+  fallback: number,
+): number {
+  if (values.length === 0) return fallback
+  const sorted = [...values].sort((a, b) => a - b)
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.floor((sorted.length - 1) * ratio)),
+  )
+  return sorted[idx]
 }
 
 function groupItemsIntoRows(
@@ -85,16 +111,20 @@ function groupItemsIntoRows(
   const rows: TextRow[] = []
   for (const item of sorted) {
     let targetRow: TextRow | null = null
+    let bestDiff = Infinity
     for (let i = rows.length - 1; i >= 0; i -= 1) {
-      if (Math.abs(rows[i].y - item.y) <= lineTolerance) {
+      const diff = Math.abs(rows[i].y - item.y)
+      if (diff <= lineTolerance && diff < bestDiff) {
         targetRow = rows[i]
-        break
+        bestDiff = diff
       }
-      if (rows[i].y - item.y > lineTolerance * 2) {
+      if (rows[i].y - item.y > lineTolerance * 2.2) {
         break
       }
     }
     if (targetRow) {
+      const count = targetRow.items.length
+      targetRow.y = (targetRow.y * count + item.y) / (count + 1)
       targetRow.items.push(item)
     } else {
       rows.push({ y: item.y, items: [item] })
@@ -106,6 +136,38 @@ function groupItemsIntoRows(
   }
   rows.sort((a, b) => b.y - a.y)
   return rows
+}
+
+function estimateItemEndX(
+  item: PositionedTextItem,
+  medianHeight: number,
+): number {
+  if (item.width > 0) return item.x + item.width
+  const charHeight = item.height > 0 ? item.height : medianHeight
+  return item.x + Math.max(2, item.str.length * charHeight * 0.45)
+}
+
+function segmentRowIntoRuns(
+  row: TextRow,
+  minGutterWidth: number,
+  medianHeight: number,
+): SegmentedRow {
+  const runs: RowRun[] = []
+  for (const item of row.items) {
+    const endX = estimateItemEndX(item, medianHeight)
+    const prevRun = runs[runs.length - 1]
+    if (prevRun && item.x - prevRun.endX <= minGutterWidth) {
+      prevRun.items.push(item)
+      if (endX > prevRun.endX) prevRun.endX = endX
+    } else {
+      runs.push({
+        startX: item.x,
+        endX,
+        items: [item],
+      })
+    }
+  }
+  return { y: row.y, items: row.items, runs }
 }
 
 function joinRowItems(rowItems: PositionedTextItem[]): string {
@@ -133,47 +195,163 @@ function joinRowItems(rowItems: PositionedTextItem[]): string {
   return line.replace(/[ \t]+/g, ' ').trim()
 }
 
-function rowsToLines(items: PositionedTextItem[], lineTolerance: number): string[] {
-  return groupItemsIntoRows(items, lineTolerance)
-    .map((row) => joinRowItems(row.items))
-    .filter(Boolean)
+interface DetectedColumnGutter {
+  gutterX: number
+  leftColAnchorX: number
+  rightColAnchorX: number
 }
 
-function isFullWidthRow(
-  row: TextRow,
+function detectTwoColumnGutter(
+  rows: SegmentedRow[],
   pageWidth: number,
-  splitX: number,
-): boolean {
-  if (row.items.length === 0) return false
-  const leftSpanThreshold = pageWidth * 0.42
-  const rightSpanThreshold = pageWidth * 0.56
-  const maxWordGap = Math.max(14, pageWidth * 0.025)
+  minGutterWidth: number,
+  lineTolerance: number,
+): DetectedColumnGutter | null {
+  const minCenterX = pageWidth * 0.36
+  const maxCenterX = pageWidth * 0.64
+  const candidateSet = new Set<number>()
 
-  // A single text run spanning across the center gutter is full-width
-  for (const item of row.items) {
-    if (item.x < leftSpanThreshold && item.x + item.width > rightSpanThreshold) {
-      return true
-    }
-    // Centered single-run header straddling the midpoint
-    if (
-      row.items.length === 1 &&
-      item.x > pageWidth * 0.15 &&
-      item.x < splitX &&
-      item.x + item.width > pageWidth * 0.52 &&
-      item.x + item.width < pageWidth * 0.85
-    ) {
-      return true
+  // Collect exact midpoints of genuine multi-run horizontal gaps in the central band
+  for (const row of rows) {
+    if (row.runs.length < 2) continue
+    for (let i = 0; i < row.runs.length - 1; i += 1) {
+      const leftRun = row.runs[i]
+      const rightRun = row.runs[i + 1]
+      const gap = rightRun.startX - leftRun.endX
+      if (gap < minGutterWidth) continue
+      const mid = (leftRun.endX + rightRun.startX) / 2
+      if (mid >= minCenterX && mid <= maxCenterX) {
+        candidateSet.add(Math.round(mid))
+      }
     }
   }
 
-  const leftItems = row.items.filter((item) => item.x < splitX)
-  const rightItems = row.items.filter((item) => item.x >= splitX)
-  if (leftItems.length > 0 && rightItems.length > 0) {
-    const lastLeft = leftItems[leftItems.length - 1]
-    const firstRight = rightItems[0]
-    const gutterGap = firstRight.x - (lastLeft.x + lastLeft.width)
-    // Continuous prose crossing splitX with normal word spacing (no column gutter)
-    if (gutterGap <= maxWordGap) {
+  // Add coarse scan candidates for staggered two-column rows that never share an exact baseline
+  for (let x = Math.round(pageWidth * 0.38); x <= Math.round(pageWidth * 0.62); x += 8) {
+    candidateSet.add(x)
+  }
+
+  let bestScore = -Infinity
+  let bestResult: DetectedColumnGutter | null = null
+
+  for (const candidateX of candidateSet) {
+    let splitRows = 0
+    let leftOnlyRows = 0
+    let rightOnlyRows = 0
+    let crossingRows = 0
+    let leftMaxY = -Infinity
+    let leftMinY = Infinity
+    let rightMaxY = -Infinity
+    let rightMinY = Infinity
+    const leftStarts: number[] = []
+    const rightStarts: number[] = []
+
+    for (const row of rows) {
+      const hasCrossingRun = row.runs.some(
+        (run) => run.startX < candidateX - 6 && run.endX > candidateX + 6,
+      )
+      if (hasCrossingRun) {
+        crossingRows += 1
+        continue
+      }
+
+      const leftRuns = row.runs.filter((run) => run.endX <= candidateX + 4)
+      const rightRuns = row.runs.filter((run) => run.startX >= candidateX - 4)
+
+      if (leftRuns.length > 0 && rightRuns.length > 0) {
+        const lastLeft = leftRuns[leftRuns.length - 1]
+        const firstRight = rightRuns[0]
+        if (firstRight.startX - lastLeft.endX >= minGutterWidth) {
+          splitRows += 1
+          leftStarts.push(leftRuns[0].startX)
+          rightStarts.push(firstRight.startX)
+          if (row.y > leftMaxY) leftMaxY = row.y
+          if (row.y < leftMinY) leftMinY = row.y
+          if (row.y > rightMaxY) rightMaxY = row.y
+          if (row.y < rightMinY) rightMinY = row.y
+          continue
+        }
+      }
+
+      if (leftRuns.length > 0 && rightRuns.length === 0) {
+        leftOnlyRows += 1
+        leftStarts.push(leftRuns[0].startX)
+        if (row.y > leftMaxY) leftMaxY = row.y
+        if (row.y < leftMinY) leftMinY = row.y
+      } else if (rightRuns.length > 0 && leftRuns.length === 0) {
+        rightOnlyRows += 1
+        rightStarts.push(rightRuns[0].startX)
+        if (row.y > rightMaxY) rightMaxY = row.y
+        if (row.y < rightMinY) rightMinY = row.y
+      }
+    }
+
+    const totalLeft = splitRows + leftOnlyRows
+    const totalRight = splitRows + rightOnlyRows
+    const hasVerticalOverlap =
+      Math.min(leftMaxY, rightMaxY) >=
+      Math.max(leftMinY, rightMinY) - lineTolerance
+
+    const qualifies =
+      totalLeft >= 3 &&
+      totalRight >= 3 &&
+      hasVerticalOverlap &&
+      (splitRows >= 3 ||
+        (splitRows >= 1 &&
+          leftOnlyRows >= 2 &&
+          rightOnlyRows >= 2 &&
+          crossingRows <= Math.max(2, Math.floor(rows.length * 0.25))))
+
+    if (!qualifies) continue
+
+    const score =
+      splitRows * 12 +
+      Math.min(totalLeft, totalRight) * 3 -
+      crossingRows * 5 -
+      Math.abs(candidateX - pageWidth * 0.5) * 0.02
+
+    if (score > bestScore) {
+      bestScore = score
+      const leftColAnchorX = computePercentile(leftStarts, 0.15, 0)
+      const rightColAnchorX = Math.max(
+        candidateX - 2,
+        computePercentile(rightStarts, 0.15, candidateX),
+      )
+      bestResult = {
+        gutterX: candidateX,
+        leftColAnchorX,
+        rightColAnchorX,
+      }
+    }
+  }
+
+  return bestResult
+}
+
+function isFullWidthSegmentedRow(
+  row: SegmentedRow,
+  pageWidth: number,
+  gutter: DetectedColumnGutter,
+): boolean {
+  if (row.runs.length === 0) return false
+  const deepRightThreshold = Math.max(
+    gutter.rightColAnchorX + 24,
+    pageWidth * 0.6,
+  )
+
+  for (const run of row.runs) {
+    // Genuine full-width prose or banner spanning from left column deeply into right column
+    if (run.startX < gutter.gutterX - 10 && run.endX > deepRightThreshold) {
+      return true
+    }
+    // Centered single-run heading straddling the column gutter
+    if (
+      row.runs.length === 1 &&
+      run.startX > gutter.leftColAnchorX + pageWidth * 0.08 &&
+      run.startX < gutter.gutterX &&
+      run.endX > gutter.gutterX + 12 &&
+      run.endX < pageWidth * 0.9
+    ) {
       return true
     }
   }
@@ -189,82 +367,81 @@ function extractOrderedPdfPageLines(
 
   const maxRight = Math.max(...positioned.map((item) => item.x + item.width), 0)
   const pageWidth = viewportWidth > 0 ? viewportWidth : Math.max(612, maxRight)
-  const splitX = pageWidth * 0.48
   const medianHeight = computeMedian(
     positioned.map((item) => item.height).filter((h) => h > 0),
     10,
   )
-  const lineTolerance = Math.min(8, Math.max(2.5, medianHeight * 0.45))
+  const lineTolerance = Math.min(8, Math.max(2.5, medianHeight * 0.48))
+  const minGutterWidth = Math.max(14, medianHeight * 1.6, pageWidth * 0.024)
 
+  // 1. Group text items on the same horizontal baseline first
   const allRows = groupItemsIntoRows(positioned, lineTolerance)
-  const rowMeta = allRows.map((row) => ({
-    row,
-    fullWidth: isFullWidthRow(row, pageWidth, splitX),
-  }))
+  // 2. Merge adjacent word items into unbroken horizontal runs separated only by genuine column gaps
+  const segmentedRows = allRows.map((row) =>
+    segmentRowIntoRuns(row, minGutterWidth, medianHeight),
+  )
 
-  let leftRowCount = 0
-  let rightRowCount = 0
-  let leftMaxY = -Infinity
-  let leftMinY = Infinity
-  let rightMaxY = -Infinity
-  let rightMinY = Infinity
+  // 3. Detect a genuine central vertical gutter dynamically (instead of slicing at fixed 0.48 * width)
+  const gutter = detectTwoColumnGutter(
+    segmentedRows,
+    pageWidth,
+    minGutterWidth,
+    lineTolerance,
+  )
 
-  for (const { row, fullWidth } of rowMeta) {
-    if (fullWidth) continue
-    const hasLeft = row.items.some((item) => item.x < splitX)
-    const hasRight = row.items.some((item) => item.x >= splitX)
-    if (hasLeft) {
-      leftRowCount += 1
-      if (row.y > leftMaxY) leftMaxY = row.y
-      if (row.y < leftMinY) leftMinY = row.y
-    }
-    if (hasRight) {
-      rightRowCount += 1
-      if (row.y > rightMaxY) rightMaxY = row.y
-      if (row.y < rightMinY) rightMinY = row.y
-    }
-  }
-
-  const hasVerticalOverlap =
-    Math.min(leftMaxY, rightMaxY) >= Math.max(leftMinY, rightMinY) - lineTolerance
-  const isTwoColumn = leftRowCount >= 3 && rightRowCount >= 3 && hasVerticalOverlap
-
-  if (!isTwoColumn) {
+  if (!gutter) {
     return allRows.map((row) => joinRowItems(row.items)).filter(Boolean)
   }
 
-  // Two-column layout: emit full-width header/banner lines in place, and within
-  // each vertical band emit the entire left column top-to-bottom followed by
-  // the entire right column top-to-bottom.
+  // 4. Two-column layout: emit full-width headers/banners intact, and within each
+  //    vertical band emit complete left-column lines top-to-bottom followed by
+  //    complete right-column lines top-to-bottom without ever severing a continuous run.
   const orderedLines: string[] = []
-  let bandLeftItems: PositionedTextItem[] = []
-  let bandRightItems: PositionedTextItem[] = []
+  let bandLeftLines: string[] = []
+  let bandRightLines: string[] = []
 
   const flushBand = () => {
-    if (bandLeftItems.length > 0) {
-      orderedLines.push(...rowsToLines(bandLeftItems, lineTolerance))
-      bandLeftItems = []
+    if (bandLeftLines.length > 0) {
+      orderedLines.push(...bandLeftLines)
+      bandLeftLines = []
     }
-    if (bandRightItems.length > 0) {
-      orderedLines.push(...rowsToLines(bandRightItems, lineTolerance))
-      bandRightItems = []
+    if (bandRightLines.length > 0) {
+      orderedLines.push(...bandRightLines)
+      bandRightLines = []
     }
   }
 
-  for (const { row, fullWidth } of rowMeta) {
-    if (fullWidth) {
+  const rightRunMinX = Math.max(
+    gutter.leftColAnchorX + pageWidth * 0.25,
+    Math.min(gutter.gutterX - 4, gutter.rightColAnchorX - 14),
+  )
+
+  for (const row of segmentedRows) {
+    if (isFullWidthSegmentedRow(row, pageWidth, gutter)) {
       flushBand()
       const line = joinRowItems(row.items)
       if (line) orderedLines.push(line)
       continue
     }
 
-    for (const item of row.items) {
-      if (item.x < splitX) {
-        bandLeftItems.push(item)
+    const leftRowItems: PositionedTextItem[] = []
+    const rightRowItems: PositionedTextItem[] = []
+
+    for (const run of row.runs) {
+      if (run.startX >= rightRunMinX) {
+        rightRowItems.push(...run.items)
       } else {
-        bandRightItems.push(item)
+        leftRowItems.push(...run.items)
       }
+    }
+
+    if (leftRowItems.length > 0) {
+      const leftLine = joinRowItems(leftRowItems)
+      if (leftLine) bandLeftLines.push(leftLine)
+    }
+    if (rightRowItems.length > 0) {
+      const rightLine = joinRowItems(rightRowItems)
+      if (rightLine) bandRightLines.push(rightLine)
     }
   }
 

@@ -22,6 +22,7 @@ import {
   evaluateTypedQa,
   extractQaTargetPhrases,
   filterImageConcepts,
+  filterMatchPairsEligibleConcepts,
   getTestModeMeta,
   MASTERY_STABILITY_DAYS,
   resolveEffectiveTestMode,
@@ -197,7 +198,9 @@ export function ActiveRecallStage({
     () =>
       testMode === 'image_question'
         ? filterImageConcepts(concepts)
-        : concepts,
+        : testMode === 'match_pairs'
+          ? filterMatchPairsEligibleConcepts(concepts)
+          : concepts,
     [concepts, testMode],
   )
 
@@ -212,7 +215,9 @@ export function ActiveRecallStage({
       deck.id,
       safeInitialMode === 'image_question'
         ? filterImageConcepts(concepts)
-        : concepts,
+        : safeInitialMode === 'match_pairs'
+          ? filterMatchPairsEligibleConcepts(concepts)
+          : concepts,
       Date.now(),
       false,
       quizSettings.cardScope,
@@ -358,7 +363,11 @@ export function ActiveRecallStage({
       setModeMenuOpen(false)
       setTestMode(safeMode)
       const pool =
-        safeMode === 'image_question' ? filterImageConcepts(concepts) : concepts
+        safeMode === 'image_question'
+          ? filterImageConcepts(concepts)
+          : safeMode === 'match_pairs'
+            ? filterMatchPairsEligibleConcepts(concepts)
+            : concepts
       setSession(
         createSessionState(
           deck.id,
@@ -398,10 +407,13 @@ export function ActiveRecallStage({
       }
 
       if (scopeChanged) {
+        const nextMode = styleChanged ? DEFAULT_TEST_MODE : testMode
         const pool =
-          (styleChanged ? DEFAULT_TEST_MODE : testMode) === 'image_question'
+          nextMode === 'image_question'
             ? filterImageConcepts(concepts)
-            : concepts
+            : nextMode === 'match_pairs'
+              ? filterMatchPairsEligibleConcepts(concepts)
+              : concepts
         setSession(
           createSessionState(deck.id, pool, Date.now(), false, next.cardScope),
         )
@@ -481,8 +493,13 @@ export function ActiveRecallStage({
     if (!currentConcept || !activeEntryId || effectiveMode !== 'true_false') {
       return null
     }
-    return buildTrueFalseChallenge(currentConcept, concepts, activeEntryId)
-  }, [activeEntryId, concepts, currentConcept, effectiveMode])
+    return buildTrueFalseChallenge(
+      currentConcept,
+      concepts,
+      activeEntryId,
+      allConcepts,
+    )
+  }, [activeEntryId, allConcepts, concepts, currentConcept, effectiveMode])
 
   const orderChallenge = useMemo(() => {
     if (!currentConcept || !activeEntryId || effectiveMode !== 'order_items') {
@@ -884,7 +901,7 @@ export function ActiveRecallStage({
         return
       }
 
-      const isCorrect = pickedTrue === trueFalseChallenge.isTrue
+      const isCorrect = pickedTrue === trueFalseChallenge.expectedIsTrue
       setQuizResolution({
         entryId: activeEntryId,
         isCorrect,
@@ -2341,34 +2358,35 @@ export function ActiveRecallStage({
                       {currentConcept.questionPrompt}
                     </p>
 
-                    {!trueFalseChallenge.isStatementMode && (
-                      <div
-                        style={{
-                          padding: 'var(--space-4)',
-                          backgroundColor: 'var(--surface-elevated)',
-                          border: 'var(--border-hairline)',
-                          borderRadius: 'var(--radius-md)',
-                          fontSize: 'var(--text-base)',
-                          fontWeight: 600,
-                          lineHeight: 'var(--leading-relaxed)',
-                          textAlign: 'center',
-                        }}
-                      >
-                        <span
+                    {!trueFalseChallenge.isNativeStatement &&
+                      trueFalseChallenge.proposedAnswer && (
+                        <div
                           style={{
-                            display: 'block',
-                            fontFamily: 'var(--font-display)',
-                            fontWeight: 800,
-                            fontSize: 'var(--text-xs)',
-                            color: 'var(--ink-secondary)',
-                            marginBottom: '4px',
+                            padding: 'var(--space-4)',
+                            backgroundColor: 'var(--surface-elevated)',
+                            border: 'var(--border-hairline)',
+                            borderRadius: 'var(--radius-md)',
+                            fontSize: 'var(--text-base)',
+                            fontWeight: 600,
+                            lineHeight: 'var(--leading-relaxed)',
+                            textAlign: 'center',
                           }}
                         >
-                          Proposed Answer
-                        </span>
-                        {trueFalseChallenge.displayedAnswer}
-                      </div>
-                    )}
+                          <span
+                            style={{
+                              display: 'block',
+                              fontFamily: 'var(--font-display)',
+                              fontWeight: 800,
+                              fontSize: 'var(--text-xs)',
+                              color: 'var(--ink-secondary)',
+                              marginBottom: '4px',
+                            }}
+                          >
+                            Proposed Answer
+                          </span>
+                          {trueFalseChallenge.proposedAnswer}
+                        </div>
+                      )}
 
                     <div className="tf-grid" role="group" aria-label="True or False">
                       {[
@@ -2377,7 +2395,7 @@ export function ActiveRecallStage({
                       ].map((opt) => {
                         let state: 'correct' | 'wrong' | undefined
                         if (activeResolution) {
-                          if (opt.value === trueFalseChallenge.isTrue) {
+                          if (opt.value === trueFalseChallenge.expectedIsTrue) {
                             state = 'correct'
                           } else if (
                             activeResolution.pickedTrueFalse === opt.value
@@ -2526,9 +2544,7 @@ export function ActiveRecallStage({
                           renderedMode === 'order_items' ||
                           renderedMode === 'match_pairs' ||
                           (renderedMode === 'true_false' &&
-                            trueFalseChallenge &&
-                            !trueFalseChallenge.isStatementMode &&
-                            !trueFalseChallenge.isTrue) ||
+                            Boolean(trueFalseChallenge)) ||
                           currentConcept.remediationNote
                             ? 'var(--space-1)'
                             : 0,
@@ -2541,9 +2557,7 @@ export function ActiveRecallStage({
                     {(renderedMode === 'order_items' ||
                       renderedMode === 'match_pairs' ||
                       (renderedMode === 'true_false' &&
-                        trueFalseChallenge &&
-                        !trueFalseChallenge.isStatementMode &&
-                        !trueFalseChallenge.isTrue)) && (
+                        Boolean(trueFalseChallenge))) && (
                       <div
                         style={{
                           fontSize: 'var(--text-sm)',
@@ -2554,7 +2568,10 @@ export function ActiveRecallStage({
                             : 0,
                         }}
                       >
-                        Answer: {currentConcept.idealAnswer}
+                        Answer:{' '}
+                        {renderedMode === 'true_false' && trueFalseChallenge
+                          ? trueFalseChallenge.actualAnswer
+                          : currentConcept.idealAnswer}
                       </div>
                     )}
                     {currentConcept.remediationNote && (

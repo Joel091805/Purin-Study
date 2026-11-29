@@ -10,8 +10,10 @@ import {
 } from '../db/dexie'
 import {
   DEFAULT_TEST_MODE,
+  filterCleanStudyTags,
   filterImageConcepts,
   getTestModeMeta,
+  isExamFormatNoiseTag,
   MASTERY_STABILITY_DAYS,
   TEST_MODES,
 } from '../engine/testModes'
@@ -252,7 +254,7 @@ export function DeckDetailView({
       const seenInCard = new Set<string>()
       for (const raw of c.tags ?? []) {
         const tag = raw.trim()
-        if (!tag || seenInCard.has(tag)) continue
+        if (!tag || isExamFormatNoiseTag(tag) || seenInCard.has(tag)) continue
         seenInCard.add(tag)
         counts.set(tag, (counts.get(tag) ?? 0) + 1)
       }
@@ -290,7 +292,8 @@ export function DeckDetailView({
       if (c.questionPrompt.toLowerCase().includes(q)) return true
       if (c.idealAnswer.toLowerCase().includes(q)) return true
       if (c.coreTerm && c.coreTerm.toLowerCase().includes(q)) return true
-      if (c.tags && c.tags.some((t) => t.toLowerCase().includes(q))) return true
+      if (filterCleanStudyTags(c.tags).some((t) => t.toLowerCase().includes(q)))
+        return true
       return false
     })
   }, [searchQuery, tagScopedConcepts])
@@ -1200,7 +1203,13 @@ export function DeckDetailView({
           >
             {filteredConcepts.map((concept) => {
               const isMastered = concept.stability >= MASTERY_STABILITY_DAYS
-              const formatBadge = getFormatBadgeLabel(concept.cardFormat)
+              const showFormatBadge = Boolean(
+                concept.cardFormat && concept.cardFormat !== 'qa',
+              )
+              const formatBadge = showFormatBadge
+                ? getFormatBadgeLabel(concept.cardFormat)
+                : null
+              const primaryTopicTag = filterCleanStudyTags(concept.tags)[0] ?? null
 
               return (
                 <article key={concept.id} className="card-list-row">
@@ -1213,22 +1222,28 @@ export function DeckDetailView({
                   )}
 
                   <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        gap: '6px',
-                        marginBottom: '4px',
-                      }}
-                    >
-                      <span className="card-format-badge">{formatBadge}</span>
-                      {concept.tags?.slice(0, 2).map((tag) => (
-                        <span key={tag} className="card-tag-micro">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
+                    {(formatBadge || primaryTopicTag) && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          gap: '6px',
+                          marginBottom: '4px',
+                        }}
+                      >
+                        {formatBadge && (
+                          <span className="card-format-badge">
+                            {formatBadge}
+                          </span>
+                        )}
+                        {primaryTopicTag && (
+                          <span className="card-tag-micro">
+                            {primaryTopicTag}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div
                       style={{
                         fontWeight: 700,

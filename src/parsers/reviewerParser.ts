@@ -1,4 +1,5 @@
 import type { ExtractedConceptDraft } from '../ai/conceptExtractor'
+import { filterCleanStudyTags } from '../engine/testModes'
 import type { DocumentSection } from './chunker'
 
 const CHAPTER_HEADING_RE =
@@ -37,13 +38,18 @@ const SUBSECTION_PATTERNS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
   },
 ]
 
-const PAGE_NOISE_RE = /^(?:page\s+\d+(?:\s+of\s+\d+)?|[-_=•*]{3,})$/i
+const PAGE_NOISE_RE =
+  /^(?:page\s+\d+(?:\s*(?:of|\/)\s*\d+)?|[-–—]\s*\d+\s*[-–—]|\d+\s*\/\s*\d+|[-_=•*]{3,})$/i
 
 // Matches `1. Crisostomo Ibarra`, `12) FALSE`, `1. W. Doña Victoria`
 // Uses 1-3 digits so wrapped 4-digit years like `1887.` are never misread as item numbers.
 const NUMBERED_ITEM_RE = /^(\d{1,3})[.)]\s+(.+)$/
-const QUESTION_LABEL_RE = /^(?:(?:\d{1,3}[.)]\s+)?)(?:question|q\d*)\s*[:.]\s*(.*)$/i
-const ANSWER_LABEL_RE = /^(?:(?:\d{1,3}[.)]\s+)?)(?:answer|ans|a\d*)\s*[:.]\s*(.*)$/i
+// Require a colon after single-letter Q/A prefixes (`Q:`, `A:`, `Q1:`, `A1:`) so wrapped
+// name initials like `A. Bonifacio` or `A. Luna` never falsely break an active Question block.
+const QUESTION_LABEL_RE =
+  /^(?:(?:\d{1,3}[.)]\s+)?)(?:question\s*[:.]|q\d*\s*:)\s*(.*)$/i
+const ANSWER_LABEL_RE =
+  /^(?:(?:\d{1,3}[.)]\s+)?)(?:answer\s*[:.]|ans\.?\s*:|a\d*\s*:)\s*(.*)$/i
 const INLINE_QUESTION_RE = /^(.*?)\s+(?:question)\s*:\s*(.+)$/i
 const INLINE_ANSWER_RE = /^(.*?)\s+(?:answer|ans)\s*:\s*(.+)$/i
 
@@ -75,7 +81,9 @@ function toDisplayCaseIfAllCaps(text: string): string {
 function parseChapterHeading(line: string): string | null {
   const trimmed = line.trim()
   if (!trimmed || trimmed.length > 88) return null
-  if (/[.?]$/.test(trimmed)) return null
+  // Never misclassify lowercase wrapped continuation lines or sentence fragments
+  if (/^[a-z]/.test(trimmed)) return null
+  if (/[.?,;:]$/.test(trimmed)) return null
 
   const match = trimmed.match(CHAPTER_HEADING_RE)
   if (!match) return null
@@ -103,7 +111,9 @@ function parseChapterHeading(line: string): string | null {
 function parseSubsectionHeading(line: string): string | null {
   const trimmed = line.trim()
   if (!trimmed || trimmed.length > 72) return null
-  if (/[.?]$/.test(trimmed)) return null
+  // Never misclassify lowercase wrapped words like "identification" or "enumeration" mid-sentence
+  if (/^[a-z]/.test(trimmed)) return null
+  if (/[.?,;:]$/.test(trimmed)) return null
 
   for (const { pattern, label } of SUBSECTION_PATTERNS) {
     if (pattern.test(trimmed)) {
@@ -182,13 +192,12 @@ function finalizePendingBlock(block: PendingBlock): ExtractedConceptDraft | null
   const rawAnswer = normalizeVerbatimLines(block.answerLines)
   if (!rawQuestion || !rawAnswer) return null
 
-  const tags = Array.from(
-    new Set(
-      [block.activeChapter, block.activeSubsection]
-        .map((t) => t.trim())
-        .filter((t) => t.length > 0 && t.length <= 40),
-    ),
-  ).slice(0, 4)
+  // Save only clean study topic/chapter tags (never exam-section noise like "Identification" or "Matching Type")
+  const tags = filterCleanStudyTags(
+    block.activeChapter ? [block.activeChapter] : [],
+  )
+    .filter((t) => t.length <= 40)
+    .slice(0, 4)
 
   const strictTf = rawAnswer.match(STRICT_TF_RE)
   const shortTf =

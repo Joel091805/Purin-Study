@@ -5,6 +5,59 @@ export const MASTERY_STABILITY_DAYS = 21
 
 export const DEFAULT_TEST_MODE: TestMode = 'qa'
 
+/**
+ * Returns true if a raw answer string is strictly the boolean literal "true" or "false"
+ * (case-insensitive, trimmed).
+ */
+export function isBooleanAnswerText(value: string): boolean {
+  const lower = value.trim().toLowerCase()
+  return lower === 'true' || lower === 'false'
+}
+
+/**
+ * Strict guard identifying native True/False concepts (either authored as `cardFormat: 'true_false'`
+ * or having a strictly boolean `"True"` / `"False"` idealAnswer).
+ * Used to keep boolean cards completely isolated from Q&A/MCQ/Match Pairs distractor pools.
+ */
+export function isBooleanConcept(concept: Concept): boolean {
+  if (concept.cardFormat === 'true_false') return true
+  return isBooleanAnswerText(concept.idealAnswer)
+}
+
+const EXAM_FORMAT_NOISE_TAG_RE =
+  /^(?:(?:modified\s+)?true\s*(?:or|\/|&)\s*false|t\s*\/\s*f|identification|matching(?:\s+type)?|multiple\s+choice|mcq|enumeration|fill\s+in\s+the\s+blanks?|fill\s+blanks?|q\s*(?:&|and|\/)\s*a|essay|short\s+answer)$/i
+
+/**
+ * Returns true for generic exam-section formatting headers (e.g. "Identification",
+ * "Matching Type", "True or False", "Multiple Choice", "Enumeration", "Q&A")
+ * that should never pollute study topic tags or Deck Detail filter pills.
+ */
+export function isExamFormatNoiseTag(tag: string): boolean {
+  const cleaned = tag.replace(/\s+/g, ' ').trim()
+  if (!cleaned) return false
+  return EXAM_FORMAT_NOISE_TAG_RE.test(cleaned)
+}
+
+/**
+ * Strips empty, duplicate, and exam-format noise tags, preserving only clean study topic/chapter tags.
+ */
+export function filterCleanStudyTags(
+  tags: readonly string[] | undefined,
+): string[] {
+  if (!tags || tags.length === 0) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of tags) {
+    const trimmed = raw.replace(/\s+/g, ' ').trim()
+    if (!trimmed || isExamFormatNoiseTag(trimmed)) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+  }
+  return result
+}
+
 const VALID_TEST_MODE_SET: ReadonlySet<string> = new Set<TestMode>([
   'qa',
   'mcq',
@@ -144,10 +197,7 @@ export function resolveEffectiveTestMode(
     ) {
       return 'match_pairs'
     }
-    if (
-      concept.cardFormat === 'true_false' &&
-      typeof concept.isTrueAnswer === 'boolean'
-    ) {
+    if (isBooleanConcept(concept)) {
       return 'true_false'
     }
     if (concept.cardFormat === 'mcq') {
@@ -159,6 +209,10 @@ export function resolveEffectiveTestMode(
     if (concept.cardFormat === 'image') {
       return 'image_question'
     }
+  }
+
+  if (isBooleanConcept(concept)) {
+    return 'true_false'
   }
 
   const mixedIdx =
@@ -266,10 +320,10 @@ export interface MatchPairsBoard {
 }
 
 export interface TrueFalseChallenge {
-  displayedAnswer: string
-  isTrue: boolean
+  proposedAnswer: string | null
+  expectedIsTrue: boolean
   actualAnswer: string
-  isStatementMode?: boolean
+  isNativeStatement: boolean
 }
 
 export interface OrderChip {
@@ -518,10 +572,14 @@ function generateStructuralDistractors(
 }
 
 /**
- * Multiple Choice builder (3-tier offline fallback — always produces 4 distinct options):
- * 1. Saved concept.plausibleDistractors first.
- * 2. Other concepts in the same deck, then across all decks in Dexie.
- * 3. Plausible offline structural distractors (perturbed numbers/dates, polarity swaps, fallback choices).
+ * Multiple Choice builder (3-tier offline fallback):
+ * - Native boolean concepts render cleanly as a 2-option True / False choice
+ *   (never mixing entity names with "True"/"False").
+ * - Non-boolean concepts strictly exclude boolean concepts and "True"/"False" literals
+ *   from all distractor tiers, always producing 4 distinct non-boolean options:
+ *   1. Saved concept.plausibleDistractors first.
+ *   2. Other non-boolean concepts in the same deck, then across all decks in Dexie.
+ *   3. Plausible offline structural distractors (perturbed numbers/dates, polarity swaps, fallback choices).
  */
 export function buildMcqChoices(
   concept: Concept,
@@ -529,6 +587,26 @@ export function buildMcqChoices(
   seedKey: string,
   allConcepts?: readonly Concept[],
 ): McqChoice[] {
+  if (isBooleanConcept(concept)) {
+    const expectedIsTrue =
+      concept.isTrueAnswer ??
+      (concept.idealAnswer.trim().toLowerCase() === 'true')
+    return [
+      {
+        id: 'tf_true',
+        text: 'True',
+        isCorrect: expectedIsTrue,
+        shortcut: '1',
+      },
+      {
+        id: 'tf_false',
+        text: 'False',
+        isCorrect: !expectedIsTrue,
+        shortcut: '2',
+      },
+    ]
+  }
+
   const ideal = concept.idealAnswer.trim()
   if (!ideal) return []
 
@@ -539,7 +617,7 @@ export function buildMcqChoices(
   const distractors: string[] = []
   const tryAdd = (raw: string): boolean => {
     const trimmed = raw.trim()
-    if (!trimmed) return false
+    if (!trimmed || isBooleanAnswerText(trimmed)) return false
     const norm = normalizeForComparison(trimmed)
     if (!norm || seen.has(norm)) return false
     seen.add(norm)
@@ -547,15 +625,15 @@ export function buildMcqChoices(
     return distractors.length === 3
   }
 
-  // Tier 1: Saved plausibleDistractors
+  // Tier 1: Saved plausibleDistractors (excluding boolean literals)
   for (const raw of concept.plausibleDistractors) {
     if (tryAdd(raw)) break
   }
 
-  // Tier 2a: Other concepts in the same deck
+  // Tier 2a: Other non-boolean concepts in the same deck
   if (distractors.length < 3) {
     const sameDeckOthers = seededShuffle(
-      deckConcepts.filter((c) => c.id !== concept.id),
+      deckConcepts.filter((c) => c.id !== concept.id && !isBooleanConcept(c)),
       `mcq_pool::${seedKey}::${concept.id}`,
     )
     for (const other of sameDeckOthers) {
@@ -563,11 +641,14 @@ export function buildMcqChoices(
     }
   }
 
-  // Tier 2b: Other concepts across all decks in Dexie
+  // Tier 2b: Other non-boolean concepts across all decks in Dexie
   if (distractors.length < 3 && allConcepts && allConcepts.length > 0) {
     const crossDeckOthers = seededShuffle(
       allConcepts.filter(
-        (c) => c.id !== concept.id && c.deckId !== concept.deckId,
+        (c) =>
+          c.id !== concept.id &&
+          c.deckId !== concept.deckId &&
+          !isBooleanConcept(c),
       ),
       `mcq_global_pool::${seedKey}::${concept.id}`,
     )
@@ -576,7 +657,7 @@ export function buildMcqChoices(
     }
   }
 
-  // Tier 3: Offline structural distractors so MCQ always renders 4 distinct options
+  // Tier 3: Offline structural distractors so MCQ always renders 4 distinct non-boolean options
   if (distractors.length < 3) {
     const structural = generateStructuralDistractors(
       ideal,
@@ -884,20 +965,36 @@ export function evaluateFillBlanks(
 }
 
 /**
+ * Filters a deck's concepts for Match Pairs mode:
+ * - On mixed decks, excludes boolean ("True"/"False") cards so duplicate right-side
+ *   tiles never break unambiguous matching.
+ * - Falls back safely to all concepts if a deck contains exclusively boolean cards.
+ */
+export function filterMatchPairsEligibleConcepts(
+  concepts: readonly Concept[],
+): Concept[] {
+  const nonBoolean = concepts.filter((c) => !isBooleanConcept(c))
+  return nonBoolean.length > 0 ? nonBoolean : [...concepts]
+}
+
+/**
  * Match pairs builder:
- * Pairs 4–5 concepts at once (questionPrompt ↔ idealAnswer).
+ * Pairs 4–5 concepts at once (questionPrompt ↔ idealAnswer), preferring non-boolean
+ * cards on mixed decks to guarantee unambiguous right-side tiles.
  */
 export function buildMatchPairsBoard(
   batchConcepts: readonly Concept[],
   seedKey: string,
 ): MatchPairsBoard {
-  const leftItems: MatchBoardItem[] = batchConcepts.map((c) => ({
+  const eligible = filterMatchPairsEligibleConcepts(batchConcepts)
+
+  const leftItems: MatchBoardItem[] = eligible.map((c) => ({
     id: `left_${c.id}`,
     conceptId: c.id,
     text: c.questionPrompt.trim(),
   }))
 
-  const rightRaw: MatchBoardItem[] = batchConcepts.map((c) => ({
+  const rightRaw: MatchBoardItem[] = eligible.map((c) => ({
     id: `right_${c.id}`,
     conceptId: c.id,
     text: c.idealAnswer.trim(),
@@ -914,7 +1011,7 @@ export function buildMatchPairsBoard(
   }
 
   return {
-    conceptIds: batchConcepts.map((c) => c.id),
+    conceptIds: eligible.map((c) => c.id),
     leftItems,
     rightItems,
   }
@@ -964,25 +1061,28 @@ export function buildConceptMatchPairsBoard(
 
 /**
  * True or False builder:
- * - For native 'true_false' statement cards with `isTrueAnswer`, tests the statement directly.
- * - Otherwise displays either the card's real answer (True) or a swapped answer from another
- *   card in the deck / distractor (False).
+ * - For native boolean concepts (`isBooleanConcept(concept) === true`), tests the statement
+ *   directly with `isNativeStatement: true` and `proposedAnswer: null` (never renders Proposed Answer).
+ * - For non-boolean Q&A/Identification cards, displays either the real answer (True) or a
+ *   strictly non-boolean swapped answer from same-deck siblings → cross-deck `allConcepts` →
+ *   saved distractors → deterministic non-boolean fallback (guaranteeing "True"/"False" never
+ *   appear inside Proposed Answer).
  */
 export function buildTrueFalseChallenge(
   concept: Concept,
   deckConcepts: readonly Concept[],
   seedKey: string,
+  allConcepts?: readonly Concept[],
 ): TrueFalseChallenge {
-  if (
-    concept.cardFormat === 'true_false' &&
-    typeof concept.isTrueAnswer === 'boolean'
-  ) {
+  if (isBooleanConcept(concept)) {
+    const expectedIsTrue =
+      concept.isTrueAnswer ??
+      (concept.idealAnswer.trim().toLowerCase() === 'true')
     return {
-      displayedAnswer: '',
-      isTrue: concept.isTrueAnswer,
-      actualAnswer:
-        concept.idealAnswer.trim() || (concept.isTrueAnswer ? 'True' : 'False'),
-      isStatementMode: true,
+      proposedAnswer: null,
+      expectedIsTrue,
+      actualAnswer: expectedIsTrue ? 'True' : 'False',
+      isNativeStatement: true,
     }
   }
 
@@ -992,52 +1092,97 @@ export function buildTrueFalseChallenge(
 
   if (wantTrue) {
     return {
-      displayedAnswer: actualAnswer,
-      isTrue: true,
+      proposedAnswer: actualAnswer,
+      expectedIsTrue: true,
       actualAnswer,
+      isNativeStatement: false,
     }
   }
 
-  // Prefer another card's answer from the same deck
-  const otherAnswers = seededShuffle(
+  const isValidSwappedAnswer = (raw: string): boolean => {
+    const trimmed = raw.trim()
+    if (!trimmed || isBooleanAnswerText(trimmed)) return false
+    const norm = normalizeForComparison(trimmed)
+    return Boolean(norm && norm !== normActual)
+  }
+
+  // 1. Prefer another non-boolean card's answer from the same deck
+  const sameDeckAnswers = seededShuffle(
     deckConcepts
-      .filter((c) => c.id !== concept.id)
+      .filter((c) => c.id !== concept.id && !isBooleanConcept(c))
       .map((c) => c.idealAnswer.trim())
-      .filter((ans) => {
-        const norm = normalizeForComparison(ans)
-        return Boolean(norm && norm !== normActual)
-      }),
+      .filter(isValidSwappedAnswer),
     `tf_swap::${seedKey}::${concept.id}`,
   )
 
-  if (otherAnswers.length > 0) {
+  if (sameDeckAnswers.length > 0) {
     return {
-      displayedAnswer: otherAnswers[0],
-      isTrue: false,
+      proposedAnswer: sameDeckAnswers[0],
+      expectedIsTrue: false,
       actualAnswer,
+      isNativeStatement: false,
     }
   }
 
-  // Fallback to a plausibleDistractor if deck only has 1 card
+  // 2. Fallback to another non-boolean card's answer across all decks in Dexie
+  if (allConcepts && allConcepts.length > 0) {
+    const crossDeckAnswers = seededShuffle(
+      allConcepts
+        .filter(
+          (c) =>
+            c.id !== concept.id &&
+            c.deckId !== concept.deckId &&
+            !isBooleanConcept(c),
+        )
+        .map((c) => c.idealAnswer.trim())
+        .filter(isValidSwappedAnswer),
+      `tf_global_swap::${seedKey}::${concept.id}`,
+    )
+
+    if (crossDeckAnswers.length > 0) {
+      return {
+        proposedAnswer: crossDeckAnswers[0],
+        expectedIsTrue: false,
+        actualAnswer,
+        isNativeStatement: false,
+      }
+    }
+  }
+
+  // 3. Fallback to a saved non-boolean plausibleDistractor
   const validDistractor = concept.plausibleDistractors
     .map((d) => d.trim())
-    .find((d) => {
-      const norm = normalizeForComparison(d)
-      return Boolean(norm && norm !== normActual)
-    })
+    .find(isValidSwappedAnswer)
 
   if (validDistractor) {
     return {
-      displayedAnswer: validDistractor,
-      isTrue: false,
+      proposedAnswer: validDistractor,
+      expectedIsTrue: false,
       actualAnswer,
+      isNativeStatement: false,
+    }
+  }
+
+  // 4. Deterministic non-boolean structural fallback
+  const structuralFallback = generateStructuralDistractors(
+    actualAnswer,
+    `tf_fallback::${seedKey}::${concept.id}`,
+  ).find(isValidSwappedAnswer)
+
+  if (structuralFallback) {
+    return {
+      proposedAnswer: structuralFallback,
+      expectedIsTrue: false,
+      actualAnswer,
+      isNativeStatement: false,
     }
   }
 
   return {
-    displayedAnswer: actualAnswer,
-    isTrue: true,
+    proposedAnswer: actualAnswer,
+    expectedIsTrue: true,
     actualAnswer,
+    isNativeStatement: false,
   }
 }
 

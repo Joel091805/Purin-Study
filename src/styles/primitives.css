@@ -4729,29 +4729,35 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
 }
 
 .filter-pill-row--scroll {
   flex-wrap: nowrap;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  padding: 2px 2px 6px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-caramel) transparent;
+  justify-content: flex-start;
+  padding: 2px 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .filter-pill-row--scroll::-webkit-scrollbar {
-  height: 5px;
+  display: none;
 }
 
-.filter-pill-row--scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.filter-pill-row--scroll::-webkit-scrollbar-thumb {
-  background-color: var(--border-caramel);
-  border-radius: var(--radius-pill);
+@media (min-width: 768px) {
+  .filter-pill-row,
+  .filter-pill-row--scroll {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    justify-content: flex-start;
+    padding: 2px 0;
+  }
 }
 
 .filter-pill {

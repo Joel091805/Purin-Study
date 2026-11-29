@@ -61,6 +61,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.4** | **Full-App QA & Stress-Testing Pass** | Systematic end-to-end verification across Desktop Chrome and iPhone 13 Safari PWA covering all 7 test modes, verbatim/AI imports, offline mode, sync, and deck sharing. |
 | **Phase 6.5** | **Desktop Sidebar Workspace, 3-Tier Buttons & UX Law Overhaul** | Upgrade desktop (`>= 1024px`) to a full-viewport 2-column sidebar workspace, enforce a strict 3-tier button hierarchy, add Gizmo-style empty-deck instant actions, fix zero-state progress bars, collapse Active Recall into 1 unified top bar, and balance Stats into a 2-column wide layout. |
 | **Phase 6.6** | **Add Cards Workspace Redesign, Boss Round Removal, Scoped Daily Review & Subject/Tag Filtering** | Mount `AddCardsWorkspace` inside `.purin-main-canvas` with integrated footer bar and live deck cards column, remove Weekly Boss Round completely, add a Scoped Daily Review picker modal, and add Home subject filter pills + Deck Detail tag filters with tag-scoped `Study Now`. |
+| **Phase 6.7** | **Study Mode Pool Isolation, PDF Truncation Fix, Tag Taxonomy Cleanup & Filter Bar Polish** | Isolate boolean True/False cards from Q&A/MCQ/Match Pairs distractor pools, harden two-column PDF gutter detection (`pdf-col-v3:`) and verbatim question accumulation against mid-sentence truncation, strip exam-format noise tags & default `Q&A` pills, and fix filter bar clipping & desktop wrapping. |
 
 ---
 
@@ -331,7 +332,6 @@ Execute a full, structured test pass across **Windows Desktop (Chrome)** and **i
 | **Daily Review** | Launching `Review Due Cards` renders active question + input cleanly (zero blank cards) | [ ] | [ ] |
 | **All 7 Test Modes** | `Q&A` (typed + answer highlighting), `Multiple Choice`, `Fill the blanks`, `Match pairs`, `True or False`, `Order items`, `Image question` all grade and advance cleanly | [ ] | [ ] |
 | **Quiz Settings** | Switching `Mixed`, `Multiple choice only`, `Typing preferred`, `Flashcards only`, and `All / Shuffle / Due` applies immediately | [ ] | [ ] |
-| **Boss & Teach-Back** | Weekly Boss Round fits 1 viewport (online + Airplane Mode offline); Feynman Teach-Back grades and launches `Practice Missed Card` | [ ] | [ ] |
 | **File Importers** | Exact Reviewer (Verbatim) imports 106-card Rizal PDF cleanly (`< 1s`, 0 AI); AI extraction works on lecture notes/slides | [ ] | [ ] |
 | **Deck Management** | Card search filters 106 cards instantly; Rename, Reset Progress, Clear Cards, Delete Deck, and inline Edit (`E`) work cleanly | [ ] | [ ] |
 | **Cloud & Sharing** | Google Sign-In works on both devices; `Networking 2` stays at 6 unique cards after sync; `?deck=XXXXXX` clones cleanly on a fresh/incognito device | [ ] | [ ] |
@@ -413,6 +413,39 @@ Eliminate desktop sidebar clipping in `AddCardsWorkspace`, give card authors a l
 4. **Home Subject Filtering & Deck Detail Tag-Scoped Studying (`src/components/StudyHub.tsx`, `src/components/DeckDetailView.tsx`, `src/App.tsx`, `src/styles/primitives.css`):**
    * Added Home subject filter pills (`All`, `<Subject>`) rendered strictly when `>= 2` distinct non-empty `Deck.subjectTag` values exist, filtering `Your Decks` instantaneously and scoping Home's **`Review Due (N)`** CTA strictly to the selected subject.
    * Added horizontally scrollable Deck Detail tag filter pills (`All (N)`, `<Tag> (M)`) rendered strictly when `>= 2` distinct non-empty card tags exist in the deck, combining seamlessly with live `Search cards...`, updating the Tier 1 CTA to **`Study <Tag> (M)`** (clamped gracefully with ellipsis), and passing strictly the matching tag's concepts into `ActiveRecallStage` with title `<DeckTitle> · <Tag>`.
+
+---
+
+## Phase 6.7 — Study Mode Pool Isolation, PDF Truncation Fix, Tag Taxonomy Cleanup & Filter Bar Polish *(Completed)*
+
+### Objective
+Eliminate boolean `"True"`/`"False"` contamination across all study modes, prevent mid-sentence question truncation in two-column PDF reviewers, strip exam-section formatting noise from tags and card rows (including retroactively for existing Dexie decks), and fix filter bar left-edge clipping and desktop wrapping.
+
+### Target Files
+* `src/engine/testModes.ts`
+* `src/components/ActiveRecallStage.tsx`
+* `src/parsers/fileParsers.ts`
+* `src/parsers/reviewerParser.ts`
+* `src/components/FileImportTab.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/components/AddCardsWorkspace.tsx`
+* `src/styles/primitives.css`
+
+### Implemented Specifications
+1. **Boolean Distractor Pool Isolation (`src/engine/testModes.ts`, `src/components/ActiveRecallStage.tsx`):**
+   * Exported `isBooleanConcept(concept)` (matching `cardFormat === 'true_false'` or trimmed lowercase `idealAnswer` `'true'`/`'false'`) and `isBooleanAnswerText(value)`.
+   * Upgraded `buildTrueFalseChallenge(concept, deckConcepts, seedKey, allConcepts?)` to return `{ proposedAnswer, expectedIsTrue, actualAnswer, isNativeStatement }`: native boolean cards set `isNativeStatement: true` and `proposedAnswer: null` (never rendering the `"Proposed Answer"` box), while non-boolean Q&A/Identification cards filter false-pairing candidates strictly with `!isBooleanConcept(other)` across same-deck, `allConcepts`, saved distractors, and deterministic non-boolean fallbacks so `"True"`/`"False"` can never appear as a Proposed Answer; Pudding Break displays `Answer: <realAnswer>` (plus `remediationNote` if present) for both Q&A and native True/False misses.
+   * Upgraded `buildMcqChoices()` so non-boolean cards strictly exclude `isBooleanConcept(other)` and boolean literals across all tiers, while native boolean cards render cleanly as a 2-option `True` / `False` choice; updated `resolveEffectiveTestMode()` so boolean cards in `mixed` mode route directly to `'true_false'`.
+   * Exported `filterMatchPairsEligibleConcepts()` and wired it into both `buildMatchPairsBoard()` and `ActiveRecallStage` so mixed decks filter out boolean cards before batching (falling back safely on exclusively-boolean decks).
+2. **Two-Column PDF Gutter Detection & Verbatim Multi-Line Accumulation (`src/parsers/fileParsers.ts`, `src/parsers/reviewerParser.ts`):**
+   * Hardened `extractOrderedPdfPageLines()` to group items onto horizontal baselines first, merge adjacent word items into unbroken horizontal `RowRun` segments separated only by genuine column gaps (`minGutterWidth`), dynamically detect the central column gutter (`detectTwoColumnGutter()`), emit genuine full-width banners intact, and keep slightly overflowing left-column lines intact within the left column without premature band flushes or mid-sentence severance.
+   * Bumped PDF Dexie cache version prefix from `pdf-col-v2:` to **`pdf-col-v3:`** while preserving raw `sha256` on `ParsedDocumentResult` and `Concept.sourceDocHash`.
+   * Hardened `parseVerbatimReviewer()` so wrapped continuation lines starting with initials (`A. Bonifacio`, `A. Luna`) or lowercase words (`identification`, `part 2`) never falsely trigger `ANSWER_LABEL_RE`, `QUESTION_LABEL_RE`, or section headings—continuing accumulation cleanly until an unmistakable new numbered item, explicit heading, or `Question:`/`Answer:` prefix.
+3. **Clean Tag Taxonomy, Card Row Declutter & Filter Bar Polish (`src/engine/testModes.ts`, `src/parsers/reviewerParser.ts`, `src/components/FileImportTab.tsx`, `src/components/DeckDetailView.tsx`, `src/components/AddCardsWorkspace.tsx`, `src/styles/primitives.css`):**
+   * Exported `isExamFormatNoiseTag(tag)` and `filterCleanStudyTags(tags)` matching generic exam-section headers (`Identification`, `Matching`, `Matching Type`, `True or False`, `True/False`, `Multiple Choice`, `Enumeration`, `Fill in the Blank(s)`, `Q&A`, `Essay`, `Short Answer`, case-insensitive).
+   * Stopped saving exam-section headers into `Concept.tags` in `reviewerParser.ts` and `FileImportTab.tsx`, and retroactively filtered them in `DeckDetailView.tsx` and `AddCardsWorkspace.tsx` so already-imported Dexie decks clean up immediately.
+   * Hid `.card-format-badge` for standard `Q&A` cards (rendering only for non-default formats) and capped each card row to at most **1** clean topic/chapter tag pill across both `DeckDetailView.tsx` and `AddCardsWorkspace.tsx`.
+   * Fixed `.filter-pill-row` left-edge clipping (`justify-content: flex-start; padding: 2px 0; min-width: 0; width: 100%;`), enabled clean multi-line wrapping with zero scrollbar on desktop (`>= 768px`: `flex-wrap: wrap; overflow-x: visible;`), and kept hidden-scrollbar smooth horizontal touch scrolling on mobile (`< 768px`: `scrollbar-width: none` + `::-webkit-scrollbar { display: none; }`).
 
 ---
 

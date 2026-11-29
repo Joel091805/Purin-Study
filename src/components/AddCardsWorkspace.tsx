@@ -5,6 +5,7 @@ import { parseBulkPasteText, toConceptDrafts } from '../engine/bulkParser'
 import {
   cardFormatToTestMode,
   DEFAULT_TEST_MODE,
+  filterCleanStudyTags,
   getCardFormatMeta,
   testModeToCardFormat,
 } from '../engine/testModes'
@@ -112,7 +113,8 @@ export function AddCardsWorkspace({
       if (c.questionPrompt.toLowerCase().includes(q)) return true
       if (c.idealAnswer.toLowerCase().includes(q)) return true
       if (c.coreTerm && c.coreTerm.toLowerCase().includes(q)) return true
-      if (c.tags && c.tags.some((t) => t.toLowerCase().includes(q))) return true
+      if (filterCleanStudyTags(c.tags).some((t) => t.toLowerCase().includes(q)))
+        return true
       return false
     })
   }, [cardSearch, orderedDeckCards])
@@ -461,22 +463,40 @@ export function AddCardsWorkspace({
                 </div>
               ) : (
                 filteredDeckCards.map((card) => {
-                  const fmtMeta = getCardFormatMeta(card.cardFormat)
+                  const showFormatBadge = Boolean(
+                    card.cardFormat && card.cardFormat !== 'qa',
+                  )
+                  const fmtMeta = showFormatBadge
+                    ? getCardFormatMeta(card.cardFormat)
+                    : null
+                  const primaryTopicTag = filterCleanStudyTags(card.tags)[0] ?? null
                   const isNew = sessionIdSet.has(card.id)
+                  const hasBadgeRow = Boolean(
+                    fmtMeta || primaryTopicTag || isNew,
+                  )
                   return (
                     <article
                       key={card.id}
                       className={`card-list-row workspace-deck-card-row${isNew ? ' workspace-deck-card-row--new anim-pop-in' : ''}`}
                     >
                       <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                        <div className="workspace-card-badges">
-                          <span className="card-format-badge">
-                            {fmtMeta.shortLabel}
-                          </span>
-                          {isNew && (
-                            <span className="card-new-badge">New</span>
-                          )}
-                        </div>
+                        {hasBadgeRow && (
+                          <div className="workspace-card-badges">
+                            {fmtMeta && (
+                              <span className="card-format-badge">
+                                {fmtMeta.shortLabel}
+                              </span>
+                            )}
+                            {primaryTopicTag && (
+                              <span className="card-tag-micro">
+                                {primaryTopicTag}
+                              </span>
+                            )}
+                            {isNew && (
+                              <span className="card-new-badge">New</span>
+                            )}
+                          </div>
+                        )}
                         <div className="workspace-card-question">
                           {card.questionPrompt}
                         </div>
