@@ -230,6 +230,14 @@ export async function resetDeckProgress(deckId: string): Promise<void> {
 }
 
 export async function deleteDeckCascade(deckId: string): Promise<void> {
+  const existing = await db.decks.get(deckId)
+  if (
+    deckId === SAMPLE_DECK_ID ||
+    deckId === LEGACY_SAMPLE_DECK_ID ||
+    existing?.title.trim().toLowerCase() === SAMPLE_DECK_TITLE.toLowerCase()
+  ) {
+    markSampleDeckSeededFlag()
+  }
   await db.transaction('rw', db.decks, db.concepts, db.reviewLogs, async () => {
     await db.concepts.where('deckId').equals(deckId).delete()
     await db.reviewLogs.where('deckId').equals(deckId).delete()
@@ -265,59 +273,86 @@ export async function persistReviewOutcome(params: {
   return log
 }
 
-const SAMPLE_DECK_ID = 'deck_seed_networking2_ospf_vlans'
-const SAMPLE_DECK_TITLE = 'Networking 2 — OSPF & VLANs'
+export const SAMPLE_DECK_ID = 'sample-deck-networking-2'
+export const LEGACY_SAMPLE_DECK_ID = 'deck_seed_networking2_ospf_vlans'
+export const SAMPLE_DECK_TITLE = 'Networking 2 — OSPF & VLANs'
+export const SAMPLE_DECK_SEEDED_KEY = 'purin_sample_deck_seeded_v1'
+const SAMPLE_SEED_BASE_TIME = 1704067200000 // 2024-01-01T00:00:00.000Z
+
+const SAMPLE_CONCEPT_IDS = [
+  'sample-concept-ospf-1',
+  'sample-concept-ospf-2',
+  'sample-concept-ospf-3',
+  'sample-concept-ospf-4',
+  'sample-concept-ospf-5',
+  'sample-concept-ospf-6',
+] as const
+
+function hasSampleDeckSeededFlag(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false
+    return window.localStorage.getItem(SAMPLE_DECK_SEEDED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markSampleDeckSeededFlag(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    window.localStorage.setItem(SAMPLE_DECK_SEEDED_KEY, '1')
+  } catch {
+    // Ignore storage quota or privacy restrictions
+  }
+}
+
+function normalizeSamplePrompt(prompt: string): string {
+  return prompt.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function isSampleDeckRecord(deck: Deck): boolean {
+  return (
+    deck.id === SAMPLE_DECK_ID ||
+    deck.id === LEGACY_SAMPLE_DECK_ID ||
+    deck.title.trim().toLowerCase() === SAMPLE_DECK_TITLE.toLowerCase()
+  )
+}
+
+export interface SampleDeckDedupResult {
+  removedConceptIds: string[]
+  removedDeckIds: string[]
+}
 
 /**
- * Seeds "Networking 2 — OSPF & VLANs" on first run if IndexedDB has no decks yet,
- * and repairs the sample deck if it already exists with 0 concepts.
- * Safe to call repeatedly (idempotent once cards exist).
+ * Seeds "Networking 2 — OSPF & VLANs" with deterministic static IDs once on
+ * first run if IndexedDB has no decks and the device has never seeded/deleted
+ * the sample deck before. Never re-creates the sample deck after sync or deletion.
  */
 export async function seedSampleDeckIfEmpty(): Promise<string> {
   const existingDecks = await db.decks.toArray()
-  let targetDeckId: string | null = null
-  let needsSeedDeck = false
-  let needsSeedConcepts = false
-
-  if (existingDecks.length === 0) {
-    needsSeedDeck = true
-    needsSeedConcepts = true
-    targetDeckId = SAMPLE_DECK_ID
-  } else {
-    const sampleDeck =
-      existingDecks.find((d) => d.id === SAMPLE_DECK_ID) ??
-      existingDecks.find((d) => d.title === SAMPLE_DECK_TITLE)
-
-    if (sampleDeck) {
-      const sampleConceptCount = await db.concepts
-        .where('deckId')
-        .equals(sampleDeck.id)
-        .count()
-      if (sampleConceptCount === 0) {
-        needsSeedConcepts = true
-        targetDeckId = sampleDeck.id
-      }
-    }
+  if (existingDecks.length > 0) {
+    markSampleDeckSeededFlag()
+    const firstDeck = await db.decks.orderBy('updatedAt').reverse().first()
+    return firstDeck?.id ?? existingDecks[0].id
   }
 
-  if (!needsSeedDeck && !needsSeedConcepts) {
-    const firstDeck = await db.decks.orderBy('updatedAt').reverse().first()
-    return firstDeck?.id ?? SAMPLE_DECK_ID
+  if (hasSampleDeckSeededFlag()) {
+    return SAMPLE_DECK_ID
   }
 
   const now = Date.now()
-  const resolvedTargetId = targetDeckId ?? SAMPLE_DECK_ID
   const sampleDeck: Deck = {
     id: SAMPLE_DECK_ID,
     title: SAMPLE_DECK_TITLE,
     subjectTag: 'Networking',
     colorAccent: '#F6C445',
-    createdAt: now,
-    updatedAt: now,
+    createdAt: SAMPLE_SEED_BASE_TIME,
+    updatedAt: SAMPLE_SEED_BASE_TIME,
   }
 
-  const sampleDrafts: NewConceptDraft[] = [
+  const sampleDrafts: Array<NewConceptDraft & { staticId: string }> = [
     {
+      staticId: SAMPLE_CONCEPT_IDS[0],
       deckId: SAMPLE_DECK_ID,
       coreTerm: 'OSPF Backbone Area (Area 0)',
       questionPrompt:
@@ -337,6 +372,7 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
       tags: ['OSPF', 'Multi-Area'],
     },
     {
+      staticId: SAMPLE_CONCEPT_IDS[1],
       deckId: SAMPLE_DECK_ID,
       coreTerm: 'IEEE 802.1Q Trunk Tagging',
       questionPrompt:
@@ -356,6 +392,7 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
       tags: ['VLAN', '802.1Q'],
     },
     {
+      staticId: SAMPLE_CONCEPT_IDS[2],
       deckId: SAMPLE_DECK_ID,
       coreTerm: 'OSPF Adjacency Requirements',
       questionPrompt:
@@ -375,6 +412,7 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
       tags: ['OSPF', 'Troubleshooting'],
     },
     {
+      staticId: SAMPLE_CONCEPT_IDS[3],
       deckId: SAMPLE_DECK_ID,
       coreTerm: 'OSPF Cost Formula',
       questionPrompt:
@@ -394,6 +432,7 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
       tags: ['OSPF', 'Metrics'],
     },
     {
+      staticId: SAMPLE_CONCEPT_IDS[4],
       deckId: SAMPLE_DECK_ID,
       coreTerm: 'Router-on-a-Stick (Inter-VLAN Routing)',
       questionPrompt:
@@ -413,6 +452,7 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
       tags: ['VLAN', 'Routing'],
     },
     {
+      staticId: SAMPLE_CONCEPT_IDS[5],
       deckId: SAMPLE_DECK_ID,
       coreTerm: 'OSPF DR / BDR Election',
       questionPrompt:
@@ -435,35 +475,137 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
 
   await db.transaction('rw', db.decks, db.concepts, async () => {
     const txDecks = await db.decks.toArray()
-    let deckIdForConcepts = SAMPLE_DECK_ID
+    if (txDecks.length > 0) return
 
-    if (txDecks.length === 0) {
-      await db.decks.add(sampleDeck)
-    } else {
-      const existingSample =
-        txDecks.find((d) => d.id === SAMPLE_DECK_ID) ??
-        txDecks.find((d) => d.title === SAMPLE_DECK_TITLE)
-      if (!existingSample) return
-      deckIdForConcepts = existingSample.id
-    }
+    await db.decks.put(sampleDeck)
 
-    const conceptCount = await db.concepts
-      .where('deckId')
-      .equals(deckIdForConcepts)
-      .count()
-    if (conceptCount > 0) return
-
-    const concepts = sampleDrafts.map((draft, idx) =>
-      buildNewConcept(
-        { ...draft, deckId: deckIdForConcepts },
-        now - (sampleDrafts.length - idx) * 1000,
-      ),
-    )
-    await db.concepts.bulkAdd(concepts)
-    await db.decks.update(deckIdForConcepts, { updatedAt: now })
+    const concepts: Concept[] = sampleDrafts.map((draft, idx) => {
+      const built = buildNewConcept(draft, now)
+      const seedTs = SAMPLE_SEED_BASE_TIME + idx * 1000
+      return {
+        ...built,
+        id: draft.staticId,
+        deckId: SAMPLE_DECK_ID,
+        due: now,
+        createdAt: seedTs,
+        updatedAt: seedTs,
+      }
+    })
+    await db.concepts.bulkPut(concepts)
   })
 
-  return resolvedTargetId
+  markSampleDeckSeededFlag()
+  return SAMPLE_DECK_ID
+}
+
+/**
+ * Idempotent boot & post-sync cleanup for "Networking 2 — OSPF & VLANs":
+ * - Consolidates any duplicate sample decks (legacy + static IDs).
+ * - Deduplicates concepts sharing the same normalized `questionPrompt`, keeping
+ *   the single copy with highest `reps`, then latest `updatedAt`, then highest
+ *   `stability`.
+ * - Returns deleted IDs so cloud sync can also purge stale duplicates remotely.
+ */
+export async function deduplicateSampleDeckIfNeeded(): Promise<SampleDeckDedupResult> {
+  const removedConceptIds: string[] = []
+  const removedDeckIds: string[] = []
+
+  await db.transaction('rw', db.decks, db.concepts, db.reviewLogs, async () => {
+    const allDecks = await db.decks.toArray()
+    const sampleDecks = allDecks.filter(isSampleDeckRecord)
+    if (sampleDecks.length === 0) return
+
+    markSampleDeckSeededFlag()
+
+    const sampleDeckIds = sampleDecks.map((d) => d.id)
+    const sampleConcepts = await db.concepts
+      .where('deckId')
+      .anyOf(sampleDeckIds)
+      .toArray()
+
+    // Choose a single canonical sample deck to keep
+    const repsByDeck = new Map<string, number>()
+    for (const c of sampleConcepts) {
+      repsByDeck.set(c.deckId, (repsByDeck.get(c.deckId) ?? 0) + c.reps)
+    }
+
+    const sortedDecks = [...sampleDecks].sort((a, b) => {
+      const repsDiff = (repsByDeck.get(b.id) ?? 0) - (repsByDeck.get(a.id) ?? 0)
+      if (repsDiff !== 0) return repsDiff
+      if (a.id === SAMPLE_DECK_ID && b.id !== SAMPLE_DECK_ID) return -1
+      if (b.id === SAMPLE_DECK_ID && a.id !== SAMPLE_DECK_ID) return 1
+      return b.updatedAt - a.updatedAt
+    })
+
+    const keptDeck = sortedDecks[0]
+    for (const extraDeck of sortedDecks.slice(1)) {
+      removedDeckIds.push(extraDeck.id)
+    }
+
+    // Group concepts by normalized questionPrompt and keep the highest-progress copy
+    const byPrompt = new Map<string, Concept[]>()
+    for (const concept of sampleConcepts) {
+      const key = normalizeSamplePrompt(concept.questionPrompt)
+      const list = byPrompt.get(key) ?? []
+      list.push(concept)
+      byPrompt.set(key, list)
+    }
+
+    const conceptsToMove: Concept[] = []
+    for (const group of byPrompt.values()) {
+      const sorted = [...group].sort((a, b) => {
+        if (b.reps !== a.reps) return b.reps - a.reps
+        if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
+        if (b.stability !== a.stability) return b.stability - a.stability
+        const aIsStatic = a.id.startsWith('sample-concept-ospf-')
+        const bIsStatic = b.id.startsWith('sample-concept-ospf-')
+        if (aIsStatic && !bIsStatic) return -1
+        if (bIsStatic && !aIsStatic) return 1
+        return a.id.localeCompare(b.id)
+      })
+
+      const winner = sorted[0]
+      if (winner.deckId !== keptDeck.id) {
+        conceptsToMove.push({
+          ...winner,
+          deckId: keptDeck.id,
+          updatedAt: Math.max(winner.updatedAt, Date.now()),
+        })
+      }
+
+      for (const duplicate of sorted.slice(1)) {
+        removedConceptIds.push(duplicate.id)
+      }
+    }
+
+    if (conceptsToMove.length > 0) {
+      await db.concepts.bulkPut(conceptsToMove)
+      for (const moved of conceptsToMove) {
+        await db.reviewLogs
+          .where('conceptId')
+          .equals(moved.id)
+          .modify({ deckId: keptDeck.id })
+      }
+    }
+
+    if (removedConceptIds.length > 0) {
+      await db.concepts.bulkDelete(removedConceptIds)
+    }
+
+    if (removedDeckIds.length > 0) {
+      await db.decks.bulkDelete(removedDeckIds)
+    }
+
+    if (
+      removedConceptIds.length > 0 ||
+      removedDeckIds.length > 0 ||
+      conceptsToMove.length > 0
+    ) {
+      await db.decks.update(keptDeck.id, { updatedAt: Date.now() })
+    }
+  })
+
+  return { removedConceptIds, removedDeckIds }
 }
 
 /* ==========================================================================

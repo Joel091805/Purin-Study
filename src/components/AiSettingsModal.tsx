@@ -69,8 +69,7 @@ export function AiSettingsModal({
         onKeyStatusChange?.(true)
         setStatusBanner({
           tone: 'matcha',
-          message:
-            'Key verified with Google AI Studio (0 RPD used) and saved!',
+          message: 'Key verified and saved!',
         })
       } else if (result.offline) {
         saveApiKey(trimmed)
@@ -116,44 +115,26 @@ export function AiSettingsModal({
       }}
     >
       <div
-        className="card-stationery quiz-settings-sheet anim-pop-in"
+        className="card-stationery stationery-modal anim-pop-in"
         style={{ maxWidth: '520px' }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
+        <div className="modal-header">
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <span className="pill-sky" style={{ padding: '5px 8px' }}>
               <SparklesIcon size={15} />
             </span>
-            <div>
-              <h2
-                id="ai-settings-title"
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-xl)',
-                  lineHeight: 1.2,
-                }}
-              >
-                AI Engine (BYOK Free Tier)
-              </h2>
-              <p
-                style={{
-                  margin: '2px 0 0',
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                $0-cost Google AI Studio models only — key stays on this device
-              </p>
-            </div>
+            <h2
+              id="ai-settings-title"
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-xl)',
+                lineHeight: 1.2,
+              }}
+            >
+              Gemini AI Key
+            </h2>
           </div>
 
           <button
@@ -166,6 +147,7 @@ export function AiSettingsModal({
           </button>
         </div>
 
+        <div className="modal-body">
         {/* BYOK API Key Input */}
         <div
           className="surface-panel"
@@ -224,8 +206,7 @@ export function AiSettingsModal({
               lineHeight: 'var(--leading-relaxed)',
             }}
           >
-            Stored strictly in <code>localStorage</code>. Purin Study never sends
-            your key to any third-party server and never enables paid tools.
+            Saved privately on this device.
           </p>
 
           {statusBanner && (
@@ -308,7 +289,7 @@ export function AiSettingsModal({
                 fontSize: 'var(--text-sm)',
               }}
             >
-              Today&apos;s Free-Tier Requests (RPD)
+              Daily Usage
             </span>
             <span
               className="pill-caramel"
@@ -388,6 +369,7 @@ export function AiSettingsModal({
               )
             })}
           </div>
+        </div>
         </div>
       </div>
     </div>

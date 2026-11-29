@@ -394,8 +394,7 @@ export function BossRoundStage({
                     lineHeight: 'var(--leading-relaxed)',
                   }}
                 >
-                  Targeting your highest-lapse and lowest-stability concepts across
-                  your decks for applied scenario questions.
+                  Picking your trickiest cards across decks...
                 </p>
                 <button
                   type="button"
@@ -497,7 +496,7 @@ export function BossRoundStage({
                         color: 'var(--state-apricot)',
                       }}
                     >
-                      Re-queued in FSRS for Review ({missedQuestions.length})
+                      Cards to Review Again ({missedQuestions.length})
                     </div>
                     {missedQuestions.map((q) => (
                       <div
@@ -697,8 +696,8 @@ export function BossRoundStage({
                       }}
                     >
                       {activeAnswer.isCorrect
-                        ? 'Nailed it! FSRS stability boosted.'
-                        : 'Pudding break! Logged for extra FSRS practice.'}
+                        ? 'Nailed it!'
+                        : 'Pudding break! Logged for extra practice.'}
                     </div>
                     <p
                       style={{
@@ -741,7 +740,10 @@ export function BossRoundStage({
                   fontWeight: 800,
                 }}
               >
-                Pick an answer above (keys 1–4 on desktop)
+                <span className="touch-only-hint">Tap an answer above</span>
+                <span className="desktop-only-hint">
+                  Pick an answer above (keys 1–4)
+                </span>
               </div>
             )}
           </footer>

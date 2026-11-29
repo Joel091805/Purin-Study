@@ -1,0 +1,344 @@
+# Purin Study — Phase 6: Massive UI/UX Overhaul & QA Master Plan
+
+> **Document Purpose:** Canonical architectural and visual specification for elevating **Purin Study** from a functional v1 prototype (3/10) into a flagship, tactile, Pompompurin-themed study application (10/10) across Desktop Web, iPhone 13 Safari PWA, and Capacitor Native builds.
+> **Location:** Root folder (`./purinstudy_ui_overhaul_plan.md`)
+> **Baseline:** Built strictly on top of the verified **Phase 5** codebase (`project_context.md`). **Do not break** existing Dexie schemas, `ts-fsrs` v6 scheduling, 100% verbatim reviewer parsing, $0-cost Gemini free-tier routing, Firebase Cloud Sync, 1-click Firestore Share Codes, or Capacitor native bridges.
+
+---
+
+## 1. The 10/10 Golden Standard (Design & Engineering Pillars)
+
+Every visual, motion, and structural change in Phase 6 must satisfy five non-negotiable pillars:
+
+1. **Unmistakable Pompompurin World (Not Stickers on Boxes):**
+   * Pompompurin must feel present from the first millisecond (a smooth, skippable pudding-bounce intro animation on cold launch) through every study interaction (tappable Home desk companion, expressive Study Stage reactions, Muffin/beret/pudding micro-accents, and warm stationery ambience).
+   * Replace the flat, empty `#FFF9E6` / `#221812` void with a **Living Japanese Stationery Canvas**: subtle warm notebook dot-grid texture + ultra-soft, low-opacity floating ambient watermarks (beret, caramel pudding, paw prints, tiny sparkles) that breathe gently without distracting from text.
+2. **Gizmo-Level Clarity & Above-the-Fold Priority:**
+   * On both Desktop and iPhone 13, your **Decks** must be visible immediately on load—never buried beneath stacked banners or inline forms.
+   * Consolidate fragmented top-bar utility pills (`Backup / Sync`, `AI Key`, `Mute`, `Theme`) into a sleek brand header and a unified tabbed **Settings** drawer/modal.
+   * Eliminate desktop "stretch syndrome" by constraining content rhythm (`max-width: 1080px` for hub/detail/stats; `max-width: 680px` for focused active recall) and capping CTA button widths.
+3. **Zero "Vibe-Coded" Developer Copy:**
+   * Purge every paragraph explaining internal architecture (`localStorage`, `SHA-256`, `FSRS memory strength`, `IDs remap safely`, `0 AI quota`, `works online with AI or 100% offline`, `(keys 1–4 on desktop)` on mobile).
+   * UI text must be concise, human, warm, and scannable (titles + 3–6 word micro-labels max).
+4. **Tactile Pudding Physics & Pixel-Perfect Controls:**
+   * Every interactive control—buttons, segmented tabs, dropdowns, bottom sheets, modals, inputs—must share consistent spring press physics (`translateY` compressing cleanly into hard caramel offset shadows), crisp rounded corners, and zero scrollbar clipping.
+   * Warm palette discipline: remove jarring cold slate-blue pills (`Q&A`, `AI Key`) and mismatched bright mint buttons from primary chrome; unify everything under Day Custard (`#FFF9E6`, `#FFFDF7`, `#F6C445`, `#5C3A21`, `#7B4B2A`, warm matcha `#6B9E78`, soft apricot `#E88D67`) and high-contrast Night Roasted Caramel (`#221812`, `#2E2119`, `#F6C445`, `#FFF5DC`).
+   * **Zero raw Unicode emojis** in UI chrome—use the unified `2.5px`-stroke SVG kit (`src/assets/purin/`).
+5. **Strict Technical & TypeScript Guardrails:**
+   * Respect `tsconfig.app.json` flags: `erasableSyntaxOnly`, `verbatimModuleSyntax`, `noUnusedLocals` (no `enum`, no constructor parameter properties, always use `import type` for types).
+   * Preserve `prefers-reduced-motion: reduce` degradation across all new intro, background, and mascot animations.
+   * Maintain `CLS = 0` stability bands and `env(safe-area-inset-bottom)` / `env(safe-area-inset-top)` clearance on iPhone 13 standalone PWAs.
+
+---
+
+## 2. Builder ↔ Planner Sync System (`project_context.md` Contract)
+
+To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 100% synchronized across every sub-phase, Antigravity **MUST** execute this exact protocol on every task:
+
+### Before Writing Code
+1. Read `project_context.md`, `purinstudy_ui_overhaul_plan.md`, and `purinstudy_design_system.md` completely.
+2. Read all target source files listed in the active sub-phase before modifying them.
+
+### After Finishing a Sub-Phase
+1. Run `npm run build` (`tsc -b && vite build`) and `npm run lint` (`eslint .`) and resolve **all** errors and warnings.
+2. Update `project_context.md` directly:
+   * Add the completed sub-phase (e.g., **Phase 6.0**, **Phase 6.1**, etc.) to **Section 1 (Current Project Status → Completed)** and update **Next Up** and **Build & Lint Status**.
+   * Append a concise, structured changelog section (**Section 3.28**, **3.29**, etc.) listing every modified/created file, new component/CSS class, and bug fix.
+   * Update **Section 4 (Architecture & Alignment Notes)** if any new global CSS primitives, tokens, or modal patterns were introduced.
+   * Update **Section 5 (Roadmap)** marking the completed sub-phase as `*(Completed)*`.
+3. Never skip updating `project_context.md`—the Planner reads `project_context.md` before issuing the next sub-phase prompt.
+
+---
+
+## 3. Phase 6 Execution Roadmap (5 Sub-Phases)
+
+| Sub-Phase | Codename | Primary Objective |
+| :--- | :--- | :--- |
+| **Phase 6.0** | **Critical QA Fixes & Copy Purge** | Fix the P0 blank Daily Review bug, stop 4× sample deck duplication, fix Stats empty-state contradiction, fix modal scrollbar clipping, and strip all vibe-coded filler copy. |
+| **Phase 6.1** | **Pompompurin World, Intro & Tactile System** | Build the cold-launch Pompompurin intro animation, living stationery dot-grid + ambient watermark canvas, unified tactile buttons/dropdowns/bottom sheets, and Night Roasted Caramel contrast upgrade. |
+| **Phase 6.2** | **Shell, Above-the-Fold Home & Deck Detail** | Consolidate the top bar into a Brand Header + unified Settings Drawer; put Decks above the fold on Desktop & iPhone 13 with a tappable Purin companion; move `+ New Deck` to a modal; fix Deck Detail layout & add card search. |
+| **Phase 6.3** | **Expressive Study Stage, Boss Round & Add Cards** | Add live reactive Purin animations during study, fit Weekly Boss Round into 1 viewport, polish Stats KPIs, and refine Add Cards / Import File + iPhone safe-area spacing. |
+| **Phase 6.4** | **Full-App QA & Stress-Testing Pass** | Systematic end-to-end verification across Desktop Chrome and iPhone 13 Safari PWA covering all 7 test modes, verbatim/AI imports, offline mode, sync, and deck sharing. |
+
+---
+
+## Phase 6.0 — Critical QA Bug Fixes & "Vibe-Coded" Copy Purge
+
+### Objective
+Eliminate every functional bug discovered in the Desktop and iPhone 13 screenshots and strip developer-sounding prose across the entire app before layering on the new visual polish.
+
+### Target Files
+* `src/components/ActiveRecallStage.tsx`
+* `src/db/dexie.ts`
+* `src/platform/backupSync.ts`
+* `src/components/StatsView.tsx`
+* `src/components/StudyHub.tsx`
+* `src/components/BossRoundStage.tsx`
+* `src/components/BackupSyncModal.tsx`
+* `src/components/AiSettingsModal.tsx`
+* `src/components/FileImportTab.tsx`
+* `src/components/AddCardsWorkspace.tsx`
+* `src/styles/primitives.css`
+
+### Detailed Specifications
+
+1. **Fix P0 Bug — Blank Flashcard on `Daily Review` (`src/components/ActiveRecallStage.tsx`, `src/App.tsx`):**
+   * Audit why launching **Review Due Cards** (`Daily Review`) renders an empty white/vanilla card body containing only the `Q&A` pill, the edit icon, and the bottom hint `"Auto-graded · answer above to continue"` without the question prompt or answer input.
+   * Root cause check: verify `resolveEffectiveTestMode()`, `sessionState.queue`, `currentConcept`, and conditional render branches when `sessionMode === 'qa'` vs. `quizSettings.questionStyle` (e.g., if `currentConcept.cardFormat` or `effectiveMode` falls through every `if/else` branch, or if `typedQa` vs `flip` condition fails to match when `Daily Review` launches with cross-deck concepts).
+   * Guarantee a safe fallback branch so **no concept can ever render an empty card body**—every card in `Daily Review` and single-deck study must always display its question prompt and active input/controls.
+
+2. **Fix P1 Bug — Sample Deck Duplication Across Devices/Syncs (`src/db/dexie.ts`, `src/platform/backupSync.ts`):**
+   * Replace random UUID generation for the seeded `"Networking 2 — OSPF & VLANs"` sample deck and its 6 concepts with **deterministic static IDs**:
+     * Deck ID: `'sample-deck-networking-2'`
+     * Concept IDs: `'sample-concept-ospf-1'` through `'sample-concept-ospf-6'`
+   * Add an idempotent one-time cleanup helper (`deduplicateSeededSampleDeck()`) run safely on boot: if `"Networking 2 — OSPF & VLANs"` contains duplicate cards with identical `questionPrompt` (e.g., the 18-card / 24-card synced copies), keep the single highest-progress (`reps` / `updatedAt`) copy of each unique question and delete the duplicate rows from Dexie (and mark/clean in Firestore sync if needed).
+
+3. **Fix P1 Bug — Contradictory `Stats` Empty State (`src/components/StatsView.tsx`):**
+   * Currently, when cards have been reviewed on another device (so `Familiar` shows `9 (7%)` via synced `concepts`), the bottom card still shows Sleeping Purin saying *"Complete your first review session to start tracking stability growth and daily streaks!"* because local `reviewLogs.length === 0`.
+   * Update the empty-state condition to check `reviewLogs.length === 0 && !concepts.some((c) => c.reps > 0 || c.stability > 0)`.
+   * When synced concepts already have progress (`reps > 0`) but local `reviewLogs` are empty for today, show a warm, accurate summary card (e.g., **"Ready for today's session"** with a single **Study Now** button) instead of claiming the user has never studied.
+
+4. **Fix P2 Bugs — Modal Scrollbar Clipping & Paired Button Wrapping (`src/styles/primitives.css`, `src/components/BackupSyncModal.tsx`, `src/components/AiSettingsModal.tsx`):**
+   * Refactor `.modal-card` / `.modal-stationery` into a strict 3-part flex container:
+     * Outer container: `overflow: hidden; display: flex; flex-direction: column; max-height: min(88dvh, 720px);` (preserving rounded corners cleanly).
+     * Fixed `.modal-header` (non-scrolling) + inner `.modal-body` (`flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px;`) so thin caramel scrollbars stay cleanly **inside** the rounded border and never slice top/bottom corners.
+   * Keep `Export (.json)` and `Import (.json)` labels concise (`white-space: nowrap`) so paired buttons stay identical in height on desktop and mobile.
+   * Hide `"keys 1–4 on desktop"` hint inside `BossRoundStage.tsx` on touch viewports (`@media (hover: none)` / `max-width: 767px`) so iPhone users never see desktop keyboard instructions.
+
+5. **The "Vibe-Coded" Copy Purge (All Screens):**
+   * Remove or tighten verbose developer descriptions across every screen:
+     * **`StudyHub.tsx`:** Remove `"124 cards ready for review across your decks."` (already shown by the `124 due` pill). On Weekly Boss Round, remove `"Test 10 cards across your library with scenario multiple-choice questions (works online with AI or 100% offline)."` and replace with a tight 5-word subtitle: `"10-card mixed challenge"` (or omit subtitle entirely).
+     * **`StatsView.tsx`:** Remove `"Your FSRS memory strength across all decks—pick any test mode you like while Purin schedules reviews behind the scenes."`
+     * **`BackupSyncModal.tsx`:** Remove `"Clone shared deck codes, export JSON, or sync with Google"`, `"Paste a friend's 6-character deck code (or full share link) to clone a fresh copy into your desk with reset study scheduling."`, and `"Export your entire library with card formats, distractors, images, and FSRS memory states into a portable .json file. Imports remap IDs safely so existing decks are never overwritten."` Replace with clean section titles + short placeholders (`"Paste code or link"`).
+     * **`AiSettingsModal.tsx`:** Rename `"AI Engine (BYOK Free Tier)"` → **`AI Key`**. Remove `"$0-cost Google AI Studio models only — key stays on this device"` and `"Stored strictly in localStorage. Purin Study never sends your key to any third-party server and never enables paid tools."` Keep only the input, `"Get a free key ↗"` link, `"Stored on this device only."` (5 words), and compact daily usage bars.
+     * **`FileImportTab.tsx`:** Simplify mode cards to:
+       * **Exact Reviewer** — `"Word-for-word Q&A & True/False"`
+       * **Notes & Slides (AI)** — `"Generate cards from lectures"`
+       * Dropzone: **`Drop a file or tap to browse`** + muted **`PDF · DOCX · PPTX · TXT · Image`** (delete the 3-line `"Parsed 100% on your device with column-aware PDF ordering & local SHA-256 caching..."` paragraph).
+     * **`AddCardsWorkspace.tsx`:** Replace the 2-line empty state in `Recently Added` with `"New cards appear here."`
+
+### Acceptance Criteria (Phase 6.0)
+* Launching **Review Due Cards** on both Desktop and iPhone 13 renders the active card prompt and input 100% reliably.
+* `Networking 2 — OSPF & VLANs` cleans up to exactly 6 unique cards and never re-duplicates across refreshes or syncs.
+* `Stats` no longer contradicts synced mastery counts.
+* Zero modal scrollbars clip rounded borders; paired backup buttons sit flush at equal height.
+* Zero technical/vibe-coded paragraphs remain in the UI.
+* `npm run build` & `npm run lint` pass; `project_context.md` updated with **Phase 6.0**.
+
+---
+
+## Phase 6.1 — Pompompurin World, Intro Animation & Tactile Component System
+
+### Objective
+Transform the visual feel from "yellow boxes on a flat background" into an unmistakable, alive, tactile Pompompurin stationery world—complete with a signature intro animation, living background, cohesive warm palette, and springy interactive controls.
+
+### Target Files
+* `src/assets/purin/PurinIntroSplash.tsx` *(new)*
+* `src/assets/purin/StationeryBackdrop.tsx` *(new)*
+* `src/assets/purin/PurinBrandMark.tsx` *(new)*
+* `src/assets/purin/PeekingPurin.tsx`
+* `src/assets/purin/index.ts`
+* `src/styles/tokens.css`
+* `src/styles/primitives.css`
+* `src/styles/animations.css`
+* `src/App.tsx`
+
+### Detailed Specifications
+
+1. **Signature Cold-Launch Pompompurin Intro Animation (`src/assets/purin/PurinIntroSplash.tsx`):**
+   * Triggered once per browser/PWA session (`sessionStorage.getItem('purin_intro_seen_v1')`), skipped automatically when `prefers-reduced-motion: reduce` is active, and **instantly skippable** on tap/click or `Escape`.
+   * **Choreography (~1.9s total):**
+     * `0.0s–0.45s`: Warm custard backdrop (`#FFF9E6` Day / `#221812` Night) with a soft radial caramel glow; Purin bounces up from center with elastic pudding squish (`scale(0.6) → scale(1.08, 0.92) → scale(1)`).
+     * `0.40s–0.80s`: His signature dark beret (`#5C3A21`) drops cleanly onto his head with a tiny tilt bounce; 3 golden hand-drawn sparkles pop around him.
+     * `0.75s–1.25s`: `Purin Study` wordmark fades & slides up gently beneath him in `Nunito` 900.
+     * `1.35s–1.90s`: Smooth upward curtain fade (`opacity 0`, `scale 1.03`) revealing the live Home desk seamlessly (no white flash, no layout jump).
+
+2. **Living Stationery Background (`src/assets/purin/StationeryBackdrop.tsx` & `src/styles/tokens.css`):**
+   * Replace the dead flat canvas with a layered, pointer-events-none (`z-index: 0`) stationery backdrop:
+     * **Layer 1 (Warm Notebook Dot-Grid):** Subtle `24px × 24px` warm caramel radial dots (`rgba(123, 75, 42, 0.08)` in Day Custard; `rgba(246, 196, 69, 0.06)` in Night Roasted Caramel) paired with a soft radial warm vignette at the corners so the center workspace feels gently illuminated.
+     * **Layer 2 (Ambient Pompompurin Watermarks):** 5–6 sparse, ultra-soft (`opacity: 0.065` Day / `0.05` Night), large vector silhouettes (caramel pudding cup, Purin beret, tiny paw print, Muffin outline, four-point sparkle) anchored near the screen edges/margins with ultra-slow, soothing CSS float animations (`14s–22s ease-in-out infinite`, paused under `prefers-reduced-motion`). Never overlaps or reduces text readability.
+
+3. **Brand Mark & Expressive Mascot Kit (`src/assets/purin/PurinBrandMark.tsx`, `src/assets/purin/PeekingPurin.tsx`):**
+   * Create a crisp `32×32` `PurinBrandMark` SVG (mini Purin face + beret inside a rounded custard badge with `2px` beret-brown ink border) to anchor the `Purin Study` logo in the top-left header.
+   * Enhance `PeekingPurinHead` with richer animated SVG states:
+     * `'focused'`: gentle idle ear wiggle / blink every ~5s.
+     * `'streak'`: happy curved eyes, rosy cheeks, subtle bounce + floating golden sparkles.
+     * `'pudding-break'`: empathetic head-tilt with a tiny pudding cup comfort icon.
+     * `'celebrate'`: joyful jump + star burst.
+     * `'happy-tap'`: playful squish + heart/sparkle pop when the user taps/clicks Purin.
+
+4. **Unified Warm Palette & Night Roasted Caramel Contrast Upgrade (`src/styles/tokens.css`, `src/styles/primitives.css`):**
+   * **Eliminate Off-Palette Cold Accents:** Replace cold slate-blue pills (`.badge-mode`, `Q&A`, `IEEE 802.1Q`) and bright neon-mint borders with warm stationery tokens:
+     * Mode/tag pills: soft honey-custard (`#FDECC8` fill, `#7B4B2A` text, `#E6C27A` border in Day; `#3D2C20` fill, `#F6C445` text, `#5C4330` border in Night).
+     * Positive/Synced accents: warm Japanese matcha (`#EAF4EC` / `#3F6E4C` Day; `#223629` / `#8AD19C` Night).
+   * **Fix Night Mode Contrast:**
+     * Brighten input placeholder ink (`--ink-muted` in dark mode from dim brown to `#BFA893`) so `"Type your answer..."` is effortless to read.
+     * Fix disabled primary button styling in Night mode so it reads as a clean, intentional muted caramel (`opacity: 0.48` on crisp border) rather than muddy olive.
+
+5. **Tactile Component Polish (Buttons, Dropdowns, Bottom Sheets & Staggers):**
+   * **Buttons:** Consistent spring hover lift (`translateY(-1px)` + shadow `+1px`) and crisp active press (`translateY(3px)` + shadow `0 1px 0`) with `cubic-bezier(0.22, 1, 0.36, 1)` timing across `.btn-pudding`, `.btn-stationery`, and `.btn-icon`.
+   * **Segmented Controls:** Smooth active pill styling with subtle pop transition.
+   * **Dropdowns & Mobile Bottom Sheets:**
+     * Add a centered `36px × 4px` caramel **grab handle** (`border-radius: 99px`) and a clean **Sheet Title** (e.g., `"Test Mode"`, `"Deck Options"`) to every mobile bottom sheet (`< 768px`).
+     * Highlight the currently selected option with a warm custard pill background (`#FEF3D6` Day / `#3C2B1F` Night), bold beret-brown ink, and a crisp right-side `CheckIcon`.
+     * Animate sheet open with a smooth spring slide-up (`220ms cubic-bezier(0.22, 1, 0.36, 1)`).
+   * **Subtle Entrance Staggers:** Gentle `180ms` upward fade-in (`translateY(8px) → 0`) on deck folder cards and modal dialogs.
+
+### Acceptance Criteria (Phase 6.1)
+* Cold launch plays the smooth Pompompurin intro animation and skips immediately on tap; page reload in the same session skips it automatically.
+* The background feels warm, crafted, and unmistakably Japanese stationery on both Day Custard and Night Roasted Caramel.
+* Every button, dropdown, and mobile bottom sheet has tactile press feedback, a grab handle + title on mobile, and a clear active highlight.
+* `npm run build` & `npm run lint` pass; `project_context.md` updated with **Phase 6.1**.
+
+---
+
+## Phase 6.2 — Header Consolidation, Above-the-Fold Home Hub & Deck Detail Redesign
+
+### Objective
+Fix the messy layout, desktop stretch syndrome, overcrowded top bar, and mobile below-the-fold burial so Purin Study feels as clean and effortless as Gizmo—while radiating Pompompurin charm.
+
+### Target Files
+* `src/App.tsx`
+* `src/components/SettingsDrawerModal.tsx` *(new — unifies Account/Sync, Share Code Import, JSON Backup, AI Key, Sound, Theme)*
+* `src/components/NewDeckModal.tsx` *(new — replaces inline expanding form inside Home hero)*
+* `src/components/StudyHub.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/styles/primitives.css`
+
+### Detailed Specifications
+
+1. **Clean Brand Header & Unified Settings Modal (`src/App.tsx`, `src/components/SettingsDrawerModal.tsx`):**
+   * **Desktop Top Chrome (`max-width: 1080px`):**
+     * **Left:** `PurinBrandMark` (`32×32`) + **`Purin Study`** (`Nunito` 900).
+     * **Center:** Sleek 2-tab segmented pill (**`Decks`** | **`Stats`**).
+     * **Right:** Only **2 compact controls**:
+       1. Quick **Day/Night Theme Toggle** (`SunIcon`/`MoonIcon`, `38×38` icon button).
+       2. **Settings / Profile Pill** (`SettingsIcon` + subtle matcha dot when Google Sync is active, or user's first initial badge) opening `SettingsDrawerModal`.
+   * **Mobile Top Chrome (iPhone 13):**
+     * **Left:** `PurinBrandMark` + **`Purin Study`**.
+     * **Right:** Single **Theme** icon + **Settings** icon (clean, spacious, zero crowding). Bottom navigation stays cleanly pinned with `Decks` | `Stats` and proper safe-area padding.
+   * **Unified `SettingsDrawerModal.tsx`:**
+     * Clean tabbed stationery modal (desktop) / bottom sheet (mobile) with 3 tabs:
+       1. **Sync & Share** (wraps the existing Share Code import, JSON export/import, and Google Cloud Sync controls—preserving 100% of Phase 4/4.5/4.7 logic).
+       2. **AI Key** (wraps the existing Google AI Studio key input, `Validate & Save`, and compact RPD meters).
+       3. **Preferences** (Sound effects toggle, Day Custard / Night Roasted Caramel selector, Replay Intro Animation button).
+     * Keep existing `BackupSyncModal` / `AiSettingsModal` entry points working seamlessly (e.g., clicking `AI Key` inside `FileImportTab` opens `SettingsDrawerModal` directly on the **`AI Key`** tab).
+
+2. **Above-the-Fold Home Hub Redesign (`src/components/StudyHub.tsx` & `src/components/NewDeckModal.tsx`):**
+   * Constrain wide desktop shell from `1360px` to **`max-width: 1080px`** so cards, bars, and typography have balanced, magazine-like breathing room.
+   * **Compact Pompompurin Companion Strip (Top of Home):**
+     * Replaces the oversized full-width progress box.
+     * Displays a **tappable interactive Purin** peeking over a sleek, compact custard desk bar (`~88px` tall on desktop, compact 2-row card on iPhone):
+       * Left: Interactive Purin + warm greeting (`"Ready to study?"` / `"All caught up!"`) + compact stat pills (`0d streak`, `124 due`, mini caramel `PuddingMeter`).
+       * Right: Primary **`Review Due (124)`** CTA button (capped width, never stretched) + **`+ New Deck`** button.
+     * Tapping Purin plays a gentle chirp (when unmuted), triggers a subtle haptic tap, and switches Purin's expression briefly (`happy-tap` + mini floating heart/sparkle).
+   * **Decks Section Front-and-Center (Immediately Above the Fold on iPhone & Desktop):**
+     * Section header: **`Your Decks`** (left) + optional **`+ New Deck`** quick trigger (right).
+     * **Upgraded Tabbed Custard Folder Deck Cards:**
+       * Give deck folder cards proper tactile hierarchy (`2px solid var(--border-ink-color)` + subtle `0 3px 0` caramel shadow + spring lift on hover) so your **Decks** are the clear visual hero of the Home screen!
+       * Crisp subject folder tab on top, bold deck title, clean metadata row (`106 cards · 106 due`), and a smooth caramel mastery bar with `BeretStamp` when mastered.
+       * Responsive grid: `repeat(auto-fill, minmax(300px, 1fr))` on desktop (2–3 balanced columns inside `1080px`); clean single-column stack on mobile with **at least 1–2 decks fully visible above the fold on iPhone 13**.
+   * **Compact Weekly Boss Round Strip (Below Decks, Visually Subordinate):**
+     * Move the **Weekly Boss Round** card **below** the Deck Grid (or as a sleek compact caramel-tinted banner with `1.5px` dashed/caramel border—never louder than your decks) with a tight 1-line layout: Crown icon + **`Weekly Boss Round`** + weak-spot pill + compact **`Start`** button.
+   * **Dedicated `NewDeckModal.tsx`:**
+     * Clicking **`+ New Deck`** opens a crisp, centered stationery modal (Deck Title, Subject Tag, optional Accent Color swatch) instead of pushing the whole page down inside the hero bar.
+
+3. **Deck Detail Redesign & Card Search (`src/components/DeckDetailView.tsx`):**
+   * **Balanced Action Row (Fixing the 1000px Yellow Plank):**
+     * Give **`Study Now (N)`** a clean, ergonomic width (`min-width: 180px; max-width: 260px` on desktop; full-width primary row on mobile) paired cleanly with **`Mode ▾`**, **`Quiz Settings` (gear)**, **`Teach-Back`**, and **`+ Add Cards`** in a balanced wrap toolbar.
+   * **Deck Header Polish:**
+     * Clean breadcrumb (`← Decks`) + **`Manage ▾`** menu at top; warm `.card-stationery` deck summary with subject badge, title, card/due count, and smooth mastery bar.
+   * **Card List Upgrade (Built for 100+ Card Decks):**
+     * Add a compact **Search cards...** input directly beside the **`Cards (106)`** heading so users can instantly filter long reviewers (like the 106-card Rizal deck) by keyword.
+     * Upgrade each card row with crisp 2-line question/answer hierarchy, subtle format badge (e.g., `T/F`, `MCQ`, `Cloze`) only when non-Q&A, and clean hover-revealed/aligned edit & delete icon buttons.
+
+### Acceptance Criteria (Phase 6.2)
+* Top bar has zero clutter on both Desktop and iPhone 13; all Sync, Share Code, Backup, AI Key, and Sound settings live cleanly inside the tabbed `SettingsDrawerModal`.
+* On iPhone 13 (`390×844`), **Your Decks** are visible above the fold without scrolling.
+* On Desktop (`1440×900` / `1920×1080`), content sits comfortably inside `1080px` with zero stretched planks or hollow voids.
+* Clicking `+ New Deck` opens `NewDeckModal` cleanly; tapping Purin on Home triggers a cute interactive reaction.
+* Searching inside a 106-card deck filters instantly.
+* `npm run build` & `npm run lint` pass; `project_context.md` updated with **Phase 6.2**.
+
+---
+
+## Phase 6.3 — Expressive Study Stage, Single-Viewport Boss Round, Stats & Add Cards Polish
+
+### Objective
+Make the actual study experience feel rewarding, crisp, and joyful—fitting Boss Rounds in one screen, giving Purin live emotional feedback on every answer, tightening Stats KPIs, and fixing every mobile safe-area edge case in Add Cards / Import File.
+
+### Target Files
+* `src/components/ActiveRecallStage.tsx`
+* `src/components/BossRoundStage.tsx`
+* `src/components/StatsView.tsx`
+* `src/components/AddCardsWorkspace.tsx`
+* `src/components/FileImportTab.tsx`
+* `src/components/PolymorphicCardForm.tsx`
+* `src/styles/primitives.css`
+* `src/styles/animations.css`
+
+### Detailed Specifications
+
+1. **Expressive Active Recall Stage (`src/components/ActiveRecallStage.tsx`):**
+   * **Live Mascot Feedback:** Wire `PeekingPurinHead` expression dynamically to real study state:
+     * Answering correctly triggers a brief `'streak'` bounce + subtle golden sparkle pop + wobbling `PuddingMeter` progress advance.
+     * Missing a card switches Purin to `'pudding-break'` (gentle head-tilt) as the warm apricot Pudding Break card unfolds smoothly below.
+     * Finishing a session transitions to a joyful `'celebrate'` Purin card with clean session accuracy, streak update, and clear **Teach-Back** / **Back to Deck** actions.
+   * **Refined Top Bar & Progress Rhythm:**
+     * Keep the study header ultra-clean (`X`, Deck Title, Audio Mute, Theme), with a compact sub-bar for `Mode ▾`, `Quiz Settings`, and `cleared / left` above a sleek `PuddingMeter` bar.
+   * **Crisp Input & Answer Feedback:**
+     * Ensure the typed Q&A input has high-contrast focus ring (`2px solid var(--accent-purin)` + soft custard glow), crisp placeholder contrast in Night mode, and smooth reveal animation on submission.
+
+2. **Single-Viewport Weekly Boss Round (`src/components/BossRoundStage.tsx`):**
+   * Fix the vertical overflow seen in Desktop and iPhone screenshots:
+     * Add proper top safe-area & header spacing (`padding-top: max(12px, env(safe-area-inset-top))`) so the `Weekly Boss Round` header never jams against the browser edge.
+     * Tighten vertical rhythm inside the Boss Round card (`clamp(16px, 2.5vh, 24px)` padding, `10px` option gap, compact `1.1rem–1.35rem` question sizing) so the header, progress bar, peeking Purin, question, and all 4 MCQ options fit cleanly inside a single desktop or iPhone viewport without awkward page scrolling.
+     * Remove cold blue tag pills in favor of warm custard/caramel subject badges.
+
+3. **Balanced Stats View (`src/components/StatsView.tsx`):**
+   * Tighten the 4 KPI cards (`Reviewed Today`, `Daily Streak`, `Clean Recall`, `Mastered`) inside the `1080px` grid so they feel dense, balanced, and crafted (align icon + number cleanly without giant empty middle gaps).
+   * Pair `Card Mastery Breakdown` with a clean **Deck Mastery Overview** list so users can jump straight into their weakest deck from `Stats` in one tap.
+
+4. **Add Cards & Import File Polish (`src/components/AddCardsWorkspace.tsx`, `src/components/FileImportTab.tsx`, `src/components/PolymorphicCardForm.tsx`):**
+   * Constrain workspace to `max-width: 1040px` on desktop with a balanced `1.45fr 1fr` 2-column grid (`Card Editor / Import` on left, `Recently Added` live list on right).
+   * Add proper mobile bottom padding (`padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px))`) so `Recently Added in This Session` never collides with the iPhone 13 Home Indicator bar.
+   * Polish the **Import File** dropzone with a crisp warm dashed border, interactive drag-over custard highlight + bounce, clean 2-card mode selector (`Exact Reviewer` vs `Notes & Slides (AI)`), and a streamlined Staging Drawer.
+
+### Acceptance Criteria (Phase 6.3)
+* Active study sessions feel alive with expressive Purin reactions, smooth transitions, and crisp Day/Night contrast.
+* Weekly Boss Round fits cleanly within one viewport on Desktop and iPhone 13 with no clipped headers or desktop-only hints on mobile.
+* `Stats` KPI cards have tight, balanced spacing and accurate empty/active states.
+* `Add Cards` and `Import File` clear the iPhone Home Indicator cleanly and have zero developer-jargon copy.
+* `npm run build` & `npm run lint` pass; `project_context.md` updated with **Phase 6.3**.
+
+---
+
+## Phase 6.4 — Comprehensive Cross-Device QA & Stress-Testing Protocol
+
+### Objective
+Execute a full, structured test pass across **Windows Desktop (Chrome)** and **iPhone 13 (Safari + Standalone Home Screen PWA)** after Phase 6.3 is deployed to `https://purin-study.vercel.app`.
+
+### Full QA Verification Matrix
+
+| Category | Test Case | Desktop | iPhone 13 PWA |
+| :--- | :--- | :---: | :---: |
+| **Intro & Theme** | Cold-launch Pompompurin intro plays smoothly & skips on tap; skipped on reload | [ ] | [ ] |
+| **Intro & Theme** | Day Custard ↔ Night Roasted Caramel toggle updates all borders, inputs, placeholders, and `<meta theme-color>` | [ ] | [ ] |
+| **Home & Nav** | Decks appear above the fold; tapping Purin triggers bounce reaction; `+ New Deck` opens modal | [ ] | [ ] |
+| **Home & Nav** | Settings Drawer opens cleanly; all 3 tabs (`Sync & Share`, `AI Key`, `Preferences`) scroll inside rounded borders | [ ] | [ ] |
+| **Daily Review** | Launching `Review Due Cards` renders active question + input cleanly (zero blank cards) | [ ] | [ ] |
+| **All 7 Test Modes** | `Q&A` (typed + answer highlighting), `Multiple Choice`, `Fill the blanks`, `Match pairs`, `True or False`, `Order items`, `Image question` all grade and advance cleanly | [ ] | [ ] |
+| **Quiz Settings** | Switching `Mixed`, `Multiple choice only`, `Typing preferred`, `Flashcards only`, and `All / Shuffle / Due` applies immediately | [ ] | [ ] |
+| **Boss & Teach-Back** | Weekly Boss Round fits 1 viewport (online + Airplane Mode offline); Feynman Teach-Back grades and launches `Practice Missed Card` | [ ] | [ ] |
+| **File Importers** | Exact Reviewer (Verbatim) imports 106-card Rizal PDF cleanly (`< 1s`, 0 AI); AI extraction works on lecture notes/slides | [ ] | [ ] |
+| **Deck Management** | Card search filters 106 cards instantly; Rename, Reset Progress, Clear Cards, Delete Deck, and inline Edit (`E`) work cleanly | [ ] | [ ] |
+| **Cloud & Sharing** | Google Sign-In works on both devices; `Networking 2` stays at 6 unique cards after sync; `?deck=XXXXXX` clones cleanly on a fresh/incognito device | [ ] | [ ] |
+| **Offline Resilience** | Airplane Mode boot from Home Screen icon loads cached app + decks + study sessions with zero errors | [ ] | [ ] |
+
+---
+
+## 4. How to Execute Phase 6 with Antigravity
+
+1. Save this file as **`purinstudy_ui_overhaul_plan.md`** in the root folder of your `Purin-Study` repository (right beside `project_context.md` and `purinstudy_design_system.md`).
+2. Run **one sub-phase at a time** in Antigravity (`Phase 6.0` → `Phase 6.1` → `Phase 6.2` → `Phase 6.3`), pushing to GitHub after each pass so you can inspect the live result on both Desktop and your iPhone 13.
+3. After Antigravity completes each sub-phase and updates `project_context.md`, attach the updated `project_context.md` (plus screenshots if you want a visual review) to the Planner so we can verify every detail before issuing the next sub-phase prompt.

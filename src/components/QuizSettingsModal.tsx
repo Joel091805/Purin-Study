@@ -92,16 +92,12 @@ export function QuizSettingsModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="card-stationery quiz-settings-sheet anim-pop-in">
-        {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-3)',
-          }}
-        >
+      <div
+        className="card-stationery stationery-modal anim-pop-in"
+        style={{ maxWidth: '480px' }}
+      >
+        {/* Fixed Header */}
+        <div className="modal-header">
           <div
             style={{
               display: 'inline-flex',
@@ -133,106 +129,103 @@ export function QuizSettingsModal({
           </button>
         </div>
 
-        {/* Group 1: Preferred Question Style */}
-        <fieldset className="quiz-settings-fieldset">
-          <legend className="quiz-settings-legend">
-            Preferred question style
-          </legend>
-          <div className="quiz-settings-radio-list" role="radiogroup">
-            {QUESTION_STYLE_OPTIONS.map((option) => {
-              const selected = settings.questionStyle === option.id
-              return (
-                <label
-                  key={option.id}
-                  className="quiz-settings-option"
-                  data-selected={selected ? 'true' : 'false'}
-                >
-                  <input
-                    type="radio"
-                    name="purin-question-style"
-                    value={option.id}
-                    checked={selected}
-                    onChange={() =>
-                      onChange({
-                        ...settings,
-                        questionStyle: option.id,
-                      })
-                    }
-                    className="quiz-settings-radio-input"
-                  />
-                  <span
-                    className="quiz-settings-radio-dot"
+        {/* Scrollable Body */}
+        <div className="modal-body">
+          {/* Group 1: Preferred Question Style */}
+          <fieldset className="quiz-settings-fieldset">
+            <legend className="quiz-settings-legend">
+              Preferred question style
+            </legend>
+            <div className="quiz-settings-radio-list" role="radiogroup">
+              {QUESTION_STYLE_OPTIONS.map((option) => {
+                const selected = settings.questionStyle === option.id
+                return (
+                  <label
+                    key={option.id}
+                    className="quiz-settings-option"
                     data-selected={selected ? 'true' : 'false'}
-                    aria-hidden="true"
-                  />
-                  <span className="quiz-settings-option-text">
-                    <span className="quiz-settings-option-title">
-                      {option.label}
+                  >
+                    <input
+                      type="radio"
+                      name="purin-question-style"
+                      value={option.id}
+                      checked={selected}
+                      onChange={() =>
+                        onChange({
+                          ...settings,
+                          questionStyle: option.id,
+                        })
+                      }
+                      className="quiz-settings-radio-input"
+                    />
+                    <span
+                      className="quiz-settings-radio-dot"
+                      data-selected={selected ? 'true' : 'false'}
+                      aria-hidden="true"
+                    />
+                    <span className="quiz-settings-option-text">
+                      <span className="quiz-settings-option-title">
+                        {option.label}
+                      </span>
+                      <span className="quiz-settings-option-desc">
+                        {option.description}
+                      </span>
                     </span>
-                    <span className="quiz-settings-option-desc">
-                      {option.description}
-                    </span>
-                  </span>
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
 
-        {/* Group 2: Card Scope (Spaced Repetition) */}
-        <fieldset className="quiz-settings-fieldset">
-          <legend className="quiz-settings-legend">
-            Card scope (Spaced repetition)
-          </legend>
-          <div className="quiz-settings-radio-list" role="radiogroup">
-            {scopeOptions.map((option) => {
-              const selected = settings.cardScope === option.id
-              return (
-                <label
-                  key={option.id}
-                  className="quiz-settings-option"
-                  data-selected={selected ? 'true' : 'false'}
-                >
-                  <input
-                    type="radio"
-                    name="purin-card-scope"
-                    value={option.id}
-                    checked={selected}
-                    onChange={() =>
-                      onChange({
-                        ...settings,
-                        cardScope: option.id,
-                      })
-                    }
-                    className="quiz-settings-radio-input"
-                  />
-                  <span
-                    className="quiz-settings-radio-dot"
+          {/* Group 2: Card Scope (Spaced Repetition) */}
+          <fieldset className="quiz-settings-fieldset">
+            <legend className="quiz-settings-legend">
+              Card scope (Spaced repetition)
+            </legend>
+            <div className="quiz-settings-radio-list" role="radiogroup">
+              {scopeOptions.map((option) => {
+                const selected = settings.cardScope === option.id
+                return (
+                  <label
+                    key={option.id}
+                    className="quiz-settings-option"
                     data-selected={selected ? 'true' : 'false'}
-                    aria-hidden="true"
-                  />
-                  <span className="quiz-settings-option-text">
-                    <span className="quiz-settings-option-title">
-                      {option.label}
+                  >
+                    <input
+                      type="radio"
+                      name="purin-card-scope"
+                      value={option.id}
+                      checked={selected}
+                      onChange={() =>
+                        onChange({
+                          ...settings,
+                          cardScope: option.id,
+                        })
+                      }
+                      className="quiz-settings-radio-input"
+                    />
+                    <span
+                      className="quiz-settings-radio-dot"
+                      data-selected={selected ? 'true' : 'false'}
+                      aria-hidden="true"
+                    />
+                    <span className="quiz-settings-option-text">
+                      <span className="quiz-settings-option-title">
+                        {option.label}
+                      </span>
+                      <span className="quiz-settings-option-desc">
+                        {option.description}
+                      </span>
                     </span>
-                    <span className="quiz-settings-option-desc">
-                      {option.description}
-                    </span>
-                  </span>
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+        </div>
 
-        {/* Done CTA */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            paddingTop: 'var(--space-1)',
-          }}
-        >
+        {/* Fixed Done Footer */}
+        <div className="modal-footer">
           <button
             type="button"
             className="btn-pudding"

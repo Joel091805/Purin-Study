@@ -144,18 +144,11 @@ export function ShareDeckModal({
       }}
     >
       <div
-        className="card-stationery feynman-modal-sheet anim-pop-in"
+        className="card-stationery stationery-modal anim-pop-in"
         style={{ maxWidth: '500px' }}
       >
-        {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
+        {/* Fixed Header */}
+        <div className="modal-header">
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <span className="pill-caramel" style={{ padding: '6px 9px', flexShrink: 0 }}>
               <ShareIcon size={17} />
@@ -198,7 +191,8 @@ export function ShareDeckModal({
           </button>
         </div>
 
-        {/* Body */}
+        {/* Scrollable Body */}
+        <div className="modal-body">
         {!signedInUid ? (
           <section
             className="surface-panel"
@@ -443,11 +437,11 @@ export function ShareDeckModal({
                 textAlign: 'center',
               }}
             >
-              Anyone with this code or link can clone a fresh copy into their
-              Purin Study desk with reset FSRS scheduling.
+              Anyone with this code or link can save their own copy.
             </p>
           </section>
         )}
+        </div>
       </div>
     </div>
   )

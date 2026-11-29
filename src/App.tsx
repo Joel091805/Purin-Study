@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, seedSampleDeckIfEmpty } from './db/dexie'
+import {
+  db,
+  deduplicateSampleDeckIfNeeded,
+  seedSampleDeckIfEmpty,
+} from './db/dexie'
 import type { Deck, TestMode } from './db/schema'
-import { DEFAULT_TEST_MODE } from './engine/testModes'
+import { DEFAULT_TEST_MODE, sanitizeTestMode } from './engine/testModes'
 import {
   applyTheme,
   cloneSharedDeckToDexie,
@@ -143,13 +147,14 @@ function App() {
     }
   }, [])
 
-  // Request durable IndexedDB storage and seed/repair sample deck on boot
+  // Request durable IndexedDB storage, seed sample deck once, and clean up any duplicates on boot
   useEffect(() => {
     let mounted = true
     void requestPersistentStorage().catch(() => undefined)
     void seedSampleDeckIfEmpty()
+      .then(() => deduplicateSampleDeckIfNeeded())
       .catch((err) => {
-        console.warn('[PurinStudy] Sample deck seed failed:', err)
+        console.warn('[PurinStudy] Sample deck boot init failed:', err)
       })
       .finally(() => {
         if (!mounted) return
@@ -313,7 +318,7 @@ function App() {
     setStudyOverlay({
       kind: 'deck',
       deckId,
-      testMode,
+      testMode: sanitizeTestMode(testMode),
       focusConceptId,
       sessionKey: Date.now(),
     })
@@ -321,7 +326,11 @@ function App() {
 
   const handleLaunchDailyReview = (testMode: TestMode = DEFAULT_TEST_MODE) => {
     triggerHaptic('medium')
-    setStudyOverlay({ kind: 'daily', testMode, sessionKey: Date.now() })
+    setStudyOverlay({
+      kind: 'daily',
+      testMode: sanitizeTestMode(testMode),
+      sessionKey: Date.now(),
+    })
   }
 
   const handleStatsStartStudy = () => {
@@ -621,7 +630,7 @@ function App() {
             allConcepts={allConcepts}
             reviewLogs={reviewLogs}
             onOpenDeck={(deckId) => setSelectedDeckId(deckId)}
-            onReviewDueCards={handleLaunchDailyReview}
+            onReviewDueCards={() => handleLaunchDailyReview()}
             onStartBossRound={() => setBossRoundOpen(true)}
           />
         )
@@ -688,17 +697,10 @@ function App() {
           }}
         >
           <div
-            className="card-stationery feynman-modal-sheet anim-pop-in"
+            className="card-stationery stationery-modal anim-pop-in"
             style={{ maxWidth: '480px' }}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 'var(--space-2)',
-              }}
-            >
+            <div className="modal-header">
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                 <span className="pill-caramel" style={{ padding: '6px 9px' }}>
                   <ShareIcon size={17} />
@@ -741,6 +743,8 @@ function App() {
                 <CloseIcon />
               </button>
             </div>
+
+            <div className="modal-body">
 
             {deepLinkImport.status === 'loading' ? (
               <section
@@ -865,8 +869,7 @@ function App() {
                     lineHeight: 'var(--leading-relaxed)',
                   }}
                 >
-                  Clone this deck into your local Purin Study library with fresh
-                  card IDs and reset spaced-repetition scheduling.
+                  Save a fresh copy of this deck to your library.
                 </p>
 
                 <div
@@ -900,6 +903,7 @@ function App() {
                 </div>
               </section>
             )}
+            </div>
           </div>
         </div>
       )}

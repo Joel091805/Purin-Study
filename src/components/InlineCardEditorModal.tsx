@@ -59,17 +59,10 @@ export function InlineCardEditorModal({
       }}
     >
       <div
-        className="surface-panel modal-sheet anim-pop-in"
+        className="card-stationery stationery-modal anim-pop-in"
         style={{ maxWidth: '680px' }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 'var(--space-4)',
-          }}
-        >
+        <div className="modal-header">
           <h2
             id="inline-editor-title"
             style={{
@@ -91,13 +84,15 @@ export function InlineCardEditorModal({
           </button>
         </div>
 
-        <PolymorphicCardForm
-          initialConcept={concept}
-          submitLabel="Save Changes"
-          submitIcon="check"
-          onCancel={onClose}
-          onSubmit={handleSave}
-        />
+        <div className="modal-body">
+          <PolymorphicCardForm
+            initialConcept={concept}
+            submitLabel="Save Changes"
+            submitIcon="check"
+            onCancel={onClose}
+            onSubmit={handleSave}
+          />
+        </div>
       </div>
     </div>
   )

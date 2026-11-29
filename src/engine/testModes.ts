@@ -5,6 +5,27 @@ export const MASTERY_STABILITY_DAYS = 21
 
 export const DEFAULT_TEST_MODE: TestMode = 'qa'
 
+const VALID_TEST_MODE_SET: ReadonlySet<string> = new Set<TestMode>([
+  'qa',
+  'mcq',
+  'fill_blanks',
+  'match_pairs',
+  'true_false',
+  'order_items',
+  'image_question',
+])
+
+export function isValidTestMode(value: unknown): value is TestMode {
+  return typeof value === 'string' && VALID_TEST_MODE_SET.has(value)
+}
+
+export function sanitizeTestMode(
+  value: unknown,
+  fallback: TestMode = DEFAULT_TEST_MODE,
+): TestMode {
+  return isValidTestMode(value) ? value : fallback
+}
+
 export interface CardFormatMeta {
   id: CardFormat
   label: string
@@ -86,8 +107,9 @@ export function resolveEffectiveTestMode(
   questionStyle: QuestionStylePreference = 'mixed',
   entrySeed = '',
 ): TestMode {
-  if (sessionMode !== 'qa') {
-    return sessionMode
+  const safeSessionMode = sanitizeTestMode(sessionMode, DEFAULT_TEST_MODE)
+  if (safeSessionMode !== 'qa') {
+    return safeSessionMode
   }
 
   if (questionStyle === 'flashcards_only') {

@@ -207,7 +207,7 @@ export function BackupSyncModal({
       const res = await importLibraryFromJson(text)
       setLocalBanner({
         tone: 'matcha',
-        message: `Imported ${res.importedDecks} ${res.importedDecks === 1 ? 'deck' : 'decks'} and ${res.importedConcepts} ${res.importedConcepts === 1 ? 'card' : 'cards'} with safe new IDs.`,
+        message: `Imported ${res.importedDecks} ${res.importedDecks === 1 ? 'deck' : 'decks'} and ${res.importedConcepts} ${res.importedConcepts === 1 ? 'card' : 'cards'}.`,
       })
     } catch (err) {
       setLocalBanner({
@@ -345,7 +345,7 @@ export function BackupSyncModal({
       onSyncStatusChange?.(false)
       setCloudBanner({
         tone: 'sky',
-        message: 'Signed out. Your local decks remain saved in IndexedDB.',
+        message: 'Signed out. Your decks remain saved on this device.',
       })
     } catch (err) {
       setCloudBanner({
@@ -368,45 +368,27 @@ export function BackupSyncModal({
       }}
     >
       <div
-        className="card-stationery feynman-modal-sheet anim-pop-in"
+        className="card-stationery stationery-modal anim-pop-in"
         style={{ maxWidth: '560px' }}
       >
-        {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
+        {/* Fixed Header */}
+        <div className="modal-header">
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
             <span className="pill-caramel" style={{ padding: '6px 9px' }}>
               <CloudSyncIcon size={17} />
             </span>
-            <div>
-              <h2
-                id="backup-sync-title"
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-xl)',
-                  lineHeight: 1.2,
-                }}
-              >
-                Backup, Share &amp; Sync
-              </h2>
-              <p
-                style={{
-                  margin: '2px 0 0',
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                Clone shared deck codes, export JSON, or sync with Google
-              </p>
-            </div>
+            <h2
+              id="backup-sync-title"
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-xl)',
+                lineHeight: 1.2,
+              }}
+            >
+              Backup, Share &amp; Sync
+            </h2>
           </div>
 
           <button
@@ -419,6 +401,8 @@ export function BackupSyncModal({
           </button>
         </div>
 
+        {/* Scrollable Body */}
+        <div className="modal-body">
         {/* Section 1: Import Shared Deck Code (Usable Signed-In or Signed-Out) */}
         <section
           className="surface-panel"
@@ -463,8 +447,7 @@ export function BackupSyncModal({
               lineHeight: 'var(--leading-relaxed)',
             }}
           >
-            Paste a friend&apos;s 6-character deck code (or full share link) to
-            clone a fresh copy into your desk with reset study scheduling.
+            Paste a 6-character code or share link.
           </p>
 
           <form
@@ -485,7 +468,7 @@ export function BackupSyncModal({
               style={{ flex: '1 1 200px', minHeight: '44px' }}
               value={shareCodeInput}
               onChange={(e) => setShareCodeInput(e.target.value)}
-              placeholder="e.g. PUR74K or paste share link"
+              placeholder="Paste code or link"
               aria-label="Shared deck code"
               autoComplete="off"
               spellCheck={false}
@@ -596,38 +579,28 @@ export function BackupSyncModal({
               lineHeight: 'var(--leading-relaxed)',
             }}
           >
-            Export your entire library with card formats, distractors, images,
-            and FSRS memory states into a portable <code>.json</code> file.
-            Imports remap IDs safely so existing decks are never overwritten.
+            Save or restore decks as a <code>.json</code> file.
           </p>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: 'var(--space-2)',
-            }}
-          >
+          <div className="backup-action-row">
             <button
               type="button"
               className="btn-pudding"
-              style={{ minHeight: '44px' }}
               disabled={exporting || deckCount === 0}
               onClick={() => void handleExportLibrary()}
             >
-              <DownloadIcon size={17} />
-              <span>{exporting ? 'Exporting...' : 'Export Library (.json)'}</span>
+              <DownloadIcon size={16} />
+              <span>{exporting ? 'Exporting...' : 'Export (.json)'}</span>
             </button>
 
             <button
               type="button"
               className="btn-stationery"
-              style={{ minHeight: '44px' }}
               disabled={importing}
               onClick={() => fileInputRef.current?.click()}
             >
-              <UploadIcon size={17} />
-              <span>{importing ? 'Importing...' : 'Import Backup (.json)'}</span>
+              <UploadIcon size={16} />
+              <span>{importing ? 'Importing...' : 'Import (.json)'}</span>
             </button>
 
             <input
@@ -719,10 +692,7 @@ export function BackupSyncModal({
                 lineHeight: 'var(--leading-relaxed)',
               }}
             >
-              Cloud sync is optional—Purin Study runs 100% locally in IndexedDB
-              without an account. To enable Google sign-in and deck sharing on a
-              self-hosted build, set <code>VITE_FIREBASE_*</code> variables or
-              expand <strong>Advanced: Custom Firebase Config</strong> below.
+              Optional — add a Firebase config below to sync across devices.
             </p>
           ) : activeCloudUser ? (
             <div
@@ -803,7 +773,7 @@ export function BackupSyncModal({
                   onClick={() => void runSync(activeCloudUser.uid)}
                 >
                   <ResetIcon size={16} />
-                  <span>{syncing ? 'Syncing with Firestore...' : 'Sync Now'}</span>
+                  <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
                 </button>
               </div>
             </div>
@@ -824,10 +794,10 @@ export function BackupSyncModal({
                 }}
               >
                 {isNativeCapacitorApp()
-                  ? 'Unsigned native builds may block Google OAuth popups inside the WebView. If sign-in is blocked, use a 6-character Share Code or Local .json Backup above.'
-                  : 'Sign in with Google to sync your decks across devices and create 6-character share codes for friends. If Safari prompts to open a popup, tap '}
+                  ? 'If sign-in is blocked in this build, transfer decks via Share Code or .json backup above.'
+                  : 'Sync decks across devices and share codes. Tap '}
                 {!isNativeCapacitorApp() && <strong>Allow</strong>}
-                {!isNativeCapacitorApp() && '.'}
+                {!isNativeCapacitorApp() && ' if Safari prompts for a popup.'}
               </p>
               <button
                 type="button"
@@ -948,6 +918,7 @@ export function BackupSyncModal({
             </div>
           )}
         </section>
+        </div>
       </div>
     </div>
   )

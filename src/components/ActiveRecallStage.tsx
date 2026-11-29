@@ -25,6 +25,7 @@ import {
   getTestModeMeta,
   MASTERY_STABILITY_DAYS,
   resolveEffectiveTestMode,
+  sanitizeTestMode,
   TEST_MODES,
   type McqChoice,
   type OrderChip,
@@ -152,7 +153,8 @@ export function ActiveRecallStage({
   onOpenAiSettings,
   onClose,
 }: ActiveRecallStageProps) {
-  const [testMode, setTestMode] = useState<TestMode>(initialTestMode)
+  const safeInitialMode = sanitizeTestMode(initialTestMode)
+  const [testMode, setTestMode] = useState<TestMode>(safeInitialMode)
   const [modeMenuOpen, setModeMenuOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [teachBackOpen, setTeachBackOpen] = useState(false)
@@ -175,7 +177,7 @@ export function ActiveRecallStage({
     }
     return createSessionState(
       deck.id,
-      initialTestMode === 'image_question'
+      safeInitialMode === 'image_question'
         ? filterImageConcepts(concepts)
         : concepts,
       Date.now(),
@@ -290,11 +292,12 @@ export function ActiveRecallStage({
 
   const handleSwitchMode = useCallback(
     (nextMode: TestMode) => {
+      const safeMode = sanitizeTestMode(nextMode)
       clearTimers()
       setModeMenuOpen(false)
-      setTestMode(nextMode)
+      setTestMode(safeMode)
       const pool =
-        nextMode === 'image_question' ? filterImageConcepts(concepts) : concepts
+        safeMode === 'image_question' ? filterImageConcepts(concepts) : concepts
       setSession(
         createSessionState(
           deck.id,
@@ -384,7 +387,7 @@ export function ActiveRecallStage({
   }
 
   const effectiveMode: TestMode = useMemo(() => {
-    if (!currentConcept) return testMode
+    if (!currentConcept) return sanitizeTestMode(testMode)
     return resolveEffectiveTestMode(
       currentConcept,
       testMode,
@@ -465,6 +468,47 @@ export function ActiveRecallStage({
     session.currentIndex,
   ])
 
+  const renderedMode: TestMode = useMemo(() => {
+    if (!currentConcept) {
+      return effectiveMode === 'match_pairs' &&
+        matchBoard &&
+        matchBoard.leftItems.length > 0
+        ? 'match_pairs'
+        : 'qa'
+    }
+    switch (effectiveMode) {
+      case 'qa':
+      case 'image_question':
+        return effectiveMode
+      case 'mcq':
+        return mcqChoices.length > 0 ? 'mcq' : 'qa'
+      case 'fill_blanks':
+        return fillChallenge && fillChallenge.targets.length > 0
+          ? 'fill_blanks'
+          : 'qa'
+      case 'match_pairs':
+        return matchBoard && matchBoard.leftItems.length > 0
+          ? 'match_pairs'
+          : 'qa'
+      case 'true_false':
+        return trueFalseChallenge ? 'true_false' : 'qa'
+      case 'order_items':
+        return orderChallenge && orderChallenge.correctOrder.length > 0
+          ? 'order_items'
+          : 'qa'
+      default:
+        return 'qa'
+    }
+  }, [
+    currentConcept,
+    effectiveMode,
+    fillChallenge,
+    matchBoard,
+    mcqChoices.length,
+    orderChallenge,
+    trueFalseChallenge,
+  ])
+
   const expression: PurinExpression = useMemo(() => {
     if (complete) return 'celebrate'
     if (session.puddingBreakActive) return 'pudding-break'
@@ -497,7 +541,7 @@ export function ActiveRecallStage({
         conceptId: concept.id,
         deckId: concept.deckId,
         rating,
-        renderMode: effectiveMode,
+        renderMode: renderedMode,
         responseTimeMs,
         schedulingPatch,
       })
@@ -568,7 +612,7 @@ export function ActiveRecallStage({
         }
       }
     },
-    [effectiveMode, session.streak],
+    [renderedMode, session.streak],
   )
 
   const handleReveal = useCallback(() => {
@@ -956,7 +1000,7 @@ export function ActiveRecallStage({
   }
 
   const isQaOrImageMode =
-    effectiveMode === 'qa' || effectiveMode === 'image_question'
+    renderedMode === 'qa' || renderedMode === 'image_question'
   const isFlipCardMode =
     isQaOrImageMode && quizSettings.questionStyle === 'flashcards_only'
   const isTypedQaMode =
@@ -1056,7 +1100,7 @@ export function ActiveRecallStage({
 
       // MCQ shortcuts 1-4
       if (
-        effectiveMode === 'mcq' &&
+        renderedMode === 'mcq' &&
         !activeResolution &&
         !session.puddingBreakActive &&
         currentConcept &&
@@ -1072,7 +1116,7 @@ export function ActiveRecallStage({
 
       // True or False shortcuts: 1/T = True, 2/F = False
       if (
-        effectiveMode === 'true_false' &&
+        renderedMode === 'true_false' &&
         !activeResolution &&
         !session.puddingBreakActive &&
         currentConcept &&
@@ -1097,7 +1141,6 @@ export function ActiveRecallStage({
   }, [
     activeResolution,
     currentConcept,
-    effectiveMode,
     handleAdvanceAfterTypedCorrect,
     handleBinaryRate,
     handleContinueAfterBreak,
@@ -1110,13 +1153,14 @@ export function ActiveRecallStage({
     isFlipped,
     isTypedQaMode,
     mcqChoices,
+    renderedMode,
     session.puddingBreakActive,
     settingsOpen,
     trueFalseChallenge,
   ])
 
   const activeModeMeta = getTestModeMeta(testMode)
-  const effectiveModeMeta = getTestModeMeta(effectiveMode)
+  const effectiveModeMeta = getTestModeMeta(renderedMode)
   const imageConceptCount = useMemo(
     () => filterImageConcepts(concepts).length,
     [concepts],
@@ -1760,7 +1804,7 @@ export function ActiveRecallStage({
                     />
                   )}
                   <p className="study-prompt-centered">
-                    {currentConcept.questionPrompt}
+                    {currentConcept.questionPrompt || currentConcept.coreTerm || 'Study Card'}
                   </p>
 
                   {!activeResolution ? (
@@ -1868,7 +1912,7 @@ export function ActiveRecallStage({
               )}
 
               {/* MODE 2: MULTIPLE CHOICE */}
-              {effectiveMode === 'mcq' && currentConcept && (
+              {renderedMode === 'mcq' && currentConcept && (
                 <div>
                   {currentConcept.imageDataUrl && (
                     <img
@@ -1913,7 +1957,7 @@ export function ActiveRecallStage({
               )}
 
               {/* MODE 3: FILL THE BLANKS */}
-              {effectiveMode === 'fill_blanks' &&
+              {renderedMode === 'fill_blanks' &&
                 currentConcept &&
                 fillChallenge && (
                   <div
@@ -2054,7 +2098,7 @@ export function ActiveRecallStage({
                 )}
 
               {/* MODE 4: MATCH PAIRS */}
-              {effectiveMode === 'match_pairs' && matchBoard && (
+              {renderedMode === 'match_pairs' && matchBoard && (
                 <>
                   {isSingleCardMatch && currentConcept && (
                     <p className="study-prompt-centered">
@@ -2150,7 +2194,7 @@ export function ActiveRecallStage({
               )}
 
               {/* MODE 5: TRUE OR FALSE */}
-              {effectiveMode === 'true_false' &&
+              {renderedMode === 'true_false' &&
                 currentConcept &&
                 trueFalseChallenge && (
                   <div
@@ -2237,7 +2281,7 @@ export function ActiveRecallStage({
                 )}
 
               {/* MODE 6: ORDER ITEMS */}
-              {effectiveMode === 'order_items' &&
+              {renderedMode === 'order_items' &&
                 currentConcept &&
                 orderChallenge && (
                   <div>
@@ -2318,7 +2362,7 @@ export function ActiveRecallStage({
 
               {/* Auto-Graded Correct Banner (consolidated inside Fill the blanks & Typed Q&A) */}
               {activeResolution?.isCorrect &&
-                effectiveMode !== 'fill_blanks' &&
+                renderedMode !== 'fill_blanks' &&
                 !isTypedQaMode && (
                   <div
                     className="recall-feedback-banner anim-pop-in"
@@ -2335,7 +2379,7 @@ export function ActiveRecallStage({
               {/* Auto-Graded Pudding Break Drawer on Miss (consolidated inside Fill the blanks & Typed Q&A) */}
               {session.puddingBreakActive &&
                 currentConcept &&
-                effectiveMode !== 'fill_blanks' &&
+                renderedMode !== 'fill_blanks' &&
                 !isTypedQaMode && (
                   <div
                     className="pudding-break-drawer anim-drawer-unfold"
@@ -2482,7 +2526,7 @@ export function ActiveRecallStage({
               fontWeight: 800,
             }}
           >
-            {effectiveMode === 'match_pairs'
+            {renderedMode === 'match_pairs'
               ? 'Match every pair on the board to advance'
               : 'Auto-graded · answer above to continue'}
           </div>

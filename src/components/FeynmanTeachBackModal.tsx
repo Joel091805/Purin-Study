@@ -196,18 +196,14 @@ export function FeynmanTeachBackModal({
         }
       }}
     >
-      <div className="card-stationery feynman-modal-sheet anim-pop-in">
-        {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
+      <div
+        className="card-stationery stationery-modal anim-pop-in"
+        style={{ maxWidth: '640px' }}
+      >
+        {/* Fixed Header */}
+        <div className="modal-header">
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <span className="pill-caramel" style={{ padding: '6px 9px' }}>
+            <span className="pill-caramel" style={{ padding: '6px 9px', flexShrink: 0 }}>
               <TeachBackIcon size={17} />
             </span>
             <div style={{ minWidth: 0 }}>
@@ -233,7 +229,7 @@ export function FeynmanTeachBackModal({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {deck.title} — explain it like you&apos;re teaching a classmate
+                {deck.title}
               </p>
             </div>
           </div>
@@ -250,6 +246,8 @@ export function FeynmanTeachBackModal({
             <CloseIcon />
           </button>
         </div>
+
+        <div className="modal-body">
 
         {concepts.length === 0 || !primaryConcept ? (
           <div
@@ -690,6 +688,7 @@ export function FeynmanTeachBackModal({
             )}
           </>
         )}
+        </div>
       </div>
     </div>
   )

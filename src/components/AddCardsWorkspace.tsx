@@ -412,8 +412,7 @@ export function AddCardsWorkspace({
                   lineHeight: 'var(--leading-relaxed)',
                 }}
               >
-                Cards you create in Quick Card, Highlight Notes, Bulk Paste, or
-                Import File will appear here live as you build your deck.
+                New cards appear here as you save.
               </p>
             ) : (
               <div

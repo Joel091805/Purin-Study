@@ -631,7 +631,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
               color: 'var(--ink-secondary)',
             }}
           >
-            PDF, DOCX, PPTX, Markdown, TXT, CSV, or photos of notes &amp; slides
+            PDF, DOCX, PPTX, TXT, or images
           </p>
         </div>
 
@@ -691,8 +691,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
               )}
             </div>
             <span className="import-mode-desc">
-              100% word-for-word from your Q&amp;A, True/False, or Matching reviewer
-              • Instant, offline, 0 AI quota
+              Word-for-word from Q&amp;A or True/False reviewers
             </span>
           </button>
 
@@ -712,8 +711,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
               </span>
             </div>
             <span className="import-mode-desc">
-              Turn raw lecture notes, slides, or images into flashcards via Gemini
-              Free Tier
+              Generate cards from notes, slides, or photos
             </span>
           </button>
         </div>
@@ -801,8 +799,8 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                   lineHeight: 1.4,
                 }}
               >
-                Files parse 100% offline on your device. Add your free-tier Gemini
-                API key to turn raw notes or slides into flashcards.
+                Add a free Google AI Studio key to generate cards from notes or
+                slides.
               </div>
             </div>
           </div>
@@ -858,13 +856,11 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
             }}
           >
             {parsingFile
-              ? 'Reading file locally...'
-              : 'Drop a study file here or click to browse'}
+              ? 'Reading file...'
+              : 'Drop a file here or tap to browse'}
           </div>
-          <div style={{ fontSize: 'var(--text-xs)', maxWidth: '46ch' }}>
-            Parsed 100% on your device with column-aware PDF ordering &amp; local
-            SHA-256 caching. Numbered Q&amp;A / True-False reviewers load
-            instantly offline.
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-muted)' }}>
+            PDF · DOCX · PPTX · TXT · Images
           </div>
         </div>
       ) : (
@@ -934,7 +930,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                   {parsedDoc.fromCache && (
                     <span className="pill-matcha">
                       <CheckIcon size={12} />
-                      <span>Loaded from local SHA-256 cache</span>
+                      <span>Loaded from cache</span>
                     </span>
                   )}
                 </div>
@@ -991,8 +987,8 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                     color: 'var(--ink-secondary)',
                   }}
                 >
-                  Extracted 100% word-for-word offline with 0 AI quota. Review,
-                  edit, or remove cards below before saving.
+                  Extracted word-for-word. Review or edit cards below before
+                  saving.
                 </span>
               ) : (
                 <>
@@ -1038,9 +1034,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
               ) : (
                 <span style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-secondary)' }}>
                   {keyConfigured
-                    ? isSinglePass
-                      ? 'Single-pass extraction via Gemini Free Tier with 45s timeout failover.'
-                      : `Balanced ${tasks.length}-part extraction via Gemini Free Tier with instant model failover.`
+                    ? 'Ready to generate cards.'
                     : 'Add your free Google AI Studio key to extract cards.'}
                 </span>
               )}
@@ -1204,9 +1198,9 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                   >
                     {tasks.length > 1
                       ? stagedCards.length > 0
-                        ? `${stagedCards.length} cards ready so far — streaming Part ${activePartNumber} of ${tasks.length} with cross-batch deduplication.`
-                        : `Streaming cards live from Part ${activePartNumber} of ${tasks.length} with automatic fast failover.`
-                      : 'Reading the full document in one pass with automatic fast failover.'}
+                        ? `${stagedCards.length} cards ready — reading Part ${activePartNumber} of ${tasks.length}.`
+                        : `Reading Part ${activePartNumber} of ${tasks.length}...`
+                      : 'Reading your file...'}
                   </div>
                 </div>
               </div>

@@ -31,6 +31,7 @@ import { z } from 'zod'
 import {
   cloneSharedDeckToDexie,
   db,
+  deduplicateSampleDeckIfNeeded,
   exportDeckToJson,
   exportFullLibraryToJson,
   importLibraryFromJson,
@@ -748,6 +749,20 @@ async function commitBatchedWrites(
   }
 }
 
+async function commitBatchedDeletes(
+  firestore: Firestore,
+  paths: Array<[string, string, string, string]>,
+): Promise<void> {
+  for (let i = 0; i < paths.length; i += FIRESTORE_BATCH_LIMIT) {
+    const chunk = paths.slice(i, i + FIRESTORE_BATCH_LIMIT)
+    const batch = writeBatch(firestore)
+    for (const path of chunk) {
+      batch.delete(doc(firestore, ...path))
+    }
+    await batch.commit()
+  }
+}
+
 /**
  * Performs a non-blocking bidirectional merge between local IndexedDB (Dexie)
  * and Firestore `users/{uid}/decks` + `users/{uid}/concepts` using `updatedAt`
@@ -766,6 +781,8 @@ export async function syncLibraryWithFirestore(
   if (!activeUid) {
     throw new Error('Sign in with Google first to sync your decks to the cloud.')
   }
+
+  const preDedup = await deduplicateSampleDeckIfNeeded()
 
   const decksCol = collection(services.firestore, 'users', activeUid, 'decks')
   const conceptsCol = collection(
@@ -876,6 +893,33 @@ export async function syncLibraryWithFirestore(
         await db.concepts.bulkPut(conceptsToPull)
       }
     })
+  }
+
+  // Deduplicate sample deck copies after pulling from Firestore and clean up
+  // any stale duplicate docs remotely so they never re-sync on other devices.
+  const postDedup = await deduplicateSampleDeckIfNeeded()
+  const staleConceptIds = new Set<string>([
+    ...preDedup.removedConceptIds,
+    ...postDedup.removedConceptIds,
+  ])
+  const staleDeckIds = new Set<string>([
+    ...preDedup.removedDeckIds,
+    ...postDedup.removedDeckIds,
+  ])
+
+  const deletePaths: Array<[string, string, string, string]> = []
+  for (const id of staleConceptIds) {
+    if (remoteConceptMap.has(id)) {
+      deletePaths.push(['users', activeUid, 'concepts', id])
+    }
+  }
+  for (const id of staleDeckIds) {
+    if (remoteDeckMap.has(id)) {
+      deletePaths.push(['users', activeUid, 'decks', id])
+    }
+  }
+  if (deletePaths.length > 0) {
+    await commitBatchedDeletes(services.firestore, deletePaths)
   }
 
   const syncedAt = Date.now()

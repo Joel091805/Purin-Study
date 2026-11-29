@@ -279,19 +279,19 @@ export function StudyHub({
                 </span>
               </div>
 
-              <p
-                style={{
-                  margin: 'var(--space-2) 0 0',
-                  fontSize: 'var(--text-sm)',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                {allConcepts.length === 0
-                  ? 'Your desk is empty! Open a deck below to add your first cards.'
-                  : totalDue > 0
-                    ? `${totalDue} ${totalDue === 1 ? 'card' : 'cards'} ready for review across your decks.`
+              {(allConcepts.length === 0 || totalDue === 0) && (
+                <p
+                  style={{
+                    margin: 'var(--space-2) 0 0',
+                    fontSize: 'var(--text-sm)',
+                    color: 'var(--ink-secondary)',
+                  }}
+                >
+                  {allConcepts.length === 0
+                    ? 'Your desk is empty! Open a deck below to add your first cards.'
                     : 'Nap time! You cleared today’s stack across all decks.'}
-              </p>
+                </p>
+              )}
             </div>
 
             <div
@@ -306,7 +306,7 @@ export function StudyHub({
                 <button
                   type="button"
                   className="btn-pudding"
-                  onClick={onReviewDueCards}
+                  onClick={() => onReviewDueCards()}
                 >
                   <StudyIcon size={18} />
                   <span>Review Due Cards</span>
@@ -405,7 +405,7 @@ export function StudyHub({
                 </span>
               ) : (
                 <span className="pill-matcha">
-                  Top {bossTargetCount} lowest-stability cards
+                  {bossTargetCount} cards
                 </span>
               )}
             </div>
@@ -428,9 +428,7 @@ export function StudyHub({
                 lineHeight: 'var(--leading-snug)',
               }}
             >
-              {targetedWeakSpots > 0
-                ? `Synthesizes up to ${bossTargetCount} scenario questions prioritizing your ${targetedWeakSpots} most-lapsed ${targetedWeakSpots === 1 ? 'concept' : 'concepts'} across all decks.`
-                : `Test ${bossTargetCount} cards across your library with scenario multiple-choice questions (works online with AI or 100% offline).`}
+              {bossTargetCount}-card cross-topic challenge
             </p>
           </div>
 

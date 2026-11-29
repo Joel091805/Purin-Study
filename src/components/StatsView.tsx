@@ -68,8 +68,12 @@ export function StatsView({
     let learningCount = 0
     let familiarCount = 0
     let mastered = 0
+    let hasSyncedProgress = false
 
     for (const c of allConcepts) {
+      if (c.reps > 0 || c.stability > 0) {
+        hasSyncedProgress = true
+      }
       if (c.stability >= MASTERY_STABILITY_DAYS) {
         mastered++
       } else if (c.stability >= 2) {
@@ -86,8 +90,12 @@ export function StatsView({
       learningCount,
       familiarCount,
       mastered,
+      hasSyncedProgress,
     }
   }, [allConcepts, reviewLogs])
+
+  const showEmptyOnboarding =
+    reviewLogs.length === 0 && !summary.hasSyncedProgress
 
   return (
     <main
@@ -271,16 +279,6 @@ export function StatsView({
         >
           Card Mastery Breakdown
         </h2>
-        <p
-          style={{
-            margin: 0,
-            fontSize: 'var(--text-sm)',
-            color: 'var(--ink-secondary)',
-          }}
-        >
-          Your FSRS memory strength across all decks—pick any test mode you like
-          while Purin schedules reviews behind the scenes.
-        </p>
 
         {[
           {
@@ -342,7 +340,7 @@ export function StatsView({
         })}
       </section>
 
-      {reviewLogs.length === 0 ? (
+      {showEmptyOnboarding ? (
         <section
           className="surface-panel anim-pop-in"
           style={{
@@ -363,8 +361,8 @@ export function StatsView({
               maxWidth: '38ch',
             }}
           >
-            Complete your first review session to start tracking stability
-            growth and daily streaks!
+            Complete your first review session to start tracking progress and
+            daily streaks!
           </p>
           <button
             type="button"
@@ -385,16 +383,37 @@ export function StatsView({
             gap: 'var(--space-3)',
           }}
         >
-          <h2
+          <div
             style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-lg)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 'var(--space-2)',
             }}
           >
-            Deck Mastery Overview
-          </h2>
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-lg)',
+              }}
+            >
+              Deck Mastery Overview
+            </h2>
+            {reviewLogs.length === 0 && (
+              <button
+                type="button"
+                className="btn-pudding"
+                style={{ minHeight: '38px', padding: '0 var(--space-3)' }}
+                onClick={onOpenStudy}
+              >
+                <StudyIcon size={16} />
+                <span>Start Studying</span>
+              </button>
+            )}
+          </div>
           {decks.map((deck) => {
             const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
             const avg =

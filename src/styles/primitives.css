@@ -324,8 +324,26 @@
   }
 }
 
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .keycap {
+    display: none !important;
+  }
+}
+
+.touch-only-hint {
+  display: none;
+}
+
+.desktop-only-hint {
+  display: inline;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .touch-only-hint {
+    display: inline;
+  }
+
+  .desktop-only-hint {
     display: none !important;
   }
 }
@@ -1622,7 +1640,7 @@
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-4) calc(32px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -1630,7 +1648,7 @@
 
 @media (min-width: 768px) {
   .workspace-container {
-    padding: var(--space-6);
+    padding: var(--space-6) var(--space-6) calc(32px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -2591,4 +2609,120 @@
   text-transform: none;
   font-family: var(--font-body);
   font-weight: 500;
+}
+
+/* ==========================================================================
+   Phase 6.0 — 3-Part Stationery Modals (Zero Scrollbar Corner Clipping)
+   ========================================================================== */
+
+.modal-card,
+.stationery-modal {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  max-height: min(88dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.quiz-settings-backdrop .modal-card,
+.quiz-settings-backdrop .stationery-modal {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom: none;
+}
+
+@media (min-width: 768px) {
+  .quiz-settings-backdrop .modal-card,
+  .quiz-settings-backdrop .stationery-modal {
+    max-height: min(88dvh, 720px);
+    border-radius: var(--radius-lg);
+    border-bottom: var(--border-ink);
+  }
+}
+
+.modal-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1.5px solid var(--border-caramel);
+  background-color: var(--surface-card);
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-ink-color) var(--surface-elevated);
+}
+
+.modal-body:has(+ .modal-footer) {
+  padding-bottom: var(--space-4);
+}
+
+.modal-body::-webkit-scrollbar {
+  width: 7px;
+}
+
+.modal-body::-webkit-scrollbar-track {
+  background: var(--surface-elevated);
+  border-radius: var(--radius-pill);
+}
+
+.modal-body::-webkit-scrollbar-thumb {
+  background-color: var(--border-ink-color);
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--surface-elevated);
+}
+
+.modal-footer {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-5) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  border-top: 1.5px solid var(--border-caramel);
+  background-color: var(--surface-card);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (min-width: 768px) {
+  .modal-header {
+    padding: var(--space-4) var(--space-6);
+  }
+
+  .modal-body {
+    padding: var(--space-4) var(--space-6) var(--space-6);
+  }
+
+  .modal-body:has(+ .modal-footer) {
+    padding-bottom: var(--space-4);
+  }
+
+  .modal-footer {
+    padding: var(--space-3) var(--space-6) var(--space-4);
+  }
+}
+
+.backup-action-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.backup-action-row > button {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  white-space: nowrap;
 }
