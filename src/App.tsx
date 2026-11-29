@@ -34,6 +34,8 @@ import { AiSettingsModal } from './components/AiSettingsModal'
 import { BackupSyncModal } from './components/BackupSyncModal'
 import { BossRoundStage } from './components/BossRoundStage'
 import { DeckDetailView } from './components/DeckDetailView'
+import { PurinIntroSplash } from './components/PurinIntroSplash'
+import { StationeryBackdrop } from './components/StationeryBackdrop'
 import { StudyHub } from './components/StudyHub'
 import { StatsView } from './components/StatsView'
 import { hasApiKey } from './ai'
@@ -43,6 +45,7 @@ import {
   DecksIcon,
   DownloadIcon,
   MoonIcon,
+  PurinBrandMark,
   ShareIcon,
   SparklesIcon,
   StatsIcon,
@@ -403,6 +406,7 @@ function App() {
   if (overlayTarget) {
     return (
       <div className="bg-paper-grain purin-shell study-overlay-shell">
+        <StationeryBackdrop />
         <header className="purin-top-chrome purin-top-chrome--study">
           <button
             type="button"
@@ -488,6 +492,8 @@ function App() {
 
   return (
     <div className="bg-paper-grain purin-shell">
+      <StationeryBackdrop />
+
       {/* Fixed 56px Top Chrome (CLS = 0) */}
       <header className="purin-top-chrome">
         <div
@@ -498,6 +504,7 @@ function App() {
             minWidth: 0,
           }}
         >
+          <PurinBrandMark size={32} />
           <span
             style={{
               fontFamily: 'var(--font-display)',
@@ -697,7 +704,7 @@ function App() {
           }}
         >
           <div
-            className="card-stationery stationery-modal anim-pop-in"
+            className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
             style={{ maxWidth: '480px' }}
           >
             <div className="modal-header">
@@ -907,6 +914,8 @@ function App() {
           </div>
         </div>
       )}
+
+      <PurinIntroSplash />
     </div>
   )
 }

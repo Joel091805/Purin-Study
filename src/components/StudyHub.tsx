@@ -226,7 +226,7 @@ export function StudyHub({
       {/* Compact Daily Header Card with Peeking Purin ("Paws Over the Border") */}
       <div className="purin-peeking-card">
         <div className="peeking-purin-head-layer">
-          <PeekingPurinHead expression={purinExpression} />
+          <PeekingPurinHead expression={purinExpression} interactive />
         </div>
         <div className="peeking-purin-paws-layer">
           <PeekingPurinPaws />

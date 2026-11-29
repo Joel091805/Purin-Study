@@ -5,6 +5,7 @@ export {
   playPaperFlip,
   playStreakChime,
   playPuddingBreakTap,
+  playIntroChime,
 } from './audio'
 export { triggerHaptic } from './haptics'
 export type { HapticKind } from './haptics'

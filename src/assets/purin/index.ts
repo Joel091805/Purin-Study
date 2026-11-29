@@ -1,5 +1,6 @@
 export { PeekingPurinHead, PeekingPurinPaws } from './PeekingPurin'
 export type { PurinExpression } from './PeekingPurin'
+export { PurinBrandMark } from './PurinBrandMark'
 export { PuddingMeter } from './PuddingMeter'
 export { SleepingPurinMuffin } from './SleepingPurinMuffin'
 export { BeretStamp } from './BeretStamp'

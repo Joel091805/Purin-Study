@@ -93,7 +93,7 @@ export function QuizSettingsModal({
       }}
     >
       <div
-        className="card-stationery stationery-modal anim-pop-in"
+        className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '480px' }}
       >
         {/* Fixed Header */}

@@ -1227,28 +1227,39 @@ export function PolymorphicCardForm({
             </button>
 
             {formatMenuOpen && (
-              <div
-                className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
-                role="menu"
-                aria-label="Select card format"
-              >
-                <div className="mode-switcher-list">
-                  {CARD_FORMATS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={cardFormat === item.id}
-                      className="mode-switcher-item"
-                      data-active={cardFormat === item.id ? 'true' : 'false'}
-                      onClick={() => handleChooseFormat(item.id)}
-                    >
-                      <span>{item.label}</span>
-                      {cardFormat === item.id && <CheckIcon size={14} />}
-                    </button>
-                  ))}
+              <>
+                <button
+                  type="button"
+                  className="mode-switcher-backdrop"
+                  aria-label="Close card format menu"
+                  onClick={() => setFormatMenuOpen(false)}
+                />
+                <div
+                  className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
+                  role="menu"
+                  aria-label="Select card format"
+                >
+                  <div className="mode-switcher-sheet-title" aria-hidden="true">
+                    Card Format
+                  </div>
+                  <div className="mode-switcher-list">
+                    {CARD_FORMATS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={cardFormat === item.id}
+                        className="mode-switcher-item"
+                        data-active={cardFormat === item.id ? 'true' : 'false'}
+                        onClick={() => handleChooseFormat(item.id)}
+                      >
+                        <span>{item.label}</span>
+                        {cardFormat === item.id && <CheckIcon size={14} />}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
 

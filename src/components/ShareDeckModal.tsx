@@ -144,7 +144,7 @@ export function ShareDeckModal({
       }}
     >
       <div
-        className="card-stationery stationery-modal anim-pop-in"
+        className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '500px' }}
       >
         {/* Fixed Header */}

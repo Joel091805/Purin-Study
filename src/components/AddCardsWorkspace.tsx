@@ -202,7 +202,7 @@ export function AddCardsWorkspace({
           }}
         >
           <div
-            className="folder-tabs"
+            className="folder-tabs studio-tabs"
             role="tablist"
             aria-label="Card creation mode"
           >

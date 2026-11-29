@@ -115,7 +115,7 @@ export function AiSettingsModal({
       }}
     >
       <div
-        className="card-stationery stationery-modal anim-pop-in"
+        className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '520px' }}
       >
         <div className="modal-header">

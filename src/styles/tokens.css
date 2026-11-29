@@ -25,18 +25,28 @@
   --border-subtle: #E6CFA8;      /* Soft dividers & folder rims */
 
   /* --- Palette: Brand Accents --- */
+  --purin-gold: #F6C445;         /* Signature Pompompurin Gold */
+  --custard-tint: #FEF3D6;       /* Warm Custard Active Row / Hover Tint */
+  --caramel-accent: #9A5B22;     /* Warm Caramel Amber Ink */
+  --caramel-soft: #FDECC8;       /* Honey Custard Tag Fill */
+  --caramel-border: #DFB56B;     /* Soft Caramel Pill Border */
+  --matcha-soft: #EAF4EC;        /* Warm Japanese Matcha Fill */
+  --matcha-ink: #3F6E4C;         /* Calm Matcha Leaf Ink */
+  --apricot-soft: #FDF0E2;       /* Strawberry / Apricot Blush Fill */
+  --apricot-ink: #C9681E;        /* Roasted Apricot Ink */
+
   --accent-purin: #F6C445;       /* Signature Pompompurin Gold */
   --accent-purin-hover: #EAB432; /* Pressed / Hover Gold */
   --accent-chestnut: #7B4B2A;    /* Hard-offset shadow & keycap border */
   --accent-blush: #F4A28C;       /* Subtle cheek/streak highlight */
 
-  /* --- Palette: Semantic Study States (No Punitive Red) --- */
-  --state-matcha: #4E9A67;       /* Correct / Mastered */
-  --state-matcha-bg: #EAF5ED;
-  --state-apricot: #D97724;      /* Pudding Break Remediation */
-  --state-apricot-bg: #FDF0E2;
-  --state-sky: #4D8BBF;          /* Info / AI Streaming Badge */
-  --state-sky-bg: #EAF3FA;
+  /* --- Palette: Semantic Study States (Unified Warm Stationery Palette) --- */
+  --state-matcha: var(--matcha-ink);
+  --state-matcha-bg: var(--matcha-soft);
+  --state-apricot: var(--apricot-ink);
+  --state-apricot-bg: var(--apricot-soft);
+  --state-sky: var(--caramel-accent);
+  --state-sky-bg: var(--caramel-soft);
 
   /* --- Tactile Borders & Hard-Offset Ink Shadows (NO blurry gray shadows) --- */
   --border-ink: 2px solid var(--border-ink-color);
@@ -45,11 +55,19 @@
   --shadow-hard-md: 0 4px 0 var(--accent-chestnut);
   --shadow-hard-lg: 0 6px 0 var(--accent-chestnut);
   --shadow-hard-pressed: 0 1px 0 var(--accent-chestnut);
-  --shadow-matcha: 0 4px 0 #356E48;
-  --shadow-apricot: 0 4px 0 #9E5214;
+  --shadow-matcha: 0 4px 0 #2D5338;
+  --shadow-apricot: 0 4px 0 #964B14;
 
-  /* --- Paper Grain Opacity --- */
-  --grain-opacity: 0.035;
+  /* --- Living Stationery Canvas Texture --- */
+  --grain-opacity: 0.032;
+  --dot-grid-color: rgba(123, 75, 42, 0.08);
+  --canvas-vignette: radial-gradient(
+    ellipse at 50% 30%,
+    transparent 56%,
+    rgba(123, 75, 42, 0.045) 100%
+  );
+  --backdrop-motif-color: #5C3A21;
+  --backdrop-motif-opacity: 0.055;
 }
 
 /* ==========================================================================
@@ -68,25 +86,35 @@
 
   /* --- Palette: Ink & Borders --- */
   --ink-primary: #F4E8D1;        /* Warm Whipped Cream Text */
-  --ink-secondary: #CBB59B;      /* Soft Oat Milk */
-  --ink-muted: #987F68;          /* Muted Cocoa */
+  --ink-secondary: #D4BFA7;      /* Soft Oat Milk */
+  --ink-muted: #BFA893;          /* High-Contrast Warm Cocoa Placeholder Ink */
   --ink-on-accent: #3B2314;      /* Deep Beret Ink on Gold Buttons */
   --border-ink-color: #6D4E3A;   /* Warm Toasted Caramel Outline */
   --border-subtle: #4A3528;      /* Subtle Divider */
 
   /* --- Palette: Brand Accents --- */
+  --purin-gold: #F6C445;         /* Signature Gold in Night Mode */
+  --custard-tint: #3C2B1F;       /* Warm Roasted Custard Active Row Tint */
+  --caramel-accent: #F6C445;     /* Warm Gold-Caramel Pill Ink */
+  --caramel-soft: #3D2C20;       /* Roasted Honey Pill Fill */
+  --caramel-border: #6D4E3A;     /* Toasted Caramel Pill Border */
+  --matcha-soft: #223629;        /* Cozy Dark Matcha Fill */
+  --matcha-ink: #8AD19C;         /* Soft Luminous Matcha Ink */
+  --apricot-soft: #3D2616;       /* Warm Roasted Apricot Fill */
+  --apricot-ink: #F09C56;        /* Soft Apricot Blush Ink */
+
   --accent-purin: #F6C445;       /* Purin Gold retains warmth in dark mode */
   --accent-purin-hover: #FFD05B;
   --accent-chestnut: #140D09;    /* Deep Espresso Hard Shadow */
   --accent-blush: #E08B75;
 
   /* --- Palette: Semantic Study States --- */
-  --state-matcha: #63B57E;
-  --state-matcha-bg: #1F3527;
-  --state-apricot: #E88D3F;
-  --state-apricot-bg: #3D2616;
-  --state-sky: #6BA7DB;
-  --state-sky-bg: #1D2E3D;
+  --state-matcha: var(--matcha-ink);
+  --state-matcha-bg: var(--matcha-soft);
+  --state-apricot: var(--apricot-ink);
+  --state-apricot-bg: var(--apricot-soft);
+  --state-sky: var(--caramel-accent);
+  --state-sky-bg: var(--caramel-soft);
 
   /* --- Tactile Borders & Hard-Offset Shadows --- */
   --border-ink: 2px solid var(--border-ink-color);
@@ -98,8 +126,17 @@
   --shadow-matcha: 0 4px 0 #162B1D;
   --shadow-apricot: 0 4px 0 #29170A;
 
-  /* --- Paper Grain Opacity --- */
-  --grain-opacity: 0.045;
+  /* --- Living Stationery Canvas Texture --- */
+  --grain-opacity: 0.04;
+  --dot-grid-color: rgba(246, 196, 69, 0.06);
+  --canvas-vignette: radial-gradient(
+    ellipse at 50% 28%,
+    rgba(246, 196, 69, 0.03) 0%,
+    transparent 54%,
+    rgba(10, 6, 4, 0.3) 100%
+  );
+  --backdrop-motif-color: #F6C445;
+  --backdrop-motif-opacity: 0.045;
 }
 
 /* ==========================================================================
@@ -150,8 +187,10 @@
   /* --- "Pudding Physics" Motion Curves & Durations --- */
   --ease-pudding: cubic-bezier(0.34, 1.56, 0.64, 1);    /* Elastic overshoot */
   --ease-card-flip: cubic-bezier(0.22, 1, 0.36, 1);     /* Crisp index card turn */
+  --ease-press: cubic-bezier(0.22, 1, 0.36, 1);         /* Tactile stamp press */
   --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
 
+  --dur-press: 120ms;
   --dur-tap: 160ms;
   --dur-flip: 260ms;
   --dur-enter: 280ms;
@@ -169,10 +208,16 @@
 }
 
 /* ==========================================================================
-   Tactile Paper Grain Background Layer
+   Living Japanese Stationery Canvas (Warm Dot-Grid + Subtle Paper Grain)
    ========================================================================== */
 .bg-paper-grain {
   background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(circle, var(--dot-grid-color) 1.25px, transparent 1.25px),
+    var(--canvas-vignette);
+  background-size: 24px 24px, 100% 100%;
+  background-position: 0 0, center;
+  background-attachment: fixed;
   position: relative;
 }
 
@@ -216,17 +261,21 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition:
-    transform var(--dur-tap) var(--ease-pudding),
-    box-shadow var(--dur-tap) var(--ease-smooth),
-    background-color var(--dur-tap) var(--ease-smooth);
+    transform var(--dur-press) var(--ease-press),
+    box-shadow var(--dur-press) var(--ease-press),
+    background-color var(--dur-press) var(--ease-press);
 }
 
-.btn-pudding:hover:not(:disabled) {
-  background-color: var(--accent-purin-hover);
+@media (hover: hover) {
+  .btn-pudding:hover:not(:disabled) {
+    background-color: var(--accent-purin-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 5px 0 var(--accent-chestnut);
+  }
 }
 
 .btn-pudding:active:not(:disabled) {
-  transform: translateY(3px) scale(1.02, 0.96);
+  transform: translateY(2px);
   box-shadow: var(--shadow-hard-pressed);
 }
 

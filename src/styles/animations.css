@@ -86,6 +86,513 @@
   animation: purin-mascot-bob 240ms var(--ease-pudding) both;
 }
 
+/* --- Interactive Mascot Boop (Springy Bounce + Ear Wiggle) --- */
+@keyframes purin-boop-bounce {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  22% {
+    transform: translateY(4px) scale(1.07, 0.91);
+  }
+  52% {
+    transform: translateY(-7px) scale(0.96, 1.06);
+  }
+  78% {
+    transform: translateY(1px) scale(1.02, 0.98);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes purin-boop-ear-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(22deg);
+  }
+  65% {
+    transform: rotate(-8deg);
+  }
+}
+
+@keyframes purin-boop-ear-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-22deg);
+  }
+  65% {
+    transform: rotate(8deg);
+  }
+}
+
+.anim-purin-boop {
+  transform-origin: 80px 58px;
+  animation: purin-boop-bounce 420ms var(--ease-pudding) both;
+}
+
+.anim-purin-boop .purin-ear-left {
+  transform-origin: 48px 38px;
+  animation: purin-boop-ear-l 420ms var(--ease-pudding) both;
+}
+
+.anim-purin-boop .purin-ear-right {
+  transform-origin: 112px 38px;
+  animation: purin-boop-ear-r 420ms var(--ease-pudding) both;
+}
+
+/* --- Mobile Bottom Sheet Slide-Up Entrance --- */
+@keyframes purin-sheet-up {
+  0% {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anim-sheet-up {
+  animation: purin-sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ==========================================================================
+   Phase 6.1 — Cold-Launch Pompompurin Intro Splash (~2.2s Choreography)
+   ========================================================================== */
+.purin-intro-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(circle, var(--dot-grid-color) 1.25px, transparent 1.25px);
+  background-size: 24px 24px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.purin-intro-splash[data-phase="curtain"] {
+  opacity: 0;
+  transform: translateY(-18px) scale(1.025);
+  pointer-events: none;
+}
+
+.purin-intro-splash[data-phase="skipping"] {
+  opacity: 0;
+  transform: scale(1.015);
+  transition-duration: 180ms;
+  pointer-events: none;
+}
+
+.purin-intro-glow {
+  position: absolute;
+  width: min(440px, 86vw);
+  height: min(440px, 86vw);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(246, 196, 69, 0.24) 0%,
+    rgba(246, 196, 69, 0.08) 48%,
+    transparent 72%
+  );
+  pointer-events: none;
+  animation: purin-intro-glow-in 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-theme="dark"] .purin-intro-glow {
+  background: radial-gradient(
+    circle,
+    rgba(246, 196, 69, 0.16) 0%,
+    rgba(123, 75, 42, 0.12) 48%,
+    transparent 74%
+  );
+}
+
+.purin-intro-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.purin-intro-pudding {
+  position: absolute;
+  top: -12px;
+  right: -34px;
+  pointer-events: none;
+  animation:
+    purin-intro-pudding-in 580ms var(--ease-pudding) 80ms both,
+    purin-intro-pudding-float 2200ms ease-in-out 660ms infinite;
+}
+
+.purin-intro-mascot-wrap {
+  position: relative;
+  line-height: 0;
+}
+
+.purin-intro-svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Stage 1 (0ms-650ms): Face bounces in with spring squash-and-stretch */
+@keyframes purin-intro-glow-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes purin-intro-pudding-in {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.6) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06) rotate(5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(3deg);
+  }
+}
+
+@keyframes purin-intro-pudding-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(3deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(-3deg);
+  }
+}
+
+@keyframes purin-intro-face-in {
+  0% {
+    opacity: 0;
+    transform: translateY(44px) scale(0.62, 0.72);
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(-10px) scale(0.94, 1.09);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.08, 0.92);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(-2px) scale(0.98, 1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+.purin-intro-face-group {
+  transform-origin: 90px 136px;
+  animation: purin-intro-face-in 650ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+/* Stage 2 (650ms-1200ms): Beret drops cleanly + happy ear wiggle + golden sparkles */
+@keyframes purin-intro-beret-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-54px) rotate(-14deg) scale(0.92);
+  }
+  48% {
+    opacity: 1;
+    transform: translateY(4px) rotate(5deg) scale(1.07, 0.9);
+  }
+  74% {
+    opacity: 1;
+    transform: translateY(-4px) rotate(-3deg) scale(0.98, 1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg) scale(1, 1);
+  }
+}
+
+.purin-intro-beret-group {
+  transform-origin: 90px 51px;
+  animation: purin-intro-beret-drop 520ms cubic-bezier(0.22, 1, 0.36, 1) 650ms both;
+}
+
+@keyframes purin-intro-ear-wiggle-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(18deg);
+  }
+  65% {
+    transform: rotate(-7deg);
+  }
+}
+
+@keyframes purin-intro-ear-wiggle-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-18deg);
+  }
+  65% {
+    transform: rotate(7deg);
+  }
+}
+
+.purin-intro-ear-left {
+  transform-origin: 48px 80px;
+  animation: purin-intro-ear-wiggle-l 460ms var(--ease-pudding) 760ms both;
+}
+
+.purin-intro-ear-right {
+  transform-origin: 132px 80px;
+  animation: purin-intro-ear-wiggle-r 460ms var(--ease-pudding) 760ms both;
+}
+
+@keyframes purin-intro-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-25deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.18) rotate(8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.purin-intro-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+
+.purin-intro-sparkle--1 {
+  animation: purin-intro-sparkle-pop 400ms var(--ease-pudding) 760ms both;
+}
+
+.purin-intro-sparkle--2 {
+  animation: purin-intro-sparkle-pop 400ms var(--ease-pudding) 840ms both;
+}
+
+.purin-intro-sparkle--3 {
+  animation: purin-intro-sparkle-pop 380ms var(--ease-pudding) 910ms both;
+}
+
+.purin-intro-sparkle--4 {
+  animation: purin-intro-sparkle-pop 380ms var(--ease-pudding) 960ms both;
+}
+
+/* Stage 3 (1100ms-1650ms): Display wordmark reveals cleanly beneath Purin */
+@keyframes purin-intro-wordmark-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.purin-intro-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  animation: purin-intro-wordmark-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 1100ms both;
+}
+
+.purin-intro-title {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(1.9rem, 6vw, 2.5rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--ink-primary);
+}
+
+.purin-intro-sub {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
+.purin-intro-skip-hint {
+  position: absolute;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Phase 6.1 — Living Stationery Ambient Watermark Layer (z-index: 0)
+   ========================================================================== */
+.stationery-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--backdrop-motif-color);
+}
+
+.stationery-motif {
+  position: absolute;
+  opacity: var(--backdrop-motif-opacity);
+  will-change: transform;
+}
+
+@keyframes stationery-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(8px, -14px, 0) rotate(4deg);
+  }
+}
+
+@keyframes stationery-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(8deg);
+  }
+  50% {
+    transform: translate3d(-10px, 12px, 0) rotate(-3deg);
+  }
+}
+
+@keyframes stationery-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(6px, 10px, 0) rotate(7deg);
+  }
+}
+
+.stationery-motif--1 {
+  top: 7%;
+  left: 2.5%;
+  animation: stationery-drift-a 19s ease-in-out infinite;
+}
+
+.stationery-motif--2 {
+  top: 9%;
+  right: 3%;
+  animation: stationery-drift-b 22s ease-in-out infinite;
+}
+
+.stationery-motif--3 {
+  top: 44%;
+  left: 1.5%;
+  animation: stationery-drift-c 17s ease-in-out infinite;
+}
+
+.stationery-motif--4 {
+  top: 40%;
+  right: 2%;
+  animation: stationery-drift-a 21s ease-in-out infinite;
+}
+
+.stationery-motif--5 {
+  bottom: 10%;
+  left: 3%;
+  animation: stationery-drift-b 24s ease-in-out infinite;
+}
+
+.stationery-motif--6 {
+  bottom: 9%;
+  right: 2.5%;
+  animation: stationery-drift-c 18s ease-in-out infinite;
+}
+
+.stationery-motif--7 {
+  top: 24%;
+  left: 6%;
+  animation: stationery-drift-b 16s ease-in-out infinite;
+}
+
+@media (max-width: 767px) {
+  .stationery-motif--3,
+  .stationery-motif--7 {
+    display: none;
+  }
+
+  .stationery-motif--1 {
+    top: 8%;
+    left: -14px;
+    width: 68px;
+    height: 68px;
+  }
+
+  .stationery-motif--2 {
+    top: 10%;
+    right: -14px;
+    width: 72px;
+    height: 50px;
+  }
+
+  .stationery-motif--5 {
+    bottom: 11%;
+    left: -12px;
+    width: 68px;
+    height: 62px;
+  }
+
+  .stationery-motif--6 {
+    bottom: 11%;
+    right: -10px;
+    width: 62px;
+    height: 62px;
+  }
+}
+
 /* --- Reduced Motion: Degrade 3D Flip to Clean 150ms Opacity Crossfade --- */
 @media (prefers-reduced-motion: reduce) {
   .flip-scene {
@@ -127,7 +634,19 @@
   }
 
   .anim-drawer-unfold,
-  .anim-mascot-bob {
+  .anim-mascot-bob,
+  .anim-purin-boop,
+  .anim-purin-boop .purin-ear-left,
+  .anim-purin-boop .purin-ear-right,
+  .anim-sheet-up,
+  .mode-switcher-menu,
+  .quiz-settings-backdrop .modal-card,
+  .quiz-settings-backdrop .stationery-modal,
+  .stationery-modal--sheet {
     animation: none !important;
+  }
+
+  .stationery-backdrop {
+    display: none !important;
   }
 }

@@ -17,6 +17,7 @@ import {
   triggerHaptic,
   type ThemeMode,
 } from '../platform'
+import { StationeryBackdrop } from './StationeryBackdrop'
 import {
   BeretStamp,
   CheckIcon,
@@ -291,6 +292,7 @@ export function BossRoundStage({
 
   return (
     <div className="bg-paper-grain purin-shell study-overlay-shell">
+      <StationeryBackdrop />
       <header className="purin-top-chrome purin-top-chrome--study">
         <button
           type="button"

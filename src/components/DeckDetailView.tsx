@@ -301,6 +301,9 @@ export function DeckDetailView({
                 role="menu"
                 aria-label="Deck management options"
               >
+                <div className="mode-switcher-sheet-title" aria-hidden="true">
+                  Deck Options
+                </div>
                 <div className="mode-switcher-list">
                   <button
                     type="button"
@@ -664,6 +667,9 @@ export function DeckDetailView({
                   role="menu"
                   aria-label="Choose study test mode"
                 >
+                  <div className="mode-switcher-sheet-title" aria-hidden="true">
+                    Test Mode
+                  </div>
                   <div className="mode-switcher-list">
                     {TEST_MODES.map((mode) => {
                       const isDisabled =

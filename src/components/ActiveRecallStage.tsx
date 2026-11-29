@@ -1204,6 +1204,9 @@ export function ActiveRecallStage({
             role="menu"
             aria-label="Switch test mode"
           >
+            <div className="mode-switcher-sheet-title" aria-hidden="true">
+              Test Mode
+            </div>
             <div className="mode-switcher-list">
               {TEST_MODES.map((mode) => {
                 const isDisabled =

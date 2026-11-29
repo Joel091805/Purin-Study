@@ -158,3 +158,63 @@ export function playPuddingBreakTap(): void {
   osc.start(now)
   osc.stop(now + 0.1)
 }
+
+/**
+ * Gentle two-note warm bell chime for the cold-launch intro beret drop.
+ * Safely respects browser autoplay policies without throwing or queueing late audio.
+ */
+export function playIntroChime(): void {
+  if (isAudioMuted()) return
+  const ctx = getAudioContext()
+  if (!ctx) return
+
+  const scheduleNotes = (activeCtx: AudioContext) => {
+    try {
+      const now = activeCtx.currentTime
+      const notes = [587.33, 880.0] // D5 -> A5 warm music-box fifth
+      notes.forEach((freq, idx) => {
+        const start = now + idx * 0.08
+        const osc = activeCtx.createOscillator()
+        const gain = activeCtx.createGain()
+
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, start)
+
+        gain.gain.setValueAtTime(0.0008, start)
+        gain.gain.linearRampToValueAtTime(0.085, start + 0.015)
+        gain.gain.exponentialRampToValueAtTime(0.0006, start + 0.28)
+
+        osc.connect(gain)
+        gain.connect(activeCtx.destination)
+
+        osc.start(start)
+        osc.stop(start + 0.3)
+      })
+    } catch {
+      // Safely ignore Web Audio scheduling errors
+    }
+  }
+
+  if (ctx.state === 'running') {
+    scheduleNotes(ctx)
+    return
+  }
+
+  // Only play if autoplay resume resolves right away; never queue a delayed chime
+  let settled = false
+  const timeoutId = window.setTimeout(() => {
+    settled = true
+  }, 60)
+
+  void ctx
+    .resume()
+    .then(() => {
+      window.clearTimeout(timeoutId)
+      if (!settled && ctx.state === 'running') {
+        scheduleNotes(ctx)
+      }
+    })
+    .catch(() => {
+      window.clearTimeout(timeoutId)
+    })
+}
