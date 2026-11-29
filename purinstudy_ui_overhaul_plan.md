@@ -66,6 +66,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.9** | **Fast Feynman Grading, Unclipped Modal Layout & Smart Entity-Aware MCQ Distractors** | Route Feynman grading to `gemini-3.5-flash-lite` (`12s` failover timeout, `maxOutputTokens: 700`), add live elapsed timer + `Stop` cancel control, fix Feynman modal `680px` desktop width & unclipped mascot clearance, upgrade offline `buildMcqChoices()` with structural entity-bucket matching + person-name synthesis, and add `Generate Smart Choices (AI)` batch enrichment to Deck `Manage ▾`. |
 | **Phase 6.10** | **Gizmo-Style Progressive Word-Slot Recall, Study Helper Strip & Pompompurin Highlighter** | Add word-by-word answer slot recall (`buildProgressiveAnswerPlan()`, `matchProgressiveInput()`, `formatSlotHintMask()`), inline typing bar + `SendArrowIcon`, slim 3-pill `Hint` / `Reveal` / `Explain` helper strip (with `explainConceptInline()` + Dexie `remediationNote` caching), hidden bottom dock while typing, and Pompompurin highlighter affordance + live Study preview in `PolymorphicCardForm`. |
 | **Phase 6.11** | **Retry Helper-Strip Reset, Unified Fill-Blanks, Highlighter Cursor/Selection & Cloud-Delete Tombstones** | Fix per-card retry state reset (including 1-card decks), unify `Fill Blanks` / `cloze` with progressive `_ _` slots and `Hint` / `Reveal` / `Explain`, add custom Pompompurin highlighter SVG cursor + tactile word chips + textarea selection **`Blank "<text>"`** bridge, persist `purin_deleted_deck_ids_v1` cloud-delete tombstones, and enable fast `visibilitychange` + `controllerchange` PWA Service Worker updates. |
+| **Phase 6.12** | **Single Unified Answer Box & Multi-Word Drag-to-Highlight Fix** | Remove the duplicate second Answer box in `PolymorphicCardForm` / `InlineCardEditorModal`, add direct `<textarea>` drag-to-blank with the Pompompurin SVG cursor + `Highlight Words` / `Edit Text` ghost toggle, and fix multi-word mouse/touch drag sweeping in `HighlightNoteEditor` via parent `onPointerMove` + `document.elementFromPoint()` over `[data-token-idx]` spans. |
 
 ---
 
@@ -579,6 +580,27 @@ Ensure `Hint` / `Reveal` / `Explain` and `_ _` word slots reset reliably on ever
    * Persisted `purin_deleted_deck_ids_v1` in `localStorage` (`getDeletedDeckTombstones()`, `addDeletedDeckTombstone()`, `removeDeletedDeckTombstone()`), wired `deleteDeckCascade()` to tombstone + call non-blocking `deleteDeckFromCloud()`, updated `syncLibraryWithFirestore()` to skip and batch-delete tombstoned remote decks/concepts, and cleared tombstones on explicit create/import/clone.
 4. **Fast PWA Service Worker Update Activation (`src/main.tsx`, `vite.config.ts`):**
    * Enabled Workbox `cleanupOutdatedCaches`, `clientsClaim`, and `skipWaiting`, and added `setupFastServiceWorkerUpdates()` in `src/main.tsx` to check `registration.update()` on `visibilitychange` and reload cleanly on `controllerchange`.
+
+---
+
+## Phase 6.12 — Single Unified Answer Box & Multi-Word Drag-to-Highlight Fix *(Completed)*
+
+### Objective
+Eliminate the duplicate second Answer box inside `.unified-card-box` when authoring or editing `Q&A` / `Image` cards, enable direct drag-to-blank inside the Answer `<textarea>` with the Pompompurin chisel-tip highlighter cursor, and fix the multi-word drag stop bug in `HighlightNoteEditor` across both desktop mouse and mobile touch screens.
+
+### Target Files
+* `src/engine/clozeHighlighter.ts` *(new)*
+* `src/components/PolymorphicCardForm.tsx`
+* `src/components/HighlightNoteEditor.tsx`
+* `src/styles/primitives.css`
+
+### Implemented Specifications
+1. **Single Unified Answer Section (`src/components/PolymorphicCardForm.tsx`, `src/components/HighlightNoteEditor.tsx`, `src/styles/primitives.css`):**
+   * Removed the separate second Answer box below the `<textarea>` so `.unified-card-box` renders strictly one Answer surface in both `AddCardsWorkspace` and `InlineCardEditorModal`.
+   * Kept `.highlighter-header-row` at the top with `PurinHighlighterIcon`, `"Drag across words to blank"` / `"N word(s) blanked"` status, a Tier 3 ghost mode toggle (`Highlight Words` / `Edit Text` when answer text is non-empty), a conditional Tier 3 ghost `Clear` button (`>= 1` word highlighted), and the 1-line **Study preview** strip (`_ _`) directly below.
+2. **Direct Textarea Drag-to-Blank & Bug-Free Multi-Word Sweep (`src/components/PolymorphicCardForm.tsx`, `src/components/HighlightNoteEditor.tsx`, `src/styles/primitives.css`):**
+   * Applied the Pompompurin chisel-tip highlighter SVG cursor (`.unified-card-textarea--highlighter`, `2 22` hotspot) whenever `idealAnswer.trim().length > 0`; dragging across text inside the Answer `<textarea>` (`onMouseUp` / `onTouchEnd`) expands cleanly to whole-word boundaries via `applyTextareaRangeToCloze()`, writes `{{c1::...}}` phrases immediately, collapses the browser OS selection, and switches into the inline word-chip canvas (with 1-click `Edit Text` or canvas double-click switching back).
+   * Fixed multi-word drag stopping at word 1 in `HighlightNoteEditor.tsx` by rendering `<span role="button" tabIndex={0} data-token-idx={wordIdx}>` with `user-select: none; -webkit-user-select: none; touch-action: none;`, handling parent `.highlight-token-canvas` `onPointerMove` via `document.elementFromPoint(e.clientX, e.clientY)` to apply `dragTargetStateRef` across the entire contiguous range `[Math.min(start, hoverIdx) .. Math.max(start, hoverIdx)]`, and guarding `onClick` on `window` `pointerup`/`pointercancel` so multi-word drags never reset on release.
 
 ---
 

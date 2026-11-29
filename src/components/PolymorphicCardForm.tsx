@@ -18,11 +18,10 @@ import {
 } from '../assets/purin'
 import { AiSettingsModal } from './AiSettingsModal'
 import {
-  HighlightNoteEditor,
-  type HighlightNoteEditorHandle,
+  applyTextareaRangeToCloze,
   type SingleCardClozeOutput,
-  type TextareaSelectionRange,
-} from './HighlightNoteEditor'
+} from '../engine/clozeHighlighter'
+import { HighlightNoteEditor } from './HighlightNoteEditor'
 
 export interface PolymorphicCardValues {
   coreTerm: string
@@ -192,15 +191,13 @@ export function PolymorphicCardForm({
   })
   const [qaAnswerEditorKey, setQaAnswerEditorKey] = useState(0)
   const [qaClearHighlightsSignal, setQaClearHighlightsSignal] = useState(0)
-  const [qaTextareaSelection, setQaTextareaSelection] =
-    useState<TextareaSelectionRange | null>(null)
-  const qaEditorHandleRef = useRef<HighlightNoteEditorHandle | null>(null)
-  const [qaAnswerInitialText, setQaAnswerInitialText] = useState<string>(
-    () => getInitialQaAnswerState(initialConcept).initialText,
-  )
   const [qaAnswerOutput, setQaAnswerOutput] = useState<SingleCardClozeOutput>(
     () => getInitialQaAnswerState(initialConcept).output,
   )
+  const [isHighlightingAnswer, setIsHighlightingAnswer] = useState<boolean>(
+    () => getInitialQaAnswerState(initialConcept).output.phrases.length > 0,
+  )
+  const answerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const qaHighlightedWordCount = useMemo(() => {
     if (typeof qaAnswerOutput.wordCount === 'number') {
@@ -288,6 +285,63 @@ export function PolymorphicCardForm({
     setIdealAnswer(output.rawText)
   }, [])
 
+  const handleQaTextareaChange = (nextValue: string) => {
+    setIdealAnswer(nextValue)
+    setQaAnswerOutput({
+      rawText: nextValue.trim(),
+      clozeSentence: '',
+      phrases: [],
+      wordCount: 0,
+    })
+  }
+
+  const handleQaTextareaDragSelect = () => {
+    const el = answerTextareaRef.current
+    if (!el) return
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? 0
+    if (end <= start) return
+    if (!idealAnswer.slice(start, end).trim()) return
+
+    const result = applyTextareaRangeToCloze(
+      idealAnswer,
+      qaAnswerOutput.clozeSentence,
+      start,
+      end,
+    )
+    if (!result) return
+
+    try {
+      const collapsePos = Math.min(end, el.value.length)
+      el.setSelectionRange(collapsePos, collapsePos)
+    } catch {
+      // Ignore selection collapse restrictions
+    }
+    window.getSelection?.()?.removeAllRanges()
+
+    setQaAnswerOutput(result)
+    setIsHighlightingAnswer(true)
+  }
+
+  const handleSwitchToEditText = () => {
+    setIsHighlightingAnswer(false)
+    requestAnimationFrame(() => {
+      answerTextareaRef.current?.focus()
+    })
+  }
+
+  const handleClearQaHighlights = () => {
+    if (isHighlightingAnswer) {
+      setQaClearHighlightsSignal((s) => s + 1)
+    }
+    setQaAnswerOutput((prev) => ({
+      rawText: prev.rawText || idealAnswer.trim(),
+      clozeSentence: '',
+      phrases: [],
+      wordCount: 0,
+    }))
+  }
+
   const attachImageFile = async (file: File) => {
     if (!file.type.startsWith('image/')) return
     try {
@@ -325,18 +379,22 @@ export function PolymorphicCardForm({
   const handleChooseFormat = (nextFormat: CardFormat) => {
     const wasQaOrImage = cardFormat === 'qa' || cardFormat === 'image'
     const nextIsQaOrImage = nextFormat === 'qa' || nextFormat === 'image'
-    if (!wasQaOrImage && nextIsQaOrImage && idealAnswer.trim() !== qaAnswerOutput.rawText.trim()) {
-      setQaAnswerInitialText(idealAnswer)
+    if (
+      !wasQaOrImage &&
+      nextIsQaOrImage &&
+      idealAnswer.trim() !== qaAnswerOutput.rawText.trim()
+    ) {
       setQaAnswerOutput({
         rawText: idealAnswer.trim(),
         clozeSentence: '',
         phrases: [],
+        wordCount: 0,
       })
+      setIsHighlightingAnswer(false)
       setQaAnswerEditorKey((k) => k + 1)
     }
     setCardFormat(nextFormat)
     setFormatMenuOpen(false)
-    setQaTextareaSelection(null)
     onFormatChange?.(nextFormat)
   }
 
@@ -354,9 +412,8 @@ export function PolymorphicCardForm({
     setIsTrueAnswer(true)
     setClozeOutput({ rawText: '', clozeSentence: '', phrases: [] })
     setClozeEditorKey((k) => k + 1)
-    setQaAnswerInitialText('')
-    setQaAnswerOutput({ rawText: '', clozeSentence: '', phrases: [] })
-    setQaTextareaSelection(null)
+    setQaAnswerOutput({ rawText: '', clozeSentence: '', phrases: [], wordCount: 0 })
+    setIsHighlightingAnswer(false)
     setQaAnswerEditorKey((k) => k + 1)
     setEnrichedRemediationNote(undefined)
     setEnrichedClozeSentence('')
@@ -805,7 +862,7 @@ export function PolymorphicCardForm({
               <div className="highlighter-header-row">
                 <div className="highlighter-header-left">
                   <label
-                    htmlFor="highlight-source-answer"
+                    htmlFor="poly-card-answer"
                     className="unified-card-label"
                   >
                     Answer
@@ -821,38 +878,30 @@ export function PolymorphicCardForm({
                       ? `${qaHighlightedWordCount} ${
                           qaHighlightedWordCount === 1 ? 'word' : 'words'
                         } blanked`
-                      : 'Tap or drag words to blank'}
+                      : 'Drag across words to blank'}
                   </span>
                 </div>
                 <div className="highlighter-header-actions">
-                  {qaTextareaSelection && (
+                  {idealAnswer.trim().length > 0 && (
                     <button
                       type="button"
-                      className="btn-stationery highlighter-blank-selection-btn"
-                      onMouseDown={(e) => e.preventDefault()}
+                      className="btn-ghost highlighter-mode-btn"
                       onClick={() => {
-                        qaEditorHandleRef.current?.toggleSelectionRange(
-                          qaTextareaSelection.start,
-                          qaTextareaSelection.end,
-                        )
-                        setQaTextareaSelection(null)
+                        if (isHighlightingAnswer) {
+                          handleSwitchToEditText()
+                        } else {
+                          setIsHighlightingAnswer(true)
+                        }
                       }}
                     >
-                      <PurinHighlighterIcon size={14} />
-                      <span>
-                        Blank &ldquo;
-                        {qaTextareaSelection.text.length > 24
-                          ? `${qaTextareaSelection.text.slice(0, 24)}…`
-                          : qaTextareaSelection.text}
-                        &rdquo;
-                      </span>
+                      {isHighlightingAnswer ? 'Edit Text' : 'Highlight Words'}
                     </button>
                   )}
                   {qaHighlightedWordCount > 0 && (
                     <button
                       type="button"
                       className="btn-ghost highlighter-clear-btn"
-                      onClick={() => setQaClearHighlightsSignal((s) => s + 1)}
+                      onClick={handleClearQaHighlights}
                     >
                       Clear
                     </button>
@@ -860,17 +909,33 @@ export function PolymorphicCardForm({
                 </div>
               </div>
 
-              <HighlightNoteEditor
-                key={qaAnswerEditorKey}
-                mode="answer"
-                externalAnswerHeader
-                clearHighlightsSignal={qaClearHighlightsSignal}
-                editorHandleRef={qaEditorHandleRef}
-                onSelectionChange={setQaTextareaSelection}
-                initialText={qaAnswerInitialText}
-                placeholder="Type or paste an answer..."
-                onClozeChange={handleQaAnswerChange}
-              />
+              {isHighlightingAnswer && idealAnswer.trim().length > 0 ? (
+                <HighlightNoteEditor
+                  key={qaAnswerEditorKey}
+                  mode="answer"
+                  externalAnswerHeader
+                  canvasOnly
+                  clearHighlightsSignal={qaClearHighlightsSignal}
+                  initialText={qaAnswerOutput.clozeSentence || idealAnswer}
+                  onRequestEditText={handleSwitchToEditText}
+                  onClozeChange={handleQaAnswerChange}
+                />
+              ) : (
+                <textarea
+                  ref={answerTextareaRef}
+                  id="poly-card-answer"
+                  className={`unified-card-textarea${
+                    idealAnswer.trim().length > 0
+                      ? ' unified-card-textarea--highlighter'
+                      : ''
+                  }`}
+                  value={idealAnswer}
+                  onChange={(e) => handleQaTextareaChange(e.target.value)}
+                  onMouseUp={handleQaTextareaDragSelect}
+                  onTouchEnd={handleQaTextareaDragSelect}
+                  placeholder="Type or paste an answer..."
+                />
+              )}
 
               {qaHighlightedWordCount > 0 && qaStudyPreviewPlan.enabled && (
                 <div className="study-preview-strip" aria-label="Study preview">
