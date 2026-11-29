@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Concept, Deck, ReviewLog } from '../db/schema'
-import { createDeck, deleteDeckCascade } from '../db/dexie'
+import { deleteDeckCascade } from '../db/dexie'
 import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
 import {
   BOSS_ROUND_MAX_QUESTIONS,
   BOSS_ROUND_MIN_LIBRARY_CARDS,
   countWeakSpotConcepts,
 } from '../ai'
+import { triggerHaptic } from '../platform'
 import {
   BeretStamp,
   CrownIcon,
@@ -20,6 +21,7 @@ import {
   TrashIcon,
   type PurinExpression,
 } from '../assets/purin'
+import { NewDeckModal } from './NewDeckModal'
 
 interface StudyHubProps {
   decks: Deck[]
@@ -78,10 +80,7 @@ export function StudyHub({
   onStartBossRound,
 }: StudyHubProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
-  const [showNewDeckForm, setShowNewDeckForm] = useState(false)
-  const [newDeckTitle, setNewDeckTitle] = useState('')
-  const [newDeckSubject, setNewDeckSubject] = useState('')
-  const [creatingDeck, setCreatingDeck] = useState(false)
+  const [showNewDeckModal, setShowNewDeckModal] = useState(false)
   const [deckToDelete, setDeckToDelete] = useState<Deck | null>(null)
   const [deletingDeck, setDeletingDeck] = useState(false)
 
@@ -186,29 +185,14 @@ export function StudyHub({
     }
   }, [allConcepts, decks, nowMs, reviewLogs])
 
-  const handleCreateDeck = async () => {
-    if (!newDeckTitle.trim() || creatingDeck) return
-    setCreatingDeck(true)
-    try {
-      const created = await createDeck({
-        title: newDeckTitle,
-        subjectTag: newDeckSubject || 'Study',
-      })
-      setNewDeckTitle('')
-      setNewDeckSubject('')
-      setShowNewDeckForm(false)
-      onOpenDeck(created.id)
-    } finally {
-      setCreatingDeck(false)
-    }
-  }
-
   const purinExpression: PurinExpression =
-    allConcepts.length > 0 && totalDue === 0
-      ? 'celebrate'
-      : todayReviews >= 5
-        ? 'streak'
-        : 'focused'
+    allConcepts.length === 0
+      ? 'idle'
+      : totalDue === 0
+        ? 'celebrate'
+        : todayReviews >= 5
+          ? 'streak'
+          : 'focused'
 
   const bossRoundEligible = allConcepts.length >= BOSS_ROUND_MIN_LIBRARY_CARDS
   const weakSpotTotal = useMemo(
@@ -221,10 +205,10 @@ export function StudyHub({
   return (
     <main
       className="purin-stage purin-stage--wide"
-      style={{ gap: 'var(--space-5)' }}
+      style={{ gap: 'var(--space-4)' }}
     >
-      {/* Compact Daily Header Card with Peeking Purin ("Paws Over the Border") */}
-      <div className="purin-peeking-card">
+      {/* Compact Daily Companion Strip with Interactive Peeking Purin */}
+      <div className="purin-peeking-card purin-peeking-card--compact">
         <div className="peeking-purin-head-layer">
           <PeekingPurinHead expression={purinExpression} interactive />
         </div>
@@ -233,23 +217,288 @@ export function StudyHub({
         </div>
 
         <section
-          className="surface-panel anim-pop-in"
-          style={{
-            padding: 'var(--space-5)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-3)',
-          }}
+          className="surface-panel daily-companion-strip anim-pop-in"
+          aria-label="Daily study summary"
         >
+          <div className="daily-strip-main">
+            <div className="daily-strip-badges">
+              <span className="pill-caramel">
+                <PurinPawBadge size={15} />
+                <span>{dailyStreak}d streak</span>
+              </span>
+              <span className={totalDue > 0 ? 'pill-apricot' : 'pill-matcha'}>
+                {totalDue > 0 ? `${totalDue} due` : 'All caught up'}
+              </span>
+              <span className="daily-strip-meta">
+                {todayReviews} today
+              </span>
+            </div>
+
+            <div
+              className="pudding-meter-bar daily-strip-meter"
+              aria-label={`Daily study progress ${dailyProgressPct}%`}
+            >
+              <div className="pudding-track pudding-track--compact">
+                <div
+                  className="pudding-fill"
+                  style={{ width: `${Math.max(4, dailyProgressPct)}%` }}
+                />
+              </div>
+              <PuddingMeter wobbleKey={todayReviews} size={26} />
+            </div>
+          </div>
+
+          {totalDue > 0 && (
+            <button
+              type="button"
+              className="btn-pudding daily-review-cta"
+              onClick={() => onReviewDueCards()}
+            >
+              <StudyIcon size={17} />
+              <span>Review Due ({totalDue})</span>
+            </button>
+          )}
+        </section>
+      </div>
+
+      {/* Your Decks — Immediately Above the Fold */}
+      <section
+        aria-label="Your study decks"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-3)',
+        }}
+      >
+        <div className="hub-section-header">
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <h1 className="hub-section-title">Your Decks</h1>
+            {decks.length > 0 && (
+              <span className="pill-caramel">{decks.length}</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn-stationery btn-compact-action"
+            onClick={() => {
+              triggerHaptic('light')
+              setShowNewDeckModal(true)
+            }}
+          >
+            <PlusIcon size={16} />
+            <span>New Deck</span>
+          </button>
+        </div>
+
+        {decks.length === 0 ? (
           <div
+            className="surface-panel anim-pop-in"
             style={{
+              padding: 'var(--space-7) var(--space-5)',
+              textAlign: 'center',
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
               gap: 'var(--space-3)',
             }}
           >
+            <SleepingPurinMuffin width={180} />
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-xl)',
+              }}
+            >
+              Your Study Desk is Ready
+            </h2>
+            <p
+              style={{
+                margin: 0,
+                maxWidth: '34ch',
+                fontSize: 'var(--text-sm)',
+                color: 'var(--ink-secondary)',
+                lineHeight: 'var(--leading-relaxed)',
+              }}
+            >
+              Purin &amp; Muffin are waiting! Create your first deck to start
+              studying.
+            </p>
+            <button
+              type="button"
+              className="btn-pudding"
+              onClick={() => setShowNewDeckModal(true)}
+            >
+              <PlusIcon size={18} />
+              <span>Create Your First Deck</span>
+            </button>
+          </div>
+        ) : (
+          <div className="deck-folder-grid">
+            {decks.map((deck) => {
+              const stats = deckStatsMap.get(deck.id) ?? {
+                totalCount: 0,
+                dueCount: 0,
+                masteredCount: 0,
+                masteryPct: 0,
+              }
+              const isDeckMastered =
+                stats.totalCount > 0 && stats.masteryPct >= 100
+
+              return (
+                <article
+                  key={deck.id}
+                  className="deck-folder-wrapper anim-pop-in"
+                >
+                  {/* Custard Folder Tab */}
+                  <div className="deck-folder-tab">
+                    <span
+                      className="deck-folder-dot"
+                      style={{ backgroundColor: deck.colorAccent || '#F6C445' }}
+                      aria-hidden="true"
+                    />
+                    <span>{deck.subjectTag}</span>
+                  </div>
+
+                  {/* Quick Delete Button (sibling to folder button, no nested buttons) */}
+                  <button
+                    type="button"
+                    className="deck-folder-quick-delete"
+                    aria-label={`Delete deck ${deck.title}`}
+                    title="Delete deck"
+                    onClick={() => setDeckToDelete(deck)}
+                  >
+                    <TrashIcon size={15} />
+                  </button>
+
+                  {/* Clickable Tactile Folder Body */}
+                  <button
+                    type="button"
+                    className="deck-folder-card deck-folder-button"
+                    onClick={() => {
+                      triggerHaptic('light')
+                      onOpenDeck(deck.id)
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: 'var(--space-2)',
+                        width: '100%',
+                        paddingRight: '38px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, textAlign: 'left' }}>
+                        <h2
+                          style={{
+                            margin: 0,
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 900,
+                            fontSize: 'var(--text-lg)',
+                            lineHeight: 'var(--leading-tight)',
+                            color: 'var(--ink-primary)',
+                          }}
+                        >
+                          {deck.title}
+                        </h2>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '6px',
+                            marginTop: 'var(--space-2)',
+                          }}
+                        >
+                          {stats.totalCount === 0 ? (
+                            <span className="pill-caramel">Empty</span>
+                          ) : stats.dueCount > 0 ? (
+                            <span className="pill-apricot">
+                              {stats.dueCount} due
+                            </span>
+                          ) : (
+                            <span className="pill-matcha">All caught up</span>
+                          )}
+
+                          <span className="pill-caramel">
+                            {stats.totalCount}{' '}
+                            {stats.totalCount === 1 ? 'card' : 'cards'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {stats.masteredCount > 0 && (
+                        <div
+                          style={{ flexShrink: 0 }}
+                          title={`${stats.masteredCount} mastered concepts`}
+                        >
+                          <BeretStamp size={40} />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Clean Mastery % Bar */}
+                    <div style={{ marginTop: 'var(--space-3)', width: '100%' }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          marginBottom: '5px',
+                          fontSize: 'var(--text-xs)',
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 800,
+                          }}
+                        >
+                          Mastery
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {stats.masteryPct}%
+                        </span>
+                      </div>
+                      <div className="stability-track">
+                        <div
+                          className="stability-fill"
+                          data-mastered={isDeckMastered ? 'true' : 'false'}
+                          style={{
+                            width: `${stats.totalCount > 0 && stats.masteryPct > 0 ? Math.max(4, stats.masteryPct) : 0}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </button>
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Secondary Weekly Boss Round Card (Demoted Below Decks) */}
+      {bossRoundEligible && (
+        <section
+          className="surface-panel boss-round-secondary anim-pop-in"
+          aria-label="Weekly Boss Round"
+        >
+          <div className="boss-round-secondary-info">
+            <span className="boss-round-crown-badge" aria-hidden="true">
+              <CrownIcon size={18} />
+            </span>
             <div style={{ minWidth: 0 }}>
               <div
                 style={{
@@ -259,389 +508,64 @@ export function StudyHub({
                   gap: 'var(--space-2)',
                 }}
               >
-                <span className="pill-caramel">
-                  <PurinPawBadge size={16} />
-                  <span>{dailyStreak}d streak</span>
-                </span>
-                <span
-                  className={totalDue > 0 ? 'pill-apricot' : 'pill-matcha'}
-                >
-                  {totalDue} due
-                </span>
-                <span
+                <h2
                   style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 'var(--text-xs)',
-                    color: 'var(--ink-secondary)',
+                    margin: 0,
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 900,
+                    fontSize: 'var(--text-base)',
+                    lineHeight: 'var(--leading-tight)',
                   }}
                 >
-                  {todayReviews} reviewed today
-                </span>
+                  Weekly Boss Round
+                </h2>
+                {targetedWeakSpots > 0 ? (
+                  <span className="pill-apricot">
+                    {targetedWeakSpots}{' '}
+                    {targetedWeakSpots === 1 ? 'weak spot' : 'weak spots'}
+                  </span>
+                ) : (
+                  <span className="pill-caramel">
+                    {bossTargetCount} cards
+                  </span>
+                )}
               </div>
-
-              {(allConcepts.length === 0 || totalDue === 0) && (
-                <p
-                  style={{
-                    margin: 'var(--space-2) 0 0',
-                    fontSize: 'var(--text-sm)',
-                    color: 'var(--ink-secondary)',
-                  }}
-                >
-                  {allConcepts.length === 0
-                    ? 'Your desk is empty! Open a deck below to add your first cards.'
-                    : 'Nap time! You cleared today’s stack across all decks.'}
-                </p>
-              )}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-              }}
-            >
-              {totalDue > 0 && (
-                <button
-                  type="button"
-                  className="btn-pudding"
-                  onClick={() => onReviewDueCards()}
-                >
-                  <StudyIcon size={18} />
-                  <span>Review Due Cards</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                className="btn-stationery"
-                style={{ minHeight: '44px' }}
-                onClick={() => setShowNewDeckForm((v) => !v)}
+              <p
+                style={{
+                  margin: '3px 0 0',
+                  fontSize: 'var(--text-xs)',
+                  color: 'var(--ink-secondary)',
+                  lineHeight: 'var(--leading-snug)',
+                }}
               >
-                <PlusIcon size={16} />
-                <span>New Deck</span>
-              </button>
+                {bossTargetCount}-card mixed challenge
+              </p>
             </div>
-          </div>
-
-          <div
-            className="pudding-meter-bar"
-            aria-label={`Daily study progress ${dailyProgressPct}%`}
-          >
-            <div className="pudding-track">
-              <div
-                className="pudding-fill"
-                style={{ width: `${Math.max(4, dailyProgressPct)}%` }}
-              />
-            </div>
-            <PuddingMeter wobbleKey={todayReviews} size={32} />
-          </div>
-
-          {/* Inline New Deck Form */}
-          {showNewDeckForm && (
-            <form
-              className="anim-pop-in"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void handleCreateDeck()
-              }}
-              style={{
-                marginTop: 'var(--space-1)',
-                paddingTop: 'var(--space-3)',
-                borderTop: '1.5px solid var(--border-caramel)',
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 'var(--space-2)',
-                alignItems: 'center',
-              }}
-            >
-              <input
-                type="text"
-                className="input-stationery"
-                style={{ flex: '2 1 200px' }}
-                placeholder="Deck title (e.g., Operating Systems — Threads)"
-                value={newDeckTitle}
-                onChange={(e) => setNewDeckTitle(e.target.value)}
-                aria-label="New deck title"
-              />
-              <input
-                type="text"
-                className="input-stationery"
-                style={{ flex: '1 1 120px' }}
-                placeholder="Subject tag"
-                value={newDeckSubject}
-                onChange={(e) => setNewDeckSubject(e.target.value)}
-                aria-label="New deck subject tag"
-              />
-              <button
-                type="submit"
-                className="btn-pudding"
-                disabled={!newDeckTitle.trim() || creatingDeck}
-              >
-                Create Deck
-              </button>
-            </form>
-          )}
-        </section>
-      </div>
-
-      {/* Tactile Weekly Boss Round CTA (visible when user has >= 4 cards across decks) */}
-      {bossRoundEligible && (
-        <section
-          className="card-stationery boss-round-banner anim-pop-in"
-          aria-label="Weekly Boss Round"
-        >
-          <div className="boss-round-banner-body">
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <span className="pill-caramel">
-                <CrownIcon size={14} />
-                <span>Weekly Boss Round</span>
-              </span>
-              {targetedWeakSpots > 0 ? (
-                <span className="pill-apricot">
-                  {targetedWeakSpots}{' '}
-                  {targetedWeakSpots === 1 ? 'weak spot' : 'weak spots'} targeted
-                </span>
-              ) : (
-                <span className="pill-matcha">
-                  {bossTargetCount} cards
-                </span>
-              )}
-            </div>
-            <h2
-              style={{
-                margin: 'var(--space-2) 0 4px',
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-lg)',
-                lineHeight: 'var(--leading-tight)',
-              }}
-            >
-              Cross-Topic Scenario Challenge
-            </h2>
-            <p
-              style={{
-                margin: 0,
-                fontSize: 'var(--text-sm)',
-                color: 'var(--ink-secondary)',
-                lineHeight: 'var(--leading-snug)',
-              }}
-            >
-              {bossTargetCount}-card cross-topic challenge
-            </p>
           </div>
 
           <button
             type="button"
-            className="btn-pudding"
-            style={{ flexShrink: 0 }}
-            onClick={onStartBossRound}
+            className="btn-stationery boss-round-start-btn"
+            onClick={() => {
+              triggerHaptic('medium')
+              onStartBossRound()
+            }}
           >
-            <CrownIcon size={18} />
+            <CrownIcon size={16} />
             <span>Start Boss Round</span>
           </button>
         </section>
       )}
 
-      {/* Empty Decks State or Grid of Deck Folder Cards */}
-      {decks.length === 0 ? (
-        <section
-          className="surface-panel anim-pop-in"
-          style={{
-            padding: 'var(--space-8) var(--space-6)',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 'var(--space-4)',
+      {/* Modal New Deck Creator */}
+      {showNewDeckModal && (
+        <NewDeckModal
+          onClose={() => setShowNewDeckModal(false)}
+          onCreated={(deckId) => {
+            setShowNewDeckModal(false)
+            onOpenDeck(deckId)
           }}
-        >
-          <SleepingPurinMuffin width={200} />
-          <h2
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-xl)',
-            }}
-          >
-            Your Study Desk is Ready
-          </h2>
-          <p
-            style={{
-              margin: 0,
-              maxWidth: '38ch',
-              color: 'var(--ink-secondary)',
-              lineHeight: 'var(--leading-relaxed)',
-            }}
-          >
-            Purin &amp; Muffin are waiting! Create your first deck to start
-            studying.
-          </p>
-          <button
-            type="button"
-            className="btn-pudding"
-            onClick={() => setShowNewDeckForm(true)}
-          >
-            <PlusIcon size={18} />
-            <span>Create Your First Deck</span>
-          </button>
-        </section>
-      ) : (
-        <section aria-label="Study decks" className="deck-folder-grid">
-          {decks.map((deck) => {
-            const stats = deckStatsMap.get(deck.id) ?? {
-              totalCount: 0,
-              dueCount: 0,
-              masteredCount: 0,
-              masteryPct: 0,
-            }
-            const isDeckMastered =
-              stats.totalCount > 0 && stats.masteryPct >= 100
-
-            return (
-              <article
-                key={deck.id}
-                className="deck-folder-wrapper anim-pop-in"
-              >
-                {/* Custard Folder Tab */}
-                <div className="deck-folder-tab">
-                  <span
-                    className="deck-folder-dot"
-                    style={{ backgroundColor: deck.colorAccent || '#F6C445' }}
-                    aria-hidden="true"
-                  />
-                  <span>{deck.subjectTag}</span>
-                </div>
-
-                {/* Quick Delete Button (sibling to folder button, no nested buttons) */}
-                <button
-                  type="button"
-                  className="deck-folder-quick-delete"
-                  aria-label={`Delete deck ${deck.title}`}
-                  title="Delete deck"
-                  onClick={() => setDeckToDelete(deck)}
-                >
-                  <TrashIcon size={15} />
-                </button>
-
-                {/* Clickable Folder Body */}
-                <button
-                  type="button"
-                  className="deck-folder-card deck-folder-button"
-                  onClick={() => onOpenDeck(deck.id)}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: 'var(--space-3)',
-                      width: '100%',
-                      paddingRight: '38px',
-                    }}
-                  >
-                    <div style={{ minWidth: 0, textAlign: 'left' }}>
-                      <h2
-                        style={{
-                          margin: 0,
-                          fontFamily: 'var(--font-display)',
-                          fontWeight: 900,
-                          fontSize: 'var(--text-lg)',
-                          lineHeight: 'var(--leading-tight)',
-                          color: 'var(--ink-primary)',
-                        }}
-                      >
-                        {deck.title}
-                      </h2>
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: 'var(--space-2)',
-                          marginTop: 'var(--space-2)',
-                        }}
-                      >
-                        {stats.totalCount === 0 ? (
-                          <span className="pill-caramel">Empty deck</span>
-                        ) : stats.dueCount > 0 ? (
-                          <span className="pill-apricot">
-                            {stats.dueCount} due
-                          </span>
-                        ) : (
-                          <span className="pill-matcha">All caught up</span>
-                        )}
-
-                        <span className="pill-caramel">
-                          {stats.totalCount}{' '}
-                          {stats.totalCount === 1 ? 'card' : 'cards'}
-                        </span>
-
-                        {stats.masteredCount > 0 && (
-                          <span className="pill-matcha">
-                            {stats.masteredCount} mastered
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {stats.masteredCount > 0 && (
-                      <div
-                        style={{ flexShrink: 0 }}
-                        title={`${stats.masteredCount} mastered concepts`}
-                      >
-                        <BeretStamp size={44} />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Clean Mastery % Bar */}
-                  <div style={{ marginTop: 'var(--space-4)', width: '100%' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: '6px',
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--ink-secondary)',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontWeight: 800,
-                        }}
-                      >
-                        Mastery
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {stats.masteryPct}%
-                      </span>
-                    </div>
-                    <div className="stability-track">
-                      <div
-                        className="stability-fill"
-                        data-mastered={isDeckMastered ? 'true' : 'false'}
-                        style={{
-                          width: `${stats.totalCount > 0 && stats.masteryPct > 0 ? Math.max(4, stats.masteryPct) : 0}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </button>
-              </article>
-            )
-          })}
-        </section>
+        />
       )}
 
       {/* Quick Delete Deck Confirmation Dialog */}

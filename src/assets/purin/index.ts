@@ -37,4 +37,5 @@ export {
   CrownIcon,
   ShareIcon,
   LinkIcon,
+  SearchIcon,
 } from './NavIcons'

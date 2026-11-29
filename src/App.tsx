@@ -30,11 +30,13 @@ import {
   type ThemeMode,
 } from './platform'
 import { ActiveRecallStage } from './components/ActiveRecallStage'
-import { AiSettingsModal } from './components/AiSettingsModal'
-import { BackupSyncModal } from './components/BackupSyncModal'
 import { BossRoundStage } from './components/BossRoundStage'
 import { DeckDetailView } from './components/DeckDetailView'
 import { PurinIntroSplash } from './components/PurinIntroSplash'
+import {
+  SettingsDrawerModal,
+  type SettingsDrawerTab,
+} from './components/SettingsDrawerModal'
 import { StationeryBackdrop } from './components/StationeryBackdrop'
 import { StudyHub } from './components/StudyHub'
 import { StatsView } from './components/StatsView'
@@ -46,8 +48,8 @@ import {
   DownloadIcon,
   MoonIcon,
   PurinBrandMark,
+  SettingsIcon,
   ShareIcon,
-  SparklesIcon,
   StatsIcon,
   SunIcon,
   VolumeOffIcon,
@@ -100,9 +102,9 @@ function App() {
     null,
   )
   const [seedReady, setSeedReady] = useState(false)
-  const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
+  const [settingsDrawerTab, setSettingsDrawerTab] =
+    useState<SettingsDrawerTab | null>(null)
   const [aiKeySaved, setAiKeySaved] = useState<boolean>(() => hasApiKey())
-  const [backupSyncOpen, setBackupSyncOpen] = useState(false)
   const [cloudSignedIn, setCloudSignedIn] = useState(false)
   const [bossRoundOpen, setBossRoundOpen] = useState(false)
   const [initialShareParam] = useState<string | null>(() => {
@@ -477,51 +479,58 @@ function App() {
           focusConceptId={overlayTarget.focusConceptId}
           quizSettings={quizSettings}
           onUpdateQuizSettings={handleUpdateQuizSettings}
-          onOpenAiSettings={() => setAiSettingsOpen(true)}
+          onOpenAiSettings={() => setSettingsDrawerTab('ai')}
           onClose={() => setStudyOverlay(null)}
         />
-        {aiSettingsOpen && (
-          <AiSettingsModal
-            onClose={() => setAiSettingsOpen(false)}
+        {settingsDrawerTab && (
+          <SettingsDrawerModal
+            initialTab={settingsDrawerTab}
+            deckCount={decks?.length ?? 0}
+            conceptCount={allConcepts?.length ?? 0}
+            theme={theme}
+            muted={muted}
+            onToggleTheme={() =>
+              setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+            }
+            onToggleMute={handleToggleMute}
+            onClose={() => setSettingsDrawerTab(null)}
+            onSyncStatusChange={(signedIn) => setCloudSignedIn(signedIn)}
             onKeyStatusChange={(present) => setAiKeySaved(present)}
+            onOpenImportedDeck={(deckId) => {
+              setSettingsDrawerTab(null)
+              setStudyOverlay(null)
+              setActiveTab('decks')
+              setSelectedDeckId(deckId)
+            }}
           />
         )}
       </div>
     )
   }
 
+  const hasAccountStatus = cloudSignedIn || aiKeySaved
+
   return (
     <div className="bg-paper-grain purin-shell">
       <StationeryBackdrop />
 
-      {/* Fixed 56px Top Chrome (CLS = 0) */}
-      <header className="purin-top-chrome">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-2)',
-            minWidth: 0,
-          }}
-        >
-          <PurinBrandMark size={32} />
-          <span
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-lg)',
-              letterSpacing: '-0.01em',
-              color: 'var(--ink-primary)',
-              whiteSpace: 'nowrap',
-            }}
+      {/* Consolidated 3-Zone Top Chrome (max-width: 1080px, CLS = 0) */}
+      <header className="purin-top-chrome purin-top-chrome--main">
+        <div className="purin-header-left">
+          <button
+            type="button"
+            className="purin-brand-btn"
+            onClick={() => handleSelectTab('decks')}
+            aria-label="Purin Study home"
           >
-            Purin Study
-          </span>
+            <PurinBrandMark size={32} />
+            <span className="purin-brand-title">Purin Study</span>
+          </button>
         </div>
 
-        {/* Desktop 2-Tab Navigation: Decks | Stats */}
+        {/* Center: Desktop 2-Tab Segmented Switcher (Decks | Stats) */}
         <nav
-          className="folder-tabs purin-desktop-nav"
+          className="folder-tabs purin-desktop-nav purin-header-center"
           aria-label="Primary navigation"
         >
           {NAV_ITEMS.map((item) => (
@@ -538,73 +547,31 @@ function App() {
           ))}
         </nav>
 
-        {/* Right Controls: Backup/Sync Pill + AI Key Pill + Audio Mute + Day/Night Theme */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-2)',
-          }}
-        >
+        {/* Right: Single Tactile Settings / Account Trigger */}
+        <div className="purin-header-right">
           <button
             type="button"
-            className="ai-key-pill sync-pill--header"
-            data-connected={cloudSignedIn ? 'true' : 'false'}
-            onClick={() => setBackupSyncOpen(true)}
-            aria-label="Open Backup and Cloud Sync"
+            className="settings-trigger-btn"
+            onClick={() => {
+              triggerHaptic('light')
+              setSettingsDrawerTab('share')
+            }}
+            aria-label="Open Settings and Account"
             title={
-              cloudSignedIn
-                ? 'Firebase Cloud Sync active'
-                : 'Backup JSON or configure optional Firebase Sync'
+              cloudSignedIn && aiKeySaved
+                ? 'Settings (Cloud Sync & AI Key active)'
+                : cloudSignedIn
+                  ? 'Settings (Cloud Sync active)'
+                  : aiKeySaved
+                    ? 'Settings (AI Key configured)'
+                    : 'Settings, Backup & Account'
             }
           >
-            <CloudSyncIcon size={15} />
-            <span>
-              <span className="sync-pill-prefix">Backup / </span>Sync
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="ai-key-pill ai-key-pill--header"
-            data-connected={aiKeySaved ? 'true' : 'false'}
-            onClick={() => setAiSettingsOpen(true)}
-            aria-label="Open AI Key settings"
-            title={
-              aiKeySaved
-                ? 'AI Key configured (Free Tier)'
-                : 'Add your free Google AI Studio key'
-            }
-          >
-            <SparklesIcon size={14} />
-            <span>
-              AI<span className="ai-key-pill-suffix"> Key</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={handleToggleMute}
-            aria-label={muted ? 'Unmute study chimes' : 'Mute study chimes'}
-            aria-pressed={muted}
-            title={muted ? 'Sound Muted' : 'Sound On'}
-          >
-            {muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() =>
-              setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
-            }
-            aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
-            title={
-              theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'
-            }
-          >
-            {theme === 'light' ? <MoonIcon /> : <SunIcon />}
+            <SettingsIcon size={18} />
+            <span className="settings-trigger-label">Settings</span>
+            {hasAccountStatus && (
+              <span className="settings-status-dot" aria-hidden="true" />
+            )}
           </button>
         </div>
       </header>
@@ -628,8 +595,8 @@ function App() {
             onStudyNow={(mode, focusConceptId) =>
               handleLaunchDeckStudy(selectedDeck.id, mode, focusConceptId)
             }
-            onOpenAiSettings={() => setAiSettingsOpen(true)}
-            onOpenBackupSync={() => setBackupSyncOpen(true)}
+            onOpenAiSettings={() => setSettingsDrawerTab('ai')}
+            onOpenBackupSync={() => setSettingsDrawerTab('cloud')}
           />
         ) : (
           <StudyHub
@@ -666,21 +633,22 @@ function App() {
         ))}
       </nav>
 
-      {aiSettingsOpen && (
-        <AiSettingsModal
-          onClose={() => setAiSettingsOpen(false)}
-          onKeyStatusChange={(present) => setAiKeySaved(present)}
-        />
-      )}
-
-      {backupSyncOpen && (
-        <BackupSyncModal
+      {settingsDrawerTab && (
+        <SettingsDrawerModal
+          initialTab={settingsDrawerTab}
           deckCount={decks?.length ?? 0}
           conceptCount={allConcepts?.length ?? 0}
-          onClose={() => setBackupSyncOpen(false)}
+          theme={theme}
+          muted={muted}
+          onToggleTheme={() =>
+            setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+          }
+          onToggleMute={handleToggleMute}
+          onClose={() => setSettingsDrawerTab(null)}
           onSyncStatusChange={(signedIn) => setCloudSignedIn(signedIn)}
+          onKeyStatusChange={(present) => setAiKeySaved(present)}
           onOpenImportedDeck={(deckId) => {
-            setBackupSyncOpen(false)
+            setSettingsDrawerTab(null)
             setActiveTab('decks')
             setSelectedDeckId(deckId)
           }}
@@ -812,11 +780,11 @@ function App() {
                       className="btn-pudding"
                       onClick={() => {
                         setDeepLinkImport(null)
-                        setBackupSyncOpen(true)
+                        setSettingsDrawerTab('cloud')
                       }}
                     >
                       <CloudSyncIcon size={16} />
-                      <span>Open Backup / Sync</span>
+                      <span>Open Cloud Sync</span>
                     </button>
                   )}
                 </div>

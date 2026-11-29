@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Concept, Deck, TestMode } from '../db/schema'
+import type { CardFormat, Concept, Deck, TestMode } from '../db/schema'
 import {
   deleteAllConceptsInDeck,
   deleteConcept,
@@ -10,7 +10,6 @@ import {
 import {
   DEFAULT_TEST_MODE,
   filterImageConcepts,
-  getCardFormatMeta,
   getTestModeMeta,
   MASTERY_STABILITY_DAYS,
   TEST_MODES,
@@ -30,6 +29,7 @@ import {
   PlusIcon,
   QaModeIcon,
   ResetIcon,
+  SearchIcon,
   SettingsIcon,
   ShareIcon,
   SleepingPurinMuffin,
@@ -47,6 +47,45 @@ import { QuizSettingsModal } from './QuizSettingsModal'
 import { ShareDeckModal } from './ShareDeckModal'
 
 type ConfirmDialogAction = 'delete_deck' | 'clear_cards' | 'reset_progress'
+
+function getFormatBadgeLabel(format?: CardFormat): string {
+  switch (format) {
+    case 'mcq':
+      return 'MCQ'
+    case 'true_false':
+      return 'True/False'
+    case 'cloze':
+      return 'Cloze'
+    case 'match':
+      return 'Match'
+    case 'order':
+      return 'Order'
+    case 'image':
+      return 'Image'
+    case 'qa':
+    default:
+      return 'Q&A'
+  }
+}
+
+function getShortModeLabel(mode: TestMode): string {
+  switch (mode) {
+    case 'qa':
+      return 'Q&A'
+    case 'mcq':
+      return 'MCQ'
+    case 'fill_blanks':
+      return 'Fill Blanks'
+    case 'match_pairs':
+      return 'Match'
+    case 'true_false':
+      return 'True/False'
+    case 'order_items':
+      return 'Order'
+    case 'image_question':
+      return 'Image'
+  }
+}
 
 function renderTestModeIcon(mode: TestMode, size = 16) {
   switch (mode) {
@@ -98,6 +137,7 @@ export function DeckDetailView({
   const [showShareModal, setShowShareModal] = useState(false)
   const [exportFeedback, setExportFeedback] = useState<string | null>(null)
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
 
   // Deck Management state
   const [isRenaming, setIsRenaming] = useState(false)
@@ -184,6 +224,19 @@ export function DeckDetailView({
       ? DEFAULT_TEST_MODE
       : selectedMode
   const activeModeMeta = getTestModeMeta(effectiveSelectedMode)
+  const showSearch = concepts.length >= 6
+
+  const filteredConcepts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return concepts
+    return concepts.filter((c) => {
+      if (c.questionPrompt.toLowerCase().includes(q)) return true
+      if (c.idealAnswer.toLowerCase().includes(q)) return true
+      if (c.coreTerm && c.coreTerm.toLowerCase().includes(q)) return true
+      if (c.tags && c.tags.some((t) => t.toLowerCase().includes(q))) return true
+      return false
+    })
+  }, [concepts, searchQuery])
 
   const handleStartRename = () => {
     setDeckMenuOpen(false)
@@ -572,19 +625,11 @@ export function DeckDetailView({
           </div>
         </div>
 
-        {/* Primary Action Row: Study Now + Gizmo Mode Dropdown + Add Cards */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 'var(--space-3)',
-          }}
-        >
+        {/* Proportional 44px Action Row: Study Now + Mode + Settings + Teach-Back + Add Cards */}
+        <div className="deck-action-toolbar">
           <button
             type="button"
-            className="btn-pudding"
-            style={{ flex: '1 1 180px' }}
+            className="btn-pudding deck-study-cta"
             disabled={stats.totalCount === 0}
             onClick={() => onStudyNow(effectiveSelectedMode)}
           >
@@ -593,46 +638,25 @@ export function DeckDetailView({
               {stats.totalCount === 0
                 ? 'Study Now'
                 : quizSettings.cardScope === 'due'
-                  ? `Study Now (${stats.dueCount} due)`
+                  ? `Study Now (${stats.dueCount})`
                   : quizSettings.cardScope === 'shuffle_all'
-                    ? `Study Now (Shuffle ${stats.totalCount})`
+                    ? `Study Now (${stats.totalCount})`
                     : `Study Now (${stats.totalCount})`}
             </span>
           </button>
 
-          {/* Tactile Quiz Settings (Gear) Button */}
-          <button
-            type="button"
-            className="btn-icon"
-            style={{
-              width: 'var(--tap-target-min)',
-              height: 'var(--tap-target-min)',
-              minWidth: 'var(--tap-target-min)',
-              borderRadius: 'var(--radius-md)',
-            }}
-            aria-label="Quiz settings"
-            title="Quiz settings"
-            onClick={() => {
-              setModeMenuOpen(false)
-              setDeckMenuOpen(false)
-              setSettingsOpen(true)
-            }}
-          >
-            <SettingsIcon size={20} />
-          </button>
-
-          {/* Compact Gizmo-Style Test Mode Dropdown */}
+          {/* Compact Mode Dropdown */}
           <div
-            className="mode-switcher-wrap mode-switcher-wrap--toolbar"
+            className="mode-switcher-wrap deck-mode-wrap"
             data-open={modeMenuOpen ? 'true' : 'false'}
             ref={modeMenuRef}
           >
             <button
               type="button"
-              className="mode-switcher-pill mode-switcher-pill--toolbar"
-              style={{ width: '100%' }}
+              className="mode-switcher-pill deck-toolbar-btn deck-mode-trigger"
               aria-haspopup="menu"
               aria-expanded={modeMenuOpen}
+              title={`Test mode: ${activeModeMeta.label}`}
               onClick={() => setModeMenuOpen((v) => !v)}
             >
               <span
@@ -649,9 +673,9 @@ export function DeckDetailView({
                 <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>
                   Mode:
                 </span>
-                <span>{activeModeMeta.label}</span>
+                <span>{getShortModeLabel(effectiveSelectedMode)}</span>
               </span>
-              <ChevronDownIcon size={16} />
+              <ChevronDownIcon size={15} />
             </button>
 
             {modeMenuOpen && (
@@ -663,7 +687,7 @@ export function DeckDetailView({
                   onClick={() => setModeMenuOpen(false)}
                 />
                 <div
-                  className="mode-switcher-menu mode-switcher-menu--match-trigger anim-pop-in"
+                  className="mode-switcher-menu anim-pop-in"
                   role="menu"
                   aria-label="Choose study test mode"
                 >
@@ -754,10 +778,24 @@ export function DeckDetailView({
             )}
           </div>
 
+          {/* Tactile Quiz Settings (Gear) Icon Button */}
           <button
             type="button"
-            className="btn-stationery"
-            style={{ flex: '0 1 auto' }}
+            className="btn-icon deck-toolbar-gear"
+            aria-label="Quiz settings"
+            title="Quiz settings"
+            onClick={() => {
+              setModeMenuOpen(false)
+              setDeckMenuOpen(false)
+              setSettingsOpen(true)
+            }}
+          >
+            <SettingsIcon size={19} />
+          </button>
+
+          <button
+            type="button"
+            className="btn-stationery deck-toolbar-btn"
             disabled={stats.totalCount === 0}
             onClick={() => {
               setModeMenuOpen(false)
@@ -771,11 +809,10 @@ export function DeckDetailView({
 
           <button
             type="button"
-            className="btn-stationery"
-            style={{ flex: '0 1 auto' }}
+            className="btn-stationery deck-toolbar-btn"
             onClick={() => setShowAddCards(true)}
           >
-            <PlusIcon size={18} />
+            <PlusIcon size={17} />
             <span>Add Cards</span>
           </button>
         </div>
@@ -797,7 +834,7 @@ export function DeckDetailView({
         )}
       </section>
 
-      {/* Full Card List */}
+      {/* Full Card List + Live Search */}
       <section
         aria-label="Deck cards"
         style={{
@@ -806,28 +843,64 @@ export function DeckDetailView({
           gap: 'var(--space-3)',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '0 var(--space-1)',
-          }}
-        >
-          <h2
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-lg)',
-            }}
-          >
-            Cards ({concepts.length})
-          </h2>
-          {stats.masteredCount > 0 && (
-            <span className="pill-matcha">{stats.masteredCount} mastered</span>
+        <div className="deck-cards-header">
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-lg)',
+              }}
+            >
+              Cards ({concepts.length})
+            </h2>
+            {stats.masteredCount > 0 && (
+              <span className="pill-matcha">{stats.masteredCount} mastered</span>
+            )}
+          </div>
+
+          {showSearch && (
+            <div className="card-search-wrap">
+              <span className="card-search-icon" aria-hidden="true">
+                <SearchIcon size={16} />
+              </span>
+              <input
+                type="search"
+                className="input-stationery card-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search cards..."
+                aria-label="Search cards in this deck"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="card-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  title="Clear search"
+                >
+                  <CloseIcon size={14} />
+                </button>
+              )}
+            </div>
           )}
         </div>
+
+        {searchQuery.trim() && (
+          <div
+            style={{
+              fontSize: 'var(--text-xs)',
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--ink-secondary)',
+              padding: '0 var(--space-1)',
+            }}
+          >
+            Showing {filteredConcepts.length} of {concepts.length}{' '}
+            {concepts.length === 1 ? 'card' : 'cards'}
+          </div>
+        )}
 
         {concepts.length === 0 ? (
           <div
@@ -852,8 +925,38 @@ export function DeckDetailView({
               }}
             >
               No cards in this deck yet. Use <strong>+ Add Cards</strong> above
-              to create your first question, highlight notes, or paste a batch!
+              to add your first question or import a reviewer.
             </p>
+          </div>
+        ) : filteredConcepts.length === 0 ? (
+          <div
+            className="surface-panel anim-pop-in"
+            style={{
+              padding: 'var(--space-6)',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 'var(--space-3)',
+            }}
+          >
+            <p
+              style={{
+                margin: 0,
+                fontSize: 'var(--text-sm)',
+                color: 'var(--ink-secondary)',
+              }}
+            >
+              No cards match <strong>&ldquo;{searchQuery.trim()}&rdquo;</strong>.
+            </p>
+            <button
+              type="button"
+              className="btn-stationery"
+              style={{ minHeight: '40px' }}
+              onClick={() => setSearchQuery('')}
+            >
+              Clear Search
+            </button>
           </div>
         ) : (
           <div
@@ -863,12 +966,9 @@ export function DeckDetailView({
               gap: 'var(--space-2)',
             }}
           >
-            {concepts.map((concept) => {
+            {filteredConcepts.map((concept) => {
               const isMastered = concept.stability >= MASTERY_STABILITY_DAYS
-              const formatMeta =
-                concept.cardFormat && concept.cardFormat !== 'qa'
-                  ? getCardFormatMeta(concept.cardFormat)
-                  : null
+              const formatBadge = getFormatBadgeLabel(concept.cardFormat)
 
               return (
                 <article key={concept.id} className="card-list-row">
@@ -881,16 +981,22 @@ export function DeckDetailView({
                   )}
 
                   <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                    {formatMeta && (
-                      <div style={{ marginBottom: '4px' }}>
-                        <span
-                          className="pill-caramel"
-                          style={{ padding: '1px 8px', fontSize: '0.68rem' }}
-                        >
-                          {formatMeta.shortLabel}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '6px',
+                        marginBottom: '4px',
+                      }}
+                    >
+                      <span className="card-format-badge">{formatBadge}</span>
+                      {concept.tags?.slice(0, 2).map((tag) => (
+                        <span key={tag} className="card-tag-micro">
+                          {tag}
                         </span>
-                      </div>
-                    )}
+                      ))}
+                    </div>
                     <div
                       style={{
                         fontWeight: 700,
@@ -901,14 +1007,7 @@ export function DeckDetailView({
                     >
                       {concept.questionPrompt}
                     </div>
-                    <div
-                      style={{
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--ink-secondary)',
-                        marginTop: '4px',
-                        lineHeight: 'var(--leading-snug)',
-                      }}
-                    >
+                    <div className="card-list-answer-clamp">
                       {concept.idealAnswer}
                     </div>
                   </div>
