@@ -2,15 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Concept, Deck, ReviewLog } from '../db/schema'
 import { deleteDeckCascade } from '../db/dexie'
 import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
-import {
-  BOSS_ROUND_MAX_QUESTIONS,
-  BOSS_ROUND_MIN_LIBRARY_CARDS,
-  countWeakSpotConcepts,
-} from '../ai'
 import { triggerHaptic } from '../platform'
 import {
   BeretStamp,
-  CrownIcon,
   PeekingPurinHead,
   PeekingPurinPaws,
   PlusIcon,
@@ -27,8 +21,7 @@ interface StudyHubProps {
   allConcepts: Concept[]
   reviewLogs: ReviewLog[]
   onOpenDeck: (deckId: string) => void
-  onReviewDueCards: () => void
-  onStartBossRound: () => void
+  onReviewDueCards: (subjectFilter?: string) => void
   onOpenNewDeck: () => void
 }
 
@@ -77,10 +70,10 @@ export function StudyHub({
   reviewLogs,
   onOpenDeck,
   onReviewDueCards,
-  onStartBossRound,
   onOpenNewDeck,
 }: StudyHubProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [deckToDelete, setDeckToDelete] = useState<Deck | null>(null)
   const [deletingDeck, setDeletingDeck] = useState(false)
 
@@ -194,13 +187,37 @@ export function StudyHub({
           ? 'streak'
           : 'focused'
 
-  const bossRoundEligible = allConcepts.length >= BOSS_ROUND_MIN_LIBRARY_CARDS
-  const weakSpotTotal = useMemo(
-    () => countWeakSpotConcepts(allConcepts),
-    [allConcepts],
-  )
-  const bossTargetCount = Math.min(allConcepts.length, BOSS_ROUND_MAX_QUESTIONS)
-  const targetedWeakSpots = Math.min(weakSpotTotal, bossTargetCount)
+  const distinctSubjects = useMemo(() => {
+    const set = new Set<string>()
+    for (const deck of decks) {
+      const tag = deck.subjectTag.trim()
+      if (tag) set.add(tag)
+    }
+    return Array.from(set).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+    )
+  }, [decks])
+
+  const showSubjectFilters = distinctSubjects.length >= 2
+  const activeSubject =
+    showSubjectFilters &&
+    selectedSubject !== null &&
+    distinctSubjects.includes(selectedSubject)
+      ? selectedSubject
+      : null
+
+  const visibleDecks = useMemo(() => {
+    if (!activeSubject) return decks
+    return decks.filter((d) => d.subjectTag.trim() === activeSubject)
+  }, [activeSubject, decks])
+
+  const scopedDue = useMemo(() => {
+    if (!activeSubject) return totalDue
+    return visibleDecks.reduce(
+      (sum, deck) => sum + (deckStatsMap.get(deck.id)?.dueCount ?? 0),
+      0,
+    )
+  }, [activeSubject, deckStatsMap, totalDue, visibleDecks])
 
   return (
     <main
@@ -244,14 +261,23 @@ export function StudyHub({
             />
           </div>
 
-          {totalDue > 0 && (
+          {scopedDue > 0 && (
             <button
               type="button"
               className="btn-pudding daily-review-cta"
-              onClick={() => onReviewDueCards()}
+              title={
+                activeSubject
+                  ? `Review due cards in ${activeSubject}`
+                  : 'Review due cards'
+              }
+              onClick={() => onReviewDueCards(activeSubject ?? undefined)}
             >
               <StudyIcon size={17} />
-              <span>Review Due ({totalDue})</span>
+              <span>
+                {activeSubject
+                  ? `Review ${activeSubject} (${scopedDue})`
+                  : `Review Due (${scopedDue})`}
+              </span>
             </button>
           )}
         </section>
@@ -270,7 +296,7 @@ export function StudyHub({
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <h1 className="hub-section-title">Your Decks</h1>
             {decks.length > 0 && (
-              <span className="pill-caramel">{decks.length}</span>
+              <span className="pill-caramel">{visibleDecks.length}</span>
             )}
           </div>
 
@@ -286,6 +312,48 @@ export function StudyHub({
             <span>New Deck</span>
           </button>
         </div>
+
+        {/* Home Subject Filter Pills (shown strictly when >= 2 distinct subjects exist) */}
+        {showSubjectFilters && (
+          <div
+            className="filter-pill-row filter-pill-row--scroll"
+            role="tablist"
+            aria-label="Filter decks by subject"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubject === null}
+              className="filter-pill"
+              data-active={activeSubject === null ? 'true' : 'false'}
+              onClick={() => {
+                triggerHaptic('light')
+                setSelectedSubject(null)
+              }}
+            >
+              <span>All</span>
+            </button>
+            {distinctSubjects.map((subject) => {
+              const isSelected = activeSubject === subject
+              return (
+                <button
+                  key={subject}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className="filter-pill"
+                  data-active={isSelected ? 'true' : 'false'}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setSelectedSubject(isSelected ? null : subject)
+                  }}
+                >
+                  <span>{subject}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {decks.length === 0 ? (
           <div
@@ -333,7 +401,7 @@ export function StudyHub({
           </div>
         ) : (
           <div className="deck-folder-grid">
-            {decks.map((deck) => {
+            {visibleDecks.map((deck) => {
               const stats = deckStatsMap.get(deck.id) ?? {
                 totalCount: 0,
                 dueCount: 0,
@@ -483,40 +551,6 @@ export function StudyHub({
           </div>
         )}
       </section>
-
-      {/* Mobile/Tablet Slim 1-Line Boss Round Strip (hidden on desktop >= 1024px; lives in left sidebar) */}
-      {bossRoundEligible && (
-        <section
-          className="surface-panel boss-round-mobile-strip anim-pop-in"
-          aria-label="Weekly Boss Round"
-        >
-          <div className="boss-round-mobile-leading">
-            <CrownIcon size={17} />
-            <span className="boss-round-mobile-title">Boss Round</span>
-            {targetedWeakSpots > 0 ? (
-              <span className="pill-apricot">
-                {targetedWeakSpots} weak
-              </span>
-            ) : (
-              <span className="pill-caramel">
-                {bossTargetCount} cards
-              </span>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className="btn-stationery"
-            style={{ minHeight: '36px', padding: '0 14px', fontSize: 'var(--text-xs)', flexShrink: 0 }}
-            onClick={() => {
-              triggerHaptic('medium')
-              onStartBossRound()
-            }}
-          >
-            <span>Start</span>
-          </button>
-        </section>
-      )}
 
       {/* Quick Delete Deck Confirmation Dialog */}
       {deckToDelete && (

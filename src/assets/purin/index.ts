@@ -34,7 +34,6 @@ export {
   DownloadIcon,
   CloudSyncIcon,
   TeachBackIcon,
-  CrownIcon,
   ShareIcon,
   LinkIcon,
   SearchIcon,

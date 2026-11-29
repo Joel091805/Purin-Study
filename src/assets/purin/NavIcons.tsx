@@ -280,15 +280,6 @@ export function TeachBackIcon({ size = 18 }: IconProps) {
   )
 }
 
-export function CrownIcon({ size = 18 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>
-      <path d="M4 17.5L5.5 8l4.5 4 2-6 2 6 4.5-4 1.5 9.5H4Z" />
-      <path d="M5 20.5h14" />
-    </svg>
-  )
-}
-
 export function ShareIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...commonProps}>

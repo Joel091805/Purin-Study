@@ -1205,107 +1205,104 @@ export function PolymorphicCardForm({
           </>
         )}
 
-        {/* Unified Card Footer: Format Dropdown (bottom-left) + Clear Draft Trash (bottom-right) */}
+        {/* Integrated Card Footer Bar: Left (Format + Ghost Clear) · Right (Cancel + Tier 1 Save) */}
         <div
           className={`unified-card-footer${formatMenuOpen ? ' dropdown-elevated' : ''}`}
         >
-          <div
-            className="mode-switcher-wrap"
-            data-open={formatMenuOpen ? 'true' : 'false'}
-            ref={formatMenuRef}
-          >
+          <div className="unified-card-footer-left">
+            <div
+              className="mode-switcher-wrap"
+              data-open={formatMenuOpen ? 'true' : 'false'}
+              ref={formatMenuRef}
+            >
+              <button
+                type="button"
+                className="mode-switcher-pill"
+                aria-haspopup="menu"
+                aria-expanded={formatMenuOpen}
+                aria-label={`Card format: ${activeFormatMeta.shortLabel}`}
+                onClick={() => setFormatMenuOpen((v) => !v)}
+              >
+                <span>{activeFormatMeta.shortLabel}</span>
+                <ChevronDownIcon size={14} />
+              </button>
+
+              {formatMenuOpen && (
+                <>
+                  <button
+                    type="button"
+                    className="mode-switcher-backdrop"
+                    aria-label="Close card format menu"
+                    onClick={() => setFormatMenuOpen(false)}
+                  />
+                  <div
+                    className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
+                    role="menu"
+                    aria-label="Select card format"
+                  >
+                    <div className="mode-switcher-sheet-title" aria-hidden="true">
+                      Card Format
+                    </div>
+                    <div className="mode-switcher-list">
+                      {CARD_FORMATS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={cardFormat === item.id}
+                          className="mode-switcher-item"
+                          data-active={cardFormat === item.id ? 'true' : 'false'}
+                          onClick={() => handleChooseFormat(item.id)}
+                        >
+                          <span>{item.label}</span>
+                          {cardFormat === item.id && <CheckIcon size={14} />}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
             <button
               type="button"
-              className="mode-switcher-pill"
-              aria-haspopup="menu"
-              aria-expanded={formatMenuOpen}
-              aria-label={`Card format: ${activeFormatMeta.shortLabel}`}
-              onClick={() => setFormatMenuOpen((v) => !v)}
+              className="btn-icon--ghost"
+              disabled={!hasDraft}
+              onClick={resetDraft}
+              aria-label="Clear card draft"
+              title="Clear draft"
             >
-              <span>{activeFormatMeta.shortLabel}</span>
-              <ChevronDownIcon size={14} />
+              <TrashIcon size={16} />
             </button>
-
-            {formatMenuOpen && (
-              <>
-                <button
-                  type="button"
-                  className="mode-switcher-backdrop"
-                  aria-label="Close card format menu"
-                  onClick={() => setFormatMenuOpen(false)}
-                />
-                <div
-                  className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
-                  role="menu"
-                  aria-label="Select card format"
-                >
-                  <div className="mode-switcher-sheet-title" aria-hidden="true">
-                    Card Format
-                  </div>
-                  <div className="mode-switcher-list">
-                    {CARD_FORMATS.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={cardFormat === item.id}
-                        className="mode-switcher-item"
-                        data-active={cardFormat === item.id ? 'true' : 'false'}
-                        onClick={() => handleChooseFormat(item.id)}
-                      >
-                        <span>{item.label}</span>
-                        {cardFormat === item.id && <CheckIcon size={14} />}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
           </div>
 
-          <button
-            type="button"
-            className="btn-icon"
-            style={{ width: '36px', height: '36px', minWidth: '36px' }}
-            disabled={!hasDraft}
-            onClick={resetDraft}
-            aria-label="Clear card draft"
-            title="Clear draft"
-          >
-            <TrashIcon size={16} />
-          </button>
+          <div className="unified-card-footer-right">
+            {onCancel && (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ minHeight: '40px' }}
+                onClick={onCancel}
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-pudding unified-card-save-btn"
+              disabled={!canSubmit}
+              onClick={() => void handleSubmit()}
+            >
+              {submitIcon === 'check' ? (
+                <CheckIcon size={17} />
+              ) : (
+                <PlusIcon size={17} />
+              )}
+              <span>{submitLabel}</span>
+              <span className="keycap">Ctrl+↵</span>
+            </button>
+          </div>
         </div>
-      </div>
-
-      {/* Primary Action Row Below Unified Card */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          gap: 'var(--space-3)',
-        }}
-      >
-        {onCancel && (
-          <button type="button" className="btn-ghost" onClick={onCancel}>
-            Cancel
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn-pudding"
-          disabled={!canSubmit}
-          onClick={() => void handleSubmit()}
-        >
-          {submitIcon === 'check' ? (
-            <CheckIcon size={18} />
-          ) : (
-            <PlusIcon size={18} />
-          )}
-          <span>{submitLabel}</span>
-          <span className="keycap">Ctrl+↵</span>
-        </button>
       </div>
 
       {aiSettingsOpen && (

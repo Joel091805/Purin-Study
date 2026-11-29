@@ -30,7 +30,8 @@ import {
   type ThemeMode,
 } from './platform'
 import { ActiveRecallStage } from './components/ActiveRecallStage'
-import { BossRoundStage } from './components/BossRoundStage'
+import { AddCardsWorkspace, type AddCardTab } from './components/AddCardsWorkspace'
+import { DailyReviewModal } from './components/DailyReviewModal'
 import { DeckDetailView } from './components/DeckDetailView'
 import { NewDeckModal } from './components/NewDeckModal'
 import { PurinIntroSplash } from './components/PurinIntroSplash'
@@ -41,11 +42,10 @@ import {
 import { StationeryBackdrop } from './components/StationeryBackdrop'
 import { StudyHub } from './components/StudyHub'
 import { StatsView } from './components/StatsView'
-import { BOSS_ROUND_MIN_LIBRARY_CARDS, hasApiKey } from './ai'
+import { hasApiKey } from './ai'
 import {
   CloseIcon,
   CloudSyncIcon,
-  CrownIcon,
   DecksIcon,
   DownloadIcon,
   MoonIcon,
@@ -73,9 +73,16 @@ type StudyOverlaySession =
       deckId: string
       testMode: TestMode
       focusConceptId?: string
+      filterTag?: string
       sessionKey: number
     }
-  | { kind: 'daily'; testMode: TestMode; sessionKey: number }
+  | {
+      kind: 'daily'
+      conceptIds: string[]
+      sessionTitle: string
+      testMode: TestMode
+      sessionKey: number
+    }
 
 const NAV_ITEMS: ReadonlyArray<{
   id: ActiveTab
@@ -102,6 +109,13 @@ function App() {
   )
   const [activeTab, setActiveTab] = useState<ActiveTab>('decks')
   const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null)
+  const [addCardsSession, setAddCardsSession] = useState<{
+    deckId: string
+    initialTab: AddCardTab
+  } | null>(null)
+  const [deckTestModes, setDeckTestModes] = useState<Record<string, TestMode>>(
+    {},
+  )
   const [studyOverlay, setStudyOverlay] = useState<StudyOverlaySession | null>(
     null,
   )
@@ -110,7 +124,7 @@ function App() {
     useState<SettingsDrawerTab | null>(null)
   const [aiKeySaved, setAiKeySaved] = useState<boolean>(() => hasApiKey())
   const [cloudSignedIn, setCloudSignedIn] = useState(false)
-  const [bossRoundOpen, setBossRoundOpen] = useState(false)
+  const [dailyReviewPickerOpen, setDailyReviewPickerOpen] = useState(false)
   const [showNewDeckModal, setShowNewDeckModal] = useState(false)
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
   const [initialShareParam] = useState<string | null>(() => {
@@ -284,9 +298,6 @@ function App() {
     return { totalDue: dueSum, dueByDeckId: map }
   }, [allConcepts, nowMs])
 
-  const bossRoundEligible =
-    (allConcepts?.length ?? 0) >= BOSS_ROUND_MIN_LIBRARY_CARDS
-
   const overlayTarget = useMemo<{
     key: string
     deck: Deck
@@ -299,20 +310,30 @@ function App() {
     if (studyOverlay.kind === 'deck') {
       const deck = decks.find((d) => d.id === studyOverlay.deckId)
       if (!deck) return null
+      const deckConcepts = allConcepts.filter((c) => c.deckId === deck.id)
+      const scopedConcepts = studyOverlay.filterTag
+        ? deckConcepts.filter((c) =>
+            (c.tags ?? []).some((t) => t.trim() === studyOverlay.filterTag),
+          )
+        : deckConcepts
+      const sessionDeck: Deck = studyOverlay.filterTag
+        ? { ...deck, title: `${deck.title} · ${studyOverlay.filterTag}` }
+        : deck
       return {
-        key: `deck_${deck.id}_${studyOverlay.focusConceptId ?? 'all'}_${studyOverlay.sessionKey}`,
-        deck,
-        concepts: allConcepts.filter((c) => c.deckId === deck.id),
+        key: `deck_${deck.id}_${studyOverlay.filterTag ?? 'all'}_${studyOverlay.focusConceptId ?? 'none'}_${studyOverlay.sessionKey}`,
+        deck: sessionDeck,
+        concepts: scopedConcepts,
         testMode: studyOverlay.testMode,
         focusConceptId: studyOverlay.focusConceptId,
       }
     }
 
-    // Daily Review across all due cards
+    // Scoped Daily Review across strictly selected due cards
+    const conceptIdSet = new Set(studyOverlay.conceptIds)
     const dailyDeck: Deck = {
       id: 'deck_daily_review',
-      title: 'Daily Review',
-      subjectTag: 'All Decks',
+      title: studyOverlay.sessionTitle,
+      subjectTag: 'Daily Review',
       colorAccent: '#F6C445',
       createdAt: 0,
       updatedAt: 0,
@@ -320,7 +341,7 @@ function App() {
     return {
       key: `daily_${studyOverlay.sessionKey}`,
       deck: dailyDeck,
-      concepts: allConcepts,
+      concepts: allConcepts.filter((c) => conceptIdSet.has(c.id)),
       testMode: studyOverlay.testMode,
     }
   }, [allConcepts, decks, studyOverlay])
@@ -337,6 +358,7 @@ function App() {
 
   const handleSelectTab = (tab: ActiveTab) => {
     triggerHaptic('light')
+    setAddCardsSession(null)
     setActiveTab(tab)
     if (tab === 'decks') {
       setSelectedDeckId(null)
@@ -347,6 +369,7 @@ function App() {
     deckId: string,
     testMode: TestMode = DEFAULT_TEST_MODE,
     focusConceptId?: string,
+    filterTag?: string,
   ) => {
     triggerHaptic('medium')
     setStudyOverlay({
@@ -354,24 +377,78 @@ function App() {
       deckId,
       testMode: sanitizeTestMode(testMode),
       focusConceptId,
+      filterTag,
       sessionKey: Date.now(),
     })
   }
 
-  const handleLaunchDailyReview = (testMode: TestMode = DEFAULT_TEST_MODE) => {
+  const handleLaunchScopedDailyReview = (
+    deckIds: string[],
+    sessionTitle: string,
+    testMode: TestMode = DEFAULT_TEST_MODE,
+  ) => {
+    const now = Date.now()
+    const deckIdSet = new Set(deckIds)
+    const dueConceptIds = (allConcepts ?? [])
+      .filter((c) => deckIdSet.has(c.deckId) && c.due <= now)
+      .map((c) => c.id)
+
+    if (dueConceptIds.length === 0) return
+
     triggerHaptic('medium')
+    setDailyReviewPickerOpen(false)
     setStudyOverlay({
       kind: 'daily',
+      conceptIds: dueConceptIds,
+      sessionTitle,
       testMode: sanitizeTestMode(testMode),
-      sessionKey: Date.now(),
+      sessionKey: now,
     })
+  }
+
+  const handleRequestDailyReview = (subjectFilter?: string) => {
+    if (!decks || !allConcepts) return
+    const now = Date.now()
+    const freshDueMap = new Map<string, number>()
+    for (const c of allConcepts) {
+      if (c.due <= now) {
+        freshDueMap.set(c.deckId, (freshDueMap.get(c.deckId) ?? 0) + 1)
+      }
+    }
+    setNowMs(now)
+
+    const dueDecks = decks.filter((d) => (freshDueMap.get(d.id) ?? 0) > 0)
+
+    if (subjectFilter) {
+      const subjectDueDecks = dueDecks.filter(
+        (d) => d.subjectTag.trim() === subjectFilter,
+      )
+      if (subjectDueDecks.length > 0) {
+        handleLaunchScopedDailyReview(
+          subjectDueDecks.map((d) => d.id),
+          `Daily Review · ${subjectFilter}`,
+        )
+      }
+      return
+    }
+
+    if (dueDecks.length === 0) return
+
+    if (dueDecks.length === 1) {
+      const onlyDeck = dueDecks[0]
+      handleLaunchScopedDailyReview([onlyDeck.id], onlyDeck.title)
+      return
+    }
+
+    triggerHaptic('light')
+    setDailyReviewPickerOpen(true)
   }
 
   const handleStatsStartStudy = () => {
     const now = Date.now()
     const hasDue = (allConcepts ?? []).some((c) => c.due <= now)
     if (hasDue) {
-      handleLaunchDailyReview()
+      handleRequestDailyReview()
       return
     }
     const firstNonEmptyDeck = decks?.find((d) =>
@@ -403,6 +480,7 @@ function App() {
         concepts: snapshot.concepts,
       })
       setDeepLinkImport(null)
+      setAddCardsSession(null)
       setActiveTab('decks')
       setSelectedDeckId(cloned.deck.id)
     } catch (err) {
@@ -415,23 +493,6 @@ function App() {
   }
 
   const isLoading = !seedReady || !decks || !allConcepts || !reviewLogs
-
-  // Full-Screen Weekly Boss Round Overlay
-  if (bossRoundOpen && decks && allConcepts) {
-    return (
-      <BossRoundStage
-        decks={decks}
-        allConcepts={allConcepts}
-        muted={muted}
-        onToggleMute={handleToggleMute}
-        theme={theme}
-        onToggleTheme={() =>
-          setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
-        }
-        onClose={() => setBossRoundOpen(false)}
-      />
-    )
-  }
 
   // Full-Screen Study Overlay (Single-Bar Distraction-Free Stage)
   if (overlayTarget) {
@@ -526,8 +587,8 @@ function App() {
           <button
             type="button"
             className="sidebar-nav-item"
-            disabled={(allConcepts?.length ?? 0) === 0}
-            onClick={() => handleLaunchDailyReview()}
+            disabled={totalDue === 0}
+            onClick={() => handleRequestDailyReview()}
           >
             <span className="sidebar-nav-item-label">
               <StudyIcon size={17} />
@@ -537,22 +598,6 @@ function App() {
               <span className="sidebar-due-pill">{totalDue}</span>
             )}
           </button>
-
-          {bossRoundEligible && (
-            <button
-              type="button"
-              className="sidebar-nav-item"
-              onClick={() => {
-                triggerHaptic('medium')
-                setBossRoundOpen(true)
-              }}
-            >
-              <span className="sidebar-nav-item-label">
-                <CrownIcon size={17} />
-                <span>Boss Round</span>
-              </span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -601,6 +646,7 @@ function App() {
                     title={deck.title}
                     onClick={() => {
                       triggerHaptic('light')
+                      setAddCardsSession(null)
                       setActiveTab('decks')
                       setSelectedDeckId(deck.id)
                     }}
@@ -727,7 +773,16 @@ function App() {
       </header>
 
       {/* Full-Bleed Fluid Main Canvas */}
-      <div className="purin-main-canvas">
+      <div
+        className={`purin-main-canvas${
+          activeTab === 'decks' &&
+          selectedDeck &&
+          addCardsSession &&
+          addCardsSession.deckId === selectedDeck.id
+            ? ' purin-main-canvas--sheet-open'
+            : ''
+        }`}
+      >
         {isLoading ? (
           <main
             className="purin-stage"
@@ -737,26 +792,73 @@ function App() {
           </main>
         ) : activeTab === 'decks' ? (
           selectedDeck ? (
-            <DeckDetailView
-              deck={selectedDeck}
-              concepts={selectedDeckConcepts}
-              quizSettings={quizSettings}
-              onUpdateQuizSettings={handleUpdateQuizSettings}
-              onBack={() => setSelectedDeckId(null)}
-              onStudyNow={(mode, focusConceptId) =>
-                handleLaunchDeckStudy(selectedDeck.id, mode, focusConceptId)
-              }
-              onOpenAiSettings={() => setSettingsDrawerTab('ai')}
-              onOpenBackupSync={() => setSettingsDrawerTab('cloud')}
-            />
+            addCardsSession && addCardsSession.deckId === selectedDeck.id ? (
+              <AddCardsWorkspace
+                key={`${selectedDeck.id}_${addCardsSession.initialTab}`}
+                deck={selectedDeck}
+                concepts={selectedDeckConcepts}
+                initialTab={addCardsSession.initialTab}
+                initialTestMode={
+                  deckTestModes[selectedDeck.id] ?? DEFAULT_TEST_MODE
+                }
+                onSelectMode={(mode) =>
+                  setDeckTestModes((prev) => ({
+                    ...prev,
+                    [selectedDeck.id]: mode,
+                  }))
+                }
+                onClose={() => setAddCardsSession(null)}
+              />
+            ) : (
+              <DeckDetailView
+                key={selectedDeck.id}
+                deck={selectedDeck}
+                concepts={selectedDeckConcepts}
+                selectedMode={
+                  deckTestModes[selectedDeck.id] ?? DEFAULT_TEST_MODE
+                }
+                onSelectMode={(mode) =>
+                  setDeckTestModes((prev) => ({
+                    ...prev,
+                    [selectedDeck.id]: mode,
+                  }))
+                }
+                quizSettings={quizSettings}
+                onUpdateQuizSettings={handleUpdateQuizSettings}
+                onBack={() => {
+                  setAddCardsSession(null)
+                  setSelectedDeckId(null)
+                }}
+                onStudyNow={(mode, focusConceptId, filterTag) =>
+                  handleLaunchDeckStudy(
+                    selectedDeck.id,
+                    mode,
+                    focusConceptId,
+                    filterTag,
+                  )
+                }
+                onOpenAddCards={(tab = 'quick') =>
+                  setAddCardsSession({
+                    deckId: selectedDeck.id,
+                    initialTab: tab,
+                  })
+                }
+                onOpenAiSettings={() => setSettingsDrawerTab('ai')}
+                onOpenBackupSync={() => setSettingsDrawerTab('cloud')}
+              />
+            )
           ) : (
             <StudyHub
               decks={decks}
               allConcepts={allConcepts}
               reviewLogs={reviewLogs}
-              onOpenDeck={(deckId) => setSelectedDeckId(deckId)}
-              onReviewDueCards={() => handleLaunchDailyReview()}
-              onStartBossRound={() => setBossRoundOpen(true)}
+              onOpenDeck={(deckId) => {
+                setAddCardsSession(null)
+                setSelectedDeckId(deckId)
+              }}
+              onReviewDueCards={(subjectFilter) =>
+                handleRequestDailyReview(subjectFilter)
+              }
               onOpenNewDeck={() => setShowNewDeckModal(true)}
             />
           )
@@ -768,6 +870,7 @@ function App() {
             onOpenStudy={handleStatsStartStudy}
             onOpenDeck={(deckId) => {
               triggerHaptic('light')
+              setAddCardsSession(null)
               setActiveTab('decks')
               setSelectedDeckId(deckId)
             }}
@@ -796,9 +899,21 @@ function App() {
           onClose={() => setShowNewDeckModal(false)}
           onCreated={(deckId) => {
             setShowNewDeckModal(false)
+            setAddCardsSession(null)
             setActiveTab('decks')
             setSelectedDeckId(deckId)
           }}
+        />
+      )}
+
+      {dailyReviewPickerOpen && decks && (
+        <DailyReviewModal
+          decks={decks}
+          dueByDeckId={dueByDeckId}
+          onStart={(selectedDeckIds, sessionTitle) =>
+            handleLaunchScopedDailyReview(selectedDeckIds, sessionTitle)
+          }
+          onClose={() => setDailyReviewPickerOpen(false)}
         />
       )}
 
@@ -818,6 +933,7 @@ function App() {
           onKeyStatusChange={(present) => setAiKeySaved(present)}
           onOpenImportedDeck={(deckId) => {
             setSettingsDrawerTab(null)
+            setAddCardsSession(null)
             setActiveTab('decks')
             setSelectedDeckId(deckId)
           }}

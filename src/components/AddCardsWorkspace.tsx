@@ -8,9 +8,16 @@ import {
   getCardFormatMeta,
   testModeToCardFormat,
 } from '../engine/testModes'
-import { CheckIcon, CloseIcon } from '../assets/purin'
+import {
+  CheckIcon,
+  CloseIcon,
+  SearchIcon,
+  StudioIcon,
+  TrashIcon,
+} from '../assets/purin'
 import { FileImportTab } from './FileImportTab'
 import { HighlightNoteEditor } from './HighlightNoteEditor'
+import { InlineCardEditorModal } from './InlineCardEditorModal'
 import {
   PolymorphicCardForm,
   type PolymorphicCardValues,
@@ -32,6 +39,7 @@ Photosynthesis\tProcess by which plants convert light energy into chemical energ
 
 interface AddCardsWorkspaceProps {
   deck: Deck
+  concepts: Concept[]
   initialTab?: AddCardTab
   initialTestMode?: TestMode
   onSelectMode?: (mode: TestMode) => void
@@ -40,6 +48,7 @@ interface AddCardsWorkspaceProps {
 
 export function AddCardsWorkspace({
   deck,
+  concepts,
   initialTab = 'quick',
   initialTestMode = DEFAULT_TEST_MODE,
   onSelectMode,
@@ -49,7 +58,9 @@ export function AddCardsWorkspace({
   const [bulkText, setBulkText] = useState('')
   const [savingBulk, setSavingBulk] = useState(false)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
-  const [sessionAdded, setSessionAdded] = useState<Concept[]>([])
+  const [sessionAddedIds, setSessionAddedIds] = useState<string[]>([])
+  const [cardSearch, setCardSearch] = useState('')
+  const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
 
   const parsedBulkCards = useMemo(() => parseBulkPasteText(bulkText), [bulkText])
   const initialFormat: CardFormat = testModeToCardFormat(initialTestMode)
@@ -63,14 +74,50 @@ export function AddCardsWorkspace({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !editingConcept) {
         event.preventDefault()
         onClose()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [editingConcept, onClose])
+
+  const sessionIdSet = useMemo(
+    () => new Set(sessionAddedIds),
+    [sessionAddedIds],
+  )
+
+  const orderedDeckCards = useMemo(() => {
+    const byId = new Map<string, Concept>()
+    for (const c of concepts) byId.set(c.id, c)
+
+    const newlyAdded: Concept[] = []
+    for (const id of sessionAddedIds) {
+      const found = byId.get(id)
+      if (found) newlyAdded.push(found)
+    }
+
+    const existing = concepts
+      .filter((c) => !sessionIdSet.has(c.id))
+      .sort((a, b) => b.createdAt - a.createdAt)
+
+    return [...newlyAdded, ...existing]
+  }, [concepts, sessionAddedIds, sessionIdSet])
+
+  const filteredDeckCards = useMemo(() => {
+    const q = cardSearch.trim().toLowerCase()
+    if (!q) return orderedDeckCards
+    return orderedDeckCards.filter((c) => {
+      if (c.questionPrompt.toLowerCase().includes(q)) return true
+      if (c.idealAnswer.toLowerCase().includes(q)) return true
+      if (c.coreTerm && c.coreTerm.toLowerCase().includes(q)) return true
+      if (c.tags && c.tags.some((t) => t.toLowerCase().includes(q))) return true
+      return false
+    })
+  }, [cardSearch, orderedDeckCards])
+
+  const showCardSearch = concepts.length >= 6
 
   const handleSaveQuickCard = async (values: PolymorphicCardValues) => {
     const created = await addConcept({
@@ -87,13 +134,14 @@ export function AddCardsWorkspace({
       isTrueAnswer: values.isTrueAnswer,
       remediationNote: values.remediationNote,
     })
-    setSessionAdded((prev) => [created, ...prev])
+    setSessionAddedIds((prev) => [created.id, ...prev])
     flashToast('Saved card to deck!')
   }
 
   const handleHighlightCardsCreated = (created: Concept[]) => {
     if (created.length === 0) return
-    setSessionAdded((prev) => [...created.reverse(), ...prev])
+    const ids = created.map((c) => c.id).reverse()
+    setSessionAddedIds((prev) => [...ids, ...prev])
     flashToast(
       `Created ${created.length} ${created.length === 1 ? 'card' : 'cards'} from highlights!`,
     )
@@ -101,7 +149,8 @@ export function AddCardsWorkspace({
 
   const handleImportedCardsSaved = (created: Concept[]) => {
     if (created.length === 0) return
-    setSessionAdded((prev) => [...created.reverse(), ...prev])
+    const ids = created.map((c) => c.id).reverse()
+    setSessionAddedIds((prev) => [...ids, ...prev])
     flashToast(
       `Imported ${created.length} ${created.length === 1 ? 'card' : 'cards'} to deck!`,
     )
@@ -114,7 +163,8 @@ export function AddCardsWorkspace({
       const drafts = toConceptDrafts(deck.id, parsedBulkCards)
       const created = await addConceptsBulk(drafts)
       setBulkText('')
-      setSessionAdded((prev) => [...created.reverse(), ...prev])
+      const ids = created.map((c) => c.id).reverse()
+      setSessionAddedIds((prev) => [...ids, ...prev])
       flashToast(
         `Added ${created.length} ${created.length === 1 ? 'card' : 'cards'}!`,
       )
@@ -123,36 +173,28 @@ export function AddCardsWorkspace({
     }
   }
 
-  const handleRemoveSessionCard = async (conceptId: string) => {
+  const handleDeleteDeckCard = async (conceptId: string) => {
     await deleteConcept(conceptId)
-    setSessionAdded((prev) => prev.filter((c) => c.id !== conceptId))
+    setSessionAddedIds((prev) => prev.filter((id) => id !== conceptId))
     flashToast('Removed card')
   }
 
   return (
-    <div
-      className="bg-paper-grain workspace-overlay"
-      role="dialog"
-      aria-modal="true"
+    <main
+      className="purin-stage purin-stage--wide workspace-shell"
       aria-labelledby="add-cards-workspace-title"
     >
-      <StationeryBackdrop />
-      <div className="workspace-container">
-        {/* Top Workspace Header: Single ← Back to Deck CTA + Deck Context */}
+      <div className="workspace-mobile-backdrop" aria-hidden="true">
+        <StationeryBackdrop />
+      </div>
+
+      <div className="workspace-inner">
+        {/* Top Workspace Header: Single Clean Left Alignment Axis */}
         <header className="workspace-header">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--space-3)',
-              minWidth: 0,
-              flex: '1 1 auto',
-            }}
-          >
+          <div className="workspace-header-leading">
             <button
               type="button"
-              className="btn-ghost"
-              style={{ flexShrink: 0 }}
+              className="btn-ghost workspace-back-btn"
               onClick={onClose}
             >
               <span aria-hidden="true">←</span>
@@ -176,16 +218,8 @@ export function AddCardsWorkspace({
           )}
         </header>
 
-        {/* Three Mode Tabs: Quick Card | Highlight Notes | Bulk Paste (+ Phase 3 Import File) */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 'var(--space-3)',
-          }}
-        >
+        {/* 4 Mode Tabs aligned cleanly to the same left axis */}
+        <div className="workspace-tabs-row">
           <div
             className="folder-tabs studio-tabs workspace-tabs"
             role="tablist"
@@ -207,12 +241,10 @@ export function AddCardsWorkspace({
           </div>
         </div>
 
-        {/* Main Responsive Workspace Grid (Single centered column until >= 1 card is added) */}
-        <div
-          className={`workspace-grid${sessionAdded.length === 0 ? ' workspace-grid--single' : ''}`}
-        >
+        {/* Full-Width 2-Column Studio Grid (1.35fr editor + 0.95fr live existing deck cards) */}
+        <div className="workspace-grid">
           {/* Left / Primary Authoring Column */}
-          <section aria-label="Card editor">
+          <section className="workspace-editor-col" aria-label="Card editor">
             {activeTab === 'quick' && (
               <PolymorphicCardForm
                 initialFormat={initialFormat}
@@ -364,108 +396,140 @@ export function AddCardsWorkspace({
             )}
           </section>
 
-          {/* Right / Bottom Live Session Feed: Revealed smoothly once >= 1 card is added */}
-          {sessionAdded.length > 0 && (
-            <aside
-              className="surface-panel workspace-recent-panel anim-pop-in"
-              aria-label="Recently added in this session"
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 'var(--space-2)',
-                }}
+          {/* Right / Bottom Live Existing Deck Cards Panel */}
+          <aside
+            className="surface-panel workspace-deck-cards-panel"
+            aria-label={`Cards in ${deck.title}`}
+          >
+            <div className="workspace-deck-cards-header">
+              <h2
+                className="workspace-deck-cards-title"
+                title={`Cards in ${deck.title} (${concepts.length})`}
               >
-                <h2
-                  style={{
-                    margin: 0,
-                    fontFamily: 'var(--font-display)',
-                    fontWeight: 900,
-                    fontSize: 'var(--text-base)',
-                  }}
-                >
-                  Recently Added
-                </h2>
-                <span className="pill-caramel">{sessionAdded.length}</span>
-              </div>
+                <span className="workspace-deck-cards-heading-text">
+                  Cards in {deck.title}
+                </span>
+                <span className="pill-caramel">{concepts.length}</span>
+              </h2>
 
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 'var(--space-2)',
-                }}
-              >
-                {sessionAdded.map((card) => {
+              {showCardSearch && (
+                <div className="card-search-wrap workspace-card-search">
+                  <span className="card-search-icon" aria-hidden="true">
+                    <SearchIcon size={15} />
+                  </span>
+                  <input
+                    type="search"
+                    className="input-stationery card-search-input workspace-card-search-input"
+                    value={cardSearch}
+                    onChange={(e) => setCardSearch(e.target.value)}
+                    placeholder="Search deck cards..."
+                    aria-label={`Search cards in ${deck.title}`}
+                  />
+                  {cardSearch && (
+                    <button
+                      type="button"
+                      className="card-search-clear"
+                      onClick={() => setCardSearch('')}
+                      aria-label="Clear card search"
+                      title="Clear search"
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="workspace-deck-cards-list">
+              {concepts.length === 0 ? (
+                <p className="workspace-cards-empty">
+                  No cards in this deck yet. New cards appear here.
+                </p>
+              ) : filteredDeckCards.length === 0 ? (
+                <div className="workspace-cards-empty-search">
+                  <p style={{ margin: 0 }}>
+                    No cards match &ldquo;{cardSearch.trim()}&rdquo;.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ minHeight: '34px', fontSize: 'var(--text-xs)' }}
+                    onClick={() => setCardSearch('')}
+                  >
+                    Clear Search
+                  </button>
+                </div>
+              ) : (
+                filteredDeckCards.map((card) => {
                   const fmtMeta = getCardFormatMeta(card.cardFormat)
+                  const isNew = sessionIdSet.has(card.id)
                   return (
                     <article
                       key={card.id}
-                      className="card-list-row anim-pop-in"
-                      style={{ padding: 'var(--space-3)' }}
+                      className={`card-list-row workspace-deck-card-row${isNew ? ' workspace-deck-card-row--new anim-pop-in' : ''}`}
                     >
                       <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            marginBottom: '4px',
-                          }}
-                        >
-                          <span
-                            className="pill-caramel"
-                            style={{ padding: '1px 8px', fontSize: '0.68rem' }}
-                          >
+                        <div className="workspace-card-badges">
+                          <span className="card-format-badge">
                             {fmtMeta.shortLabel}
                           </span>
+                          {isNew && (
+                            <span className="card-new-badge">New</span>
+                          )}
                         </div>
-                        <div
-                          style={{
-                            fontWeight: 700,
-                            fontSize: 'var(--text-xs)',
-                            color: 'var(--ink-primary)',
-                            lineHeight: 'var(--leading-snug)',
-                          }}
-                        >
+                        <div className="workspace-card-question">
                           {card.questionPrompt}
                         </div>
-                        <div
-                          style={{
-                            fontSize: 'var(--text-xs)',
-                            color: 'var(--ink-secondary)',
-                            marginTop: '3px',
-                            lineHeight: 'var(--leading-snug)',
-                          }}
-                        >
+                        <div className="card-list-answer-clamp">
                           {card.idealAnswer}
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        className="btn-icon--ghost"
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          minWidth: '32px',
-                        }}
-                        aria-label={`Remove ${card.questionPrompt.slice(0, 28)}`}
-                        title="Remove card"
-                        onClick={() => void handleRemoveSessionCard(card.id)}
-                      >
-                        <CloseIcon size={14} />
-                      </button>
+                      <div className="workspace-card-actions">
+                        <button
+                          type="button"
+                          className="btn-icon--ghost"
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            minWidth: '32px',
+                          }}
+                          aria-label={`Edit ${card.questionPrompt.slice(0, 28)}`}
+                          title="Edit card"
+                          onClick={() => setEditingConcept(card)}
+                        >
+                          <StudioIcon size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon--ghost"
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            minWidth: '32px',
+                          }}
+                          aria-label={`Delete ${card.questionPrompt.slice(0, 28)}`}
+                          title="Delete card"
+                          onClick={() => void handleDeleteDeckCard(card.id)}
+                        >
+                          <TrashIcon size={14} />
+                        </button>
+                      </div>
                     </article>
                   )
-                })}
-              </div>
-            </aside>
-          )}
+                })
+              )}
+            </div>
+          </aside>
         </div>
       </div>
-    </div>
+
+      {editingConcept && (
+        <InlineCardEditorModal
+          concept={editingConcept}
+          onClose={() => setEditingConcept(null)}
+        />
+      )}
+    </main>
   )
 }

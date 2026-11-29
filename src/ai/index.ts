@@ -51,14 +51,3 @@ export {
   type FeynmanGradeInput,
   type FeynmanGradeResult,
 } from './feynmanGrader'
-
-export {
-  BOSS_ROUND_MAX_QUESTIONS,
-  BOSS_ROUND_MIN_LIBRARY_CARDS,
-  buildOfflineBossRoundQuestions,
-  countWeakSpotConcepts,
-  generateBossRound,
-  selectBossRoundConcepts,
-  type BossRoundGenerationResult,
-  type BossRoundQuestion,
-} from './bossRoundGenerator'

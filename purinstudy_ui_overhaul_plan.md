@@ -60,6 +60,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.3** | **Expressive Study Stage, Boss Round & Add Cards** | Add live reactive Purin animations during study, fit Weekly Boss Round into 1 viewport, polish Stats KPIs, and refine Add Cards / Import File + iPhone safe-area spacing. |
 | **Phase 6.4** | **Full-App QA & Stress-Testing Pass** | Systematic end-to-end verification across Desktop Chrome and iPhone 13 Safari PWA covering all 7 test modes, verbatim/AI imports, offline mode, sync, and deck sharing. |
 | **Phase 6.5** | **Desktop Sidebar Workspace, 3-Tier Buttons & UX Law Overhaul** | Upgrade desktop (`>= 1024px`) to a full-viewport 2-column sidebar workspace, enforce a strict 3-tier button hierarchy, add Gizmo-style empty-deck instant actions, fix zero-state progress bars, collapse Active Recall into 1 unified top bar, and balance Stats into a 2-column wide layout. |
+| **Phase 6.6** | **Add Cards Workspace Redesign, Boss Round Removal, Scoped Daily Review & Subject/Tag Filtering** | Mount `AddCardsWorkspace` inside `.purin-main-canvas` with integrated footer bar and live deck cards column, remove Weekly Boss Round completely, add a Scoped Daily Review picker modal, and add Home subject filter pills + Deck Detail tag filters with tag-scoped `Study Now`. |
 
 ---
 
@@ -377,6 +378,41 @@ Apply Jakob's Law, Von Restorff Effect, Hick's Law, Fitts's Law, and Law of Prox
    * Tightened desktop vertical centering (`.study-focus-column`, `justify-content: center; gap: 20px;`) to eliminate vertical voids between the card and action dock.
 5. **Balanced Dense Stats View:**
    * Bumped KPI metrics (`.stat-kpi-value`) to `1.85rem` (`font-weight: 900`), added interactive `PeekingPurinHead` + `PeekingPurinPaws` over **Card Mastery Breakdown**, and placed **Card Mastery Breakdown** + **Deck Mastery Overview** side-by-side in a 2-column `.stats-panels-grid` on wide desktop (`>= 1100px`).
+
+---
+
+## Phase 6.6 — Add Cards Workspace Redesign, Boss Round Removal, Scoped Daily Review & Subject/Tag Filtering *(Completed)*
+
+### Objective
+Eliminate desktop sidebar clipping in `AddCardsWorkspace`, give card authors a live side-by-side view of their active deck's cards with an integrated card footer bar, remove the Weekly Boss Round feature cleanly, and empower focused studying via a Scoped Daily Review picker, Home subject filters, and Deck Detail tag-scoped `Study Now`.
+
+### Target Files
+* `src/App.tsx`
+* `src/components/AddCardsWorkspace.tsx`
+* `src/components/PolymorphicCardForm.tsx`
+* `src/components/DailyReviewModal.tsx` *(new)*
+* `src/components/StudyHub.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/ai/index.ts`
+* `src/assets/purin/NavIcons.tsx`, `src/assets/purin/index.ts`
+* `src/styles/primitives.css`
+* Deleted: `src/components/BossRoundStage.tsx`, `src/ai/bossRoundGenerator.ts`
+
+### Implemented Specifications
+1. **In-Canvas Add Cards Workspace & Integrated Footer Bar (`src/App.tsx`, `src/components/AddCardsWorkspace.tsx`, `src/components/PolymorphicCardForm.tsx`, `src/styles/primitives.css`):**
+   * Mounted `AddCardsWorkspace` directly inside `.purin-main-canvas` on desktop (`>= 1024px`) so the `256px` `.purin-sidebar` never clips `← Back to Deck` or the `Quick Card` tab and users can switch decks from the sidebar at any time; preserved full-screen fixed sheet behavior (`.purin-main-canvas--sheet-open`) on `< 1024px` mobile/tablet.
+   * Aligned the workspace header (`← Back to Deck` Tier 3 ghost button + `Add Cards · <DeckName>`), the 4 mode tabs, and the 2-column `.workspace-grid` onto a single crisp left axis.
+   * Moved Tier 1 **`+ Save Card (Ctrl+↵)`** (and optional ghost `Cancel` in `InlineCardEditorModal`) inside `.unified-card-footer` of `.unified-card-box` (left: `Q&A ▾` format dropdown + Tier 3 ghost `TrashIcon` Clear button; right: Tier 1 Save button), removing the floating button outside the card.
+   * Upgraded the desktop (`>= 1100px`) 2-column studio grid (`minmax(0, 1.35fr) minmax(300px, 0.95fr); gap: 24px;`) with a sticky right-hand **`Cards in <DeckName> (N)`** panel displaying all existing deck cards live (newly created session cards pinned at top with warm custard highlight and `New` micro-badge, compact search when `>= 6` cards, and Tier 3 ghost Edit via `InlineCardEditorModal` & Delete buttons), stacking cleanly below the editor on `< 1100px` with safe-area bottom padding.
+2. **Complete Weekly Boss Round Removal:**
+   * Deleted `src/components/BossRoundStage.tsx` and `src/ai/bossRoundGenerator.ts`, removed all exports/imports/state/UI/unused `CrownIcon` and `.boss-round-*` / `.boss-*` CSS rules.
+   * Sidebar Primary Nav now contains 3 crisp items: **`Home`**, **`Daily Review`** (with live due pill), and **`Stats`**.
+3. **Scoped Daily Review Picker (`src/components/DailyReviewModal.tsx`, `src/App.tsx`):**
+   * Built 3-part stationery sheet modal (`DailyReviewModal`) triggered by Sidebar **`Daily Review`** or Home **`Review Due (N)`** whenever `>= 2` decks have due cards (launching directly in 1 click when only 1 deck is due).
+   * Features quick **Subject** toggle pills (`LWR (103 due)`, `Networking (6 due)`), individual **Deck** checkbox rows with color dots and live due counts, `Select All` / `Clear` Tier 3 ghost actions, and a single Tier 1 **`Start Review (N)`** button launching `ActiveRecallStage` strictly with snapshotted due cards from the chosen decks and contextual session titles (`"Daily Review · <Subject>"` when 1 subject is selected, or `"Daily Review"`).
+4. **Home Subject Filtering & Deck Detail Tag-Scoped Studying (`src/components/StudyHub.tsx`, `src/components/DeckDetailView.tsx`, `src/App.tsx`, `src/styles/primitives.css`):**
+   * Added Home subject filter pills (`All`, `<Subject>`) rendered strictly when `>= 2` distinct non-empty `Deck.subjectTag` values exist, filtering `Your Decks` instantaneously and scoping Home's **`Review Due (N)`** CTA strictly to the selected subject.
+   * Added horizontally scrollable Deck Detail tag filter pills (`All (N)`, `<Tag> (M)`) rendered strictly when `>= 2` distinct non-empty card tags exist in the deck, combining seamlessly with live `Search cards...`, updating the Tier 1 CTA to **`Study <Tag> (M)`** (clamped gracefully with ellipsis), and passing strictly the matching tag's concepts into `ActiveRecallStage` with title `<DeckTitle> · <Tag>`.
 
 ---
 

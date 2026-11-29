@@ -46,7 +46,7 @@ import {
   triggerHaptic,
   type QuizSettings,
 } from '../platform'
-import { AddCardsWorkspace, type AddCardTab } from './AddCardsWorkspace'
+import { type AddCardTab } from './AddCardsWorkspace'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
 import { QuizSettingsModal } from './QuizSettingsModal'
@@ -115,10 +115,17 @@ function renderTestModeIcon(mode: TestMode, size = 16) {
 interface DeckDetailViewProps {
   deck: Deck
   concepts: Concept[]
+  selectedMode: TestMode
+  onSelectMode: (mode: TestMode) => void
   quizSettings: QuizSettings
   onUpdateQuizSettings: (next: QuizSettings) => void
   onBack: () => void
-  onStudyNow: (mode: TestMode, focusConceptId?: string) => void
+  onStudyNow: (
+    mode: TestMode,
+    focusConceptId?: string,
+    filterTag?: string,
+  ) => void
+  onOpenAddCards: (tab?: AddCardTab) => void
   onOpenAiSettings?: () => void
   onOpenBackupSync?: () => void
 }
@@ -126,26 +133,26 @@ interface DeckDetailViewProps {
 export function DeckDetailView({
   deck,
   concepts,
+  selectedMode,
+  onSelectMode,
   quizSettings,
   onUpdateQuizSettings,
   onBack,
   onStudyNow,
+  onOpenAddCards,
   onOpenAiSettings,
   onOpenBackupSync,
 }: DeckDetailViewProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
-  const [selectedMode, setSelectedMode] = useState<TestMode>(DEFAULT_TEST_MODE)
   const [modeMenuOpen, setModeMenuOpen] = useState(false)
   const [deckMenuOpen, setDeckMenuOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [showAddCards, setShowAddCards] = useState(false)
-  const [addCardsInitialTab, setAddCardsInitialTab] =
-    useState<AddCardTab>('quick')
   const [showTeachBack, setShowTeachBack] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
   const [exportFeedback, setExportFeedback] = useState<string | null>(null)
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
 
   // Inline Quick Card state for Empty Decks
   const [quickQuestion, setQuickQuestion] = useState('')
@@ -239,17 +246,54 @@ export function DeckDetailView({
   const activeModeMeta = getTestModeMeta(effectiveSelectedMode)
   const showSearch = concepts.length >= 6
 
+  const { deckTags, tagCounts } = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const c of concepts) {
+      const seenInCard = new Set<string>()
+      for (const raw of c.tags ?? []) {
+        const tag = raw.trim()
+        if (!tag || seenInCard.has(tag)) continue
+        seenInCard.add(tag)
+        counts.set(tag, (counts.get(tag) ?? 0) + 1)
+      }
+    }
+    const sorted = Array.from(counts.keys()).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+    )
+    return { deckTags: sorted, tagCounts: counts }
+  }, [concepts])
+
+  const showTagFilters = deckTags.length >= 2
+  const activeTag =
+    showTagFilters && selectedTag !== null && tagCounts.has(selectedTag)
+      ? selectedTag
+      : null
+
+  const tagScopedConcepts = useMemo(() => {
+    if (!activeTag) return concepts
+    return concepts.filter((c) =>
+      (c.tags ?? []).some((t) => t.trim() === activeTag),
+    )
+  }, [activeTag, concepts])
+
+  const scopedStudyCount = useMemo(() => {
+    if (quizSettings.cardScope === 'due') {
+      return tagScopedConcepts.filter((c) => c.due <= nowMs).length
+    }
+    return tagScopedConcepts.length
+  }, [nowMs, quizSettings.cardScope, tagScopedConcepts])
+
   const filteredConcepts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return concepts
-    return concepts.filter((c) => {
+    if (!q) return tagScopedConcepts
+    return tagScopedConcepts.filter((c) => {
       if (c.questionPrompt.toLowerCase().includes(q)) return true
       if (c.idealAnswer.toLowerCase().includes(q)) return true
       if (c.coreTerm && c.coreTerm.toLowerCase().includes(q)) return true
       if (c.tags && c.tags.some((t) => t.toLowerCase().includes(q))) return true
       return false
     })
-  }, [concepts, searchQuery])
+  }, [searchQuery, tagScopedConcepts])
 
   const handleStartRename = () => {
     setDeckMenuOpen(false)
@@ -310,8 +354,7 @@ export function DeckDetailView({
   }
 
   const handleOpenAddCards = (tab: AddCardTab = 'quick') => {
-    setAddCardsInitialTab(tab)
-    setShowAddCards(true)
+    onOpenAddCards(tab)
   }
 
   const handleConfirmAction = async () => {
@@ -667,17 +710,28 @@ export function DeckDetailView({
             type="button"
             className="btn-pudding deck-study-cta"
             disabled={stats.totalCount === 0}
-            onClick={() => onStudyNow(effectiveSelectedMode)}
+            title={
+              stats.totalCount === 0
+                ? 'Study Now'
+                : activeTag
+                  ? `Study ${activeTag} (${scopedStudyCount})`
+                  : `Study Now (${scopedStudyCount})`
+            }
+            onClick={() =>
+              onStudyNow(
+                effectiveSelectedMode,
+                undefined,
+                activeTag ?? undefined,
+              )
+            }
           >
             <StudyIcon size={18} />
-            <span>
+            <span className="deck-study-cta-label">
               {stats.totalCount === 0
                 ? 'Study Now'
-                : quizSettings.cardScope === 'due'
-                  ? `Study Now (${stats.dueCount})`
-                  : quizSettings.cardScope === 'shuffle_all'
-                    ? `Study Now (${stats.totalCount})`
-                    : `Study Now (${stats.totalCount})`}
+                : activeTag
+                  ? `Study ${activeTag} (${scopedStudyCount})`
+                  : `Study Now (${scopedStudyCount})`}
             </span>
           </button>
 
@@ -745,7 +799,7 @@ export function DeckDetailView({
                           className="mode-switcher-item"
                           data-active={isSelected ? 'true' : 'false'}
                           onClick={() => {
-                            setSelectedMode(mode.id)
+                            onSelectMode(mode.id)
                             setModeMenuOpen(false)
                           }}
                         >
@@ -924,7 +978,52 @@ export function DeckDetailView({
           )}
         </div>
 
-        {searchQuery.trim() && (
+        {/* Tag Filter Pills (strictly when >= 2 distinct tags exist in the deck) */}
+        {showTagFilters && (
+          <div
+            className="filter-pill-row filter-pill-row--scroll"
+            role="tablist"
+            aria-label="Filter cards by tag"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTag === null}
+              className="filter-pill"
+              data-active={activeTag === null ? 'true' : 'false'}
+              onClick={() => {
+                triggerHaptic('light')
+                setSelectedTag(null)
+              }}
+            >
+              <span>All</span>
+              <span className="filter-pill-count">({concepts.length})</span>
+            </button>
+            {deckTags.map((tag) => {
+              const isSelected = activeTag === tag
+              const count = tagCounts.get(tag) ?? 0
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className="filter-pill"
+                  data-active={isSelected ? 'true' : 'false'}
+                  onClick={() => {
+                    triggerHaptic('light')
+                    setSelectedTag(isSelected ? null : tag)
+                  }}
+                >
+                  <span>{tag}</span>
+                  <span className="filter-pill-count">({count})</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {(searchQuery.trim() || activeTag) && (
           <div
             style={{
               fontSize: 'var(--text-xs)',
@@ -935,6 +1034,7 @@ export function DeckDetailView({
           >
             Showing {filteredConcepts.length} of {concepts.length}{' '}
             {concepts.length === 1 ? 'card' : 'cards'}
+            {activeTag ? ` · ${activeTag}` : ''}
           </div>
         )}
 
@@ -1070,15 +1170,24 @@ export function DeckDetailView({
                 color: 'var(--ink-secondary)',
               }}
             >
-              No cards match <strong>&ldquo;{searchQuery.trim()}&rdquo;</strong>.
+              No cards match{' '}
+              {searchQuery.trim() ? (
+                <strong>&ldquo;{searchQuery.trim()}&rdquo;</strong>
+              ) : (
+                <strong>{activeTag}</strong>
+              )}
+              {searchQuery.trim() && activeTag ? ` in ${activeTag}` : ''}.
             </p>
             <button
               type="button"
               className="btn-stationery"
               style={{ minHeight: '40px' }}
-              onClick={() => setSearchQuery('')}
+              onClick={() => {
+                setSearchQuery('')
+                if (!searchQuery.trim()) setSelectedTag(null)
+              }}
             >
-              Clear Search
+              {searchQuery.trim() ? 'Clear Search' : 'Show All Cards'}
             </button>
           </div>
         ) : (
@@ -1169,16 +1278,6 @@ export function DeckDetailView({
           </div>
         )}
       </section>
-
-      {showAddCards && (
-        <AddCardsWorkspace
-          deck={deck}
-          initialTab={addCardsInitialTab}
-          initialTestMode={effectiveSelectedMode}
-          onSelectMode={setSelectedMode}
-          onClose={() => setShowAddCards(false)}
-        />
-      )}
 
       {editingConcept && (
         <InlineCardEditorModal
