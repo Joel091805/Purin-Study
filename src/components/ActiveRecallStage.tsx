@@ -189,6 +189,8 @@ export function ActiveRecallStage({
   const [flippedEntryId, setFlippedEntryId] = useState<string | null>(null)
   const [wobbleKey, setWobbleKey] = useState(0)
   const [shakeKey, setShakeKey] = useState(0)
+  const [mascotReactionKey, setMascotReactionKey] = useState(0)
+  const [joyfulPulse, setJoyfulPulse] = useState<'happy' | 'streak' | null>(null)
   const [isEditing, setIsEditing] = useState(false)
 
   // Interactive quiz state (reset cleanly when activeEntryId changes)
@@ -212,6 +214,7 @@ export function ActiveRecallStage({
   const cardShownAtRef = useRef<number>(0)
   const advanceTimerRef = useRef<number | null>(null)
   const wrongMatchTimerRef = useRef<number | null>(null)
+  const joyfulTimerRef = useRef<number | null>(null)
   const modeMenuRef = useRef<HTMLDivElement | null>(null)
   const typedQaInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -224,6 +227,30 @@ export function ActiveRecallStage({
       window.clearTimeout(wrongMatchTimerRef.current)
       wrongMatchTimerRef.current = null
     }
+    if (joyfulTimerRef.current !== null) {
+      window.clearTimeout(joyfulTimerRef.current)
+      joyfulTimerRef.current = null
+    }
+  }, [])
+
+  const triggerJoyfulReaction = useCallback((projectedStreak: number) => {
+    if (joyfulTimerRef.current !== null) {
+      window.clearTimeout(joyfulTimerRef.current)
+    }
+    setJoyfulPulse(projectedStreak >= 2 ? 'streak' : 'happy')
+    setMascotReactionKey((k) => k + 1)
+    joyfulTimerRef.current = window.setTimeout(() => {
+      setJoyfulPulse(null)
+      joyfulTimerRef.current = null
+    }, 950)
+  }, [])
+
+  const clearJoyfulReaction = useCallback(() => {
+    if (joyfulTimerRef.current !== null) {
+      window.clearTimeout(joyfulTimerRef.current)
+      joyfulTimerRef.current = null
+    }
+    setJoyfulPulse(null)
   }, [])
 
   useEffect(() => {
@@ -279,6 +306,7 @@ export function ActiveRecallStage({
   }, [activeEntryId])
 
   const resetInteractiveDrafts = useCallback(() => {
+    clearJoyfulReaction()
     setQuizResolution(null)
     setBlankInputs([])
     setTypedQaInput('')
@@ -288,7 +316,7 @@ export function ActiveRecallStage({
     setMatchedConceptIds([])
     setMissedMatchIds([])
     setWrongMatchPair(null)
-  }, [])
+  }, [clearJoyfulReaction])
 
   const handleSwitchMode = useCallback(
     (nextMode: TestMode) => {
@@ -511,10 +539,28 @@ export function ActiveRecallStage({
 
   const expression: PurinExpression = useMemo(() => {
     if (complete) return 'celebrate'
-    if (session.puddingBreakActive) return 'pudding-break'
-    if (session.streak >= 5) return 'streak'
+    if (
+      session.puddingBreakActive ||
+      Boolean(wrongMatchPair) ||
+      (activeResolution !== null && !activeResolution.isCorrect)
+    ) {
+      return 'pudding-break'
+    }
+    if (activeResolution?.isCorrect) {
+      return session.streak + 1 >= 2 ? 'streak' : 'happy'
+    }
+    if (joyfulPulse) {
+      return joyfulPulse
+    }
     return 'focused'
-  }, [complete, session.puddingBreakActive, session.streak])
+  }, [
+    activeResolution,
+    complete,
+    joyfulPulse,
+    session.puddingBreakActive,
+    session.streak,
+    wrongMatchPair,
+  ])
 
   const progressPct = useMemo(() => {
     if (session.initialConceptCount === 0) return 0
@@ -571,6 +617,8 @@ export function ActiveRecallStage({
       }
 
       if (rating === 1) {
+        clearJoyfulReaction()
+        setMascotReactionKey((k) => k + 1)
         if (!options?.skipFeedback) {
           playPuddingBreakTap()
           triggerHaptic('warning')
@@ -578,9 +626,11 @@ export function ActiveRecallStage({
         applyNow()
       } else {
         if (!options?.skipFeedback) {
-          playStreakChime(session.streak + 1)
+          const nextStreak = session.streak + 1
+          playStreakChime(nextStreak)
           triggerHaptic('success')
           setWobbleKey((k) => k + 1)
+          triggerJoyfulReaction(nextStreak)
         }
         const delay = options?.autoAdvanceDelayMs ?? 0
         if (delay > 0) {
@@ -612,7 +662,7 @@ export function ActiveRecallStage({
         }
       }
     },
-    [renderedMode, session.streak],
+    [clearJoyfulReaction, renderedMode, session.streak, triggerJoyfulReaction],
   )
 
   const handleReveal = useCallback(() => {
@@ -664,9 +714,11 @@ export function ActiveRecallStage({
       skipped: false,
     })
     if (isCorrect) {
-      playStreakChime(session.streak + 1)
+      const nextStreak = session.streak + 1
+      playStreakChime(nextStreak)
       triggerHaptic('success')
       setWobbleKey((k) => k + 1)
+      triggerJoyfulReaction(nextStreak)
     } else {
       void commitReviewRating(currentConcept, 1, { autoAdvanceDelayMs: 0 })
     }
@@ -677,6 +729,7 @@ export function ActiveRecallStage({
     currentConcept,
     session.puddingBreakActive,
     session.streak,
+    triggerJoyfulReaction,
     typedQaInput,
   ])
 
@@ -938,8 +991,10 @@ export function ActiveRecallStage({
         setSelectedLeftId(null)
         setSelectedRightId(null)
         setWobbleKey((k) => k + 1)
-        playStreakChime(session.streak + nextMatched.length)
+        const nextStreak = session.streak + nextMatched.length
+        playStreakChime(nextStreak)
         triggerHaptic('success')
+        triggerJoyfulReaction(nextStreak)
 
         if (nextMatched.length >= matchBoard.conceptIds.length) {
           if (isSingleCardMatch && currentConcept) {
@@ -952,6 +1007,8 @@ export function ActiveRecallStage({
           }
         }
       } else {
+        clearJoyfulReaction()
+        setMascotReactionKey((k) => k + 1)
         setWrongMatchPair({ leftId, rightId })
         setMissedMatchIds((prev) =>
           prev.includes(leftItem.conceptId)
@@ -970,6 +1027,7 @@ export function ActiveRecallStage({
       }
     },
     [
+      clearJoyfulReaction,
       commitReviewRating,
       completeMatchBatch,
       currentConcept,
@@ -979,6 +1037,7 @@ export function ActiveRecallStage({
       matchedConceptIds,
       missedMatchIds,
       session.streak,
+      triggerJoyfulReaction,
     ],
   )
 
@@ -1489,33 +1548,13 @@ export function ActiveRecallStage({
 
   return (
     <>
-      <main className="purin-stage">
+      <main className="purin-stage purin-stage--study-active">
         {/* Session Progress, Mode Switcher Pill & Pudding Meter */}
         <div
-          className={modeMenuOpen ? 'dropdown-elevated' : undefined}
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-2)',
-          }}
+          className={`study-progress-cluster${modeMenuOpen ? ' dropdown-elevated' : ''}`}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 'var(--space-2)',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                flexWrap: 'wrap',
-              }}
-            >
+          <div className="study-toolbar-row">
+            <div className="study-toolbar-controls">
               {renderModeSwitcher()}
               <button
                 type="button"
@@ -1535,14 +1574,7 @@ export function ActiveRecallStage({
                 <span className="pill-matcha">Streak {session.streak}</span>
               )}
             </div>
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 'var(--text-xs)',
-                fontWeight: 600,
-                color: 'var(--ink-secondary)',
-              }}
-            >
+            <span className="study-progress-counter">
               {session.clearedConceptIds.length}/{session.initialConceptCount}{' '}
               cleared · {remainingCount} left
             </span>
@@ -1558,14 +1590,18 @@ export function ActiveRecallStage({
                 style={{ width: `${Math.max(4, progressPct)}%` }}
               />
             </div>
-            <PuddingMeter wobbleKey={wobbleKey} size={32} />
+            <PuddingMeter wobbleKey={wobbleKey} size={30} />
           </div>
         </div>
 
         {/* Soul Anchor: Active Study Card with Paws Over the Border */}
+        <div className="study-card-center">
         <div className="card-stage-wrapper">
           <div className="peeking-purin-head-layer">
-            <PeekingPurinHead expression={expression} />
+            <PeekingPurinHead
+              expression={expression}
+              reactionKey={mascotReactionKey}
+            />
           </div>
           <div className="peeking-purin-paws-layer">
             <PeekingPurinPaws />
@@ -1846,19 +1882,21 @@ export function ActiveRecallStage({
                           role="status"
                         >
                           <div>Matched! Nice recall.</div>
-                          {typedQaInput.trim() && (
-                            <div
-                              style={{
-                                marginTop: '2px',
-                                fontFamily: 'var(--font-body)',
-                                fontWeight: 500,
-                                fontSize: 'var(--text-xs)',
-                                color: 'var(--ink-secondary)',
-                              }}
-                            >
-                              Your answer: {typedQaInput.trim()}
-                            </div>
-                          )}
+                          {typedQaInput.trim() &&
+                            typedQaInput.trim().toLowerCase() !==
+                              currentConcept.idealAnswer.trim().toLowerCase() && (
+                              <div
+                                style={{
+                                  marginTop: '2px',
+                                  fontFamily: 'var(--font-body)',
+                                  fontWeight: 500,
+                                  fontSize: 'var(--text-xs)',
+                                  color: 'var(--ink-secondary)',
+                                }}
+                              >
+                                Your answer: {typedQaInput.trim()}
+                              </div>
+                            )}
                         </div>
                       ) : (
                         <div
@@ -2078,12 +2116,6 @@ export function ActiveRecallStage({
                               .join(', ')}
                           </strong>
                         </div>
-                        <div>
-                          <span style={{ color: 'var(--state-apricot)', fontWeight: 700 }}>
-                            Correct:{' '}
-                          </span>
-                          <strong>{fillChallenge.targets.join(', ')}</strong>
-                        </div>
                         <div
                           style={{
                             fontSize: 'var(--text-xs)',
@@ -2095,6 +2127,17 @@ export function ActiveRecallStage({
                           {reinsertOffset}{' '}
                           {reinsertOffset === 1 ? 'card' : 'cards'}.
                         </div>
+                        {currentConcept.remediationNote && (
+                          <div
+                            style={{
+                              fontSize: 'var(--text-xs)',
+                              color: 'var(--ink-secondary)',
+                              marginTop: '2px',
+                            }}
+                          >
+                            {currentConcept.remediationNote}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2393,26 +2436,42 @@ export function ActiveRecallStage({
                         fontFamily: 'var(--font-display)',
                         fontWeight: 900,
                         fontSize: 'var(--text-sm)',
-                        color: 'var(--state-apricot)',
-                        marginBottom: 'var(--space-1)',
+                        color: 'var(--apricot-ink)',
+                        marginBottom:
+                          renderedMode === 'order_items' ||
+                          renderedMode === 'match_pairs' ||
+                          (renderedMode === 'true_false' &&
+                            trueFalseChallenge &&
+                            !trueFalseChallenge.isStatementMode &&
+                            !trueFalseChallenge.isTrue) ||
+                          currentConcept.remediationNote
+                            ? 'var(--space-1)'
+                            : 0,
                       }}
                     >
                       Pudding break! We&apos;ll try this again in{' '}
                       {reinsertOffset}{' '}
                       {reinsertOffset === 1 ? 'card' : 'cards'}.
                     </div>
-                    <div
-                      style={{
-                        fontSize: 'var(--text-sm)',
-                        fontWeight: 700,
-                        color: 'var(--ink-primary)',
-                        marginBottom: currentConcept.remediationNote
-                          ? '6px'
-                          : 0,
-                      }}
-                    >
-                      Answer: {currentConcept.idealAnswer}
-                    </div>
+                    {(renderedMode === 'order_items' ||
+                      renderedMode === 'match_pairs' ||
+                      (renderedMode === 'true_false' &&
+                        trueFalseChallenge &&
+                        !trueFalseChallenge.isStatementMode &&
+                        !trueFalseChallenge.isTrue)) && (
+                      <div
+                        style={{
+                          fontSize: 'var(--text-sm)',
+                          fontWeight: 700,
+                          color: 'var(--ink-primary)',
+                          marginBottom: currentConcept.remediationNote
+                            ? '6px'
+                            : 0,
+                        }}
+                      >
+                        Answer: {currentConcept.idealAnswer}
+                      </div>
+                    )}
                     {currentConcept.remediationNote && (
                       <p
                         style={{
@@ -2429,6 +2488,7 @@ export function ActiveRecallStage({
                 )}
             </article>
           )}
+        </div>
         </div>
       </main>
 

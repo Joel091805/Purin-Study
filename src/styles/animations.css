@@ -146,6 +146,74 @@
   animation: purin-boop-ear-r 420ms var(--ease-pudding) both;
 }
 
+/* --- Phase 6.3: Live Study Reaction Keyframes (Cheer / Comfort / Celebrate) --- */
+@keyframes purin-cheer-hop {
+  0% {
+    transform: translateY(3px) scale(1.04, 0.94);
+  }
+  42% {
+    transform: translateY(-6px) scale(0.97, 1.05);
+  }
+  75% {
+    transform: translateY(1px) scale(1.02, 0.99);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes purin-comfort-tilt {
+  0% {
+    transform: translateY(2px) rotate(0deg);
+  }
+  45% {
+    transform: translateY(0) rotate(3.5deg);
+  }
+  100% {
+    transform: translateY(0) rotate(1.5deg);
+  }
+}
+
+@keyframes purin-celebrate-jump {
+  0% {
+    transform: translateY(6px) scale(0.92);
+  }
+  45% {
+    transform: translateY(-8px) scale(1.05, 1.04);
+  }
+  75% {
+    transform: translateY(1px) scale(0.99, 1.01);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.anim-purin-cheer {
+  transform-origin: 80px 58px;
+  animation: purin-cheer-hop 380ms var(--ease-pudding) both;
+}
+
+.anim-purin-cheer .purin-ear-left {
+  transform-origin: 48px 38px;
+  animation: purin-boop-ear-l 420ms var(--ease-pudding) both;
+}
+
+.anim-purin-cheer .purin-ear-right {
+  transform-origin: 112px 38px;
+  animation: purin-boop-ear-r 420ms var(--ease-pudding) both;
+}
+
+.anim-purin-comfort {
+  transform-origin: 80px 58px;
+  animation: purin-comfort-tilt 320ms var(--ease-smooth) both;
+}
+
+.anim-purin-celebrate {
+  transform-origin: 80px 58px;
+  animation: purin-celebrate-jump 440ms var(--ease-pudding) both;
+}
+
 /* --- Mobile Bottom Sheet Slide-Up Entrance --- */
 @keyframes purin-sheet-up {
   0% {
@@ -638,6 +706,11 @@
   .anim-purin-boop,
   .anim-purin-boop .purin-ear-left,
   .anim-purin-boop .purin-ear-right,
+  .anim-purin-cheer,
+  .anim-purin-cheer .purin-ear-left,
+  .anim-purin-cheer .purin-ear-right,
+  .anim-purin-comfort,
+  .anim-purin-celebrate,
   .anim-sheet-up,
   .mode-switcher-menu,
   .quiz-settings-backdrop .modal-card,

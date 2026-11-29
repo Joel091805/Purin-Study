@@ -614,6 +614,11 @@ function App() {
           allConcepts={allConcepts}
           reviewLogs={reviewLogs}
           onOpenStudy={handleStatsStartStudy}
+          onOpenDeck={(deckId) => {
+            triggerHaptic('light')
+            setActiveTab('decks')
+            setSelectedDeckId(deckId)
+          }}
         />
       )}
 

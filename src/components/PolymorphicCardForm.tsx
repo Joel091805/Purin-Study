@@ -810,7 +810,7 @@ export function PolymorphicCardForm({
                     className="ai-enrich-btn"
                     disabled={enriching}
                     onClick={() => void handleAutoFillDistractors()}
-                    title="Generate 3 plausible distractors, hint & cloze with gemini-3.5-flash-lite (Free Tier)"
+                    title="Auto-fill 3 distractors and a study hint"
                   >
                     <SparklesIcon size={13} />
                     <span>
@@ -860,8 +860,8 @@ export function PolymorphicCardForm({
                   color: 'var(--ink-secondary)',
                 }}
               >
-                Use Auto-Fill Distractors (free Gemini Flash-Lite) or leave blank
-                to auto-fill from your deck
+                Auto-fill distractors with AI, or leave blank to pull from your
+                deck.
               </p>
 
               <div className="poly-row-list">

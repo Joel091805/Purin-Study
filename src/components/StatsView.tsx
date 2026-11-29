@@ -15,6 +15,7 @@ interface StatsViewProps {
   allConcepts: Concept[]
   reviewLogs: ReviewLog[]
   onOpenStudy: () => void
+  onOpenDeck?: (deckId: string) => void
 }
 
 function getLocalDayKey(timestampMs: number): string {
@@ -49,6 +50,7 @@ export function StatsView({
   allConcepts,
   reviewLogs,
   onOpenStudy,
+  onOpenDeck,
 }: StatsViewProps) {
   const summary = useMemo(() => {
     const startOfToday = new Date()
@@ -102,242 +104,117 @@ export function StatsView({
       className="purin-stage purin-stage--wide"
       style={{ gap: 'var(--space-5)' }}
     >
-      <section className="stat-grid anim-pop-in">
-        <div
-          className="surface-panel"
-          style={{
-            padding: 'var(--space-4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: 'var(--text-xs)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              Reviewed Today
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-2xl)',
-                marginTop: '4px',
-              }}
-            >
-              {summary.reviewedToday}
-            </div>
+      <section className="stat-grid anim-pop-in" aria-label="Study metrics">
+        <div className="surface-panel stat-kpi-card">
+          <div className="stat-kpi-badge stat-kpi-badge--custard">
+            <PuddingMeter wobbleKey={summary.reviewedToday} size={26} />
           </div>
-          <div style={{ flexShrink: 0 }}>
-            <PuddingMeter wobbleKey={summary.reviewedToday} size={36} />
+          <div className="stat-kpi-content">
+            <div className="stat-kpi-value">{summary.reviewedToday}</div>
+            <div className="stat-kpi-label">Reviewed Today</div>
           </div>
         </div>
 
-        <div
-          className="surface-panel"
-          style={{
-            padding: 'var(--space-4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: 'var(--text-xs)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              Daily Streak
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-2xl)',
-                marginTop: '4px',
-              }}
-            >
-              {summary.dailyStreak}d
-            </div>
+        <div className="surface-panel stat-kpi-card">
+          <div className="stat-kpi-badge stat-kpi-badge--apricot">
+            <PurinPawBadge size={24} />
           </div>
-          <div style={{ flexShrink: 0 }}>
-            <PurinPawBadge size={36} />
+          <div className="stat-kpi-content">
+            <div className="stat-kpi-value">{summary.dailyStreak}d</div>
+            <div className="stat-kpi-label">Daily Streak</div>
           </div>
         </div>
 
-        <div
-          className="surface-panel"
-          style={{
-            padding: 'var(--space-4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: 'var(--text-xs)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              Clean Recall
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-2xl)',
-                color: 'var(--state-matcha)',
-                marginTop: '4px',
-              }}
-            >
+        <div className="surface-panel stat-kpi-card">
+          <div className="stat-kpi-badge stat-kpi-badge--matcha">
+            <PurinCleanRecallBadge size={24} />
+          </div>
+          <div className="stat-kpi-content">
+            <div className="stat-kpi-value stat-kpi-value--matcha">
               {reviewLogs.length > 0 ? `${summary.accuracyPct}%` : '—'}
             </div>
-          </div>
-          <div style={{ flexShrink: 0 }}>
-            <PurinCleanRecallBadge size={36} />
+            <div className="stat-kpi-label">Clean Recall</div>
           </div>
         </div>
 
-        <div
-          className="surface-panel"
-          style={{
-            padding: 'var(--space-4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-2)',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: 'var(--text-xs)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              Mastered (21d+)
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-2xl)',
-                color: 'var(--state-matcha)',
-                marginTop: '4px',
-              }}
-            >
+        <div className="surface-panel stat-kpi-card">
+          <div
+            className="stat-kpi-badge stat-kpi-badge--matcha"
+            style={{ opacity: summary.mastered > 0 ? 1 : 0.65 }}
+          >
+            <BeretStamp size={28} animate={summary.mastered > 0} />
+          </div>
+          <div className="stat-kpi-content">
+            <div className="stat-kpi-value stat-kpi-value--matcha">
               {summary.mastered}
             </div>
-          </div>
-          <div
-            style={{
-              flexShrink: 0,
-              opacity: summary.mastered > 0 ? 1 : 0.45,
-            }}
-          >
-            <BeretStamp size={40} animate={summary.mastered > 0} />
+            <div className="stat-kpi-label">Mastered (21d+)</div>
           </div>
         </div>
       </section>
 
       {/* Card Mastery Breakdown */}
-      <section
-        className="surface-panel anim-pop-in"
-        style={{
-          padding: 'var(--space-5)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 'var(--space-3)',
-        }}
-      >
-        <h2
-          style={{
-            margin: 0,
-            fontFamily: 'var(--font-display)',
-            fontWeight: 900,
-            fontSize: 'var(--text-lg)',
-          }}
-        >
-          Card Mastery Breakdown
-        </h2>
+      <section className="surface-panel stats-section-card anim-pop-in">
+        <div className="stats-section-header">
+          <h2 className="stats-section-title">Card Mastery Breakdown</h2>
+          <span className="pill-caramel">
+            {allConcepts.length} {allConcepts.length === 1 ? 'card' : 'cards'}
+          </span>
+        </div>
 
-        {[
-          {
-            label: 'New & Learning',
-            count: summary.learningCount,
-            mastered: false,
-          },
-          {
-            label: 'Familiar',
-            count: summary.familiarCount,
-            mastered: false,
-          },
-          {
-            label: 'Mastered',
-            count: summary.mastered,
-            mastered: true,
-          },
-        ].map((row) => {
-          const pct =
-            allConcepts.length > 0
-              ? Math.round((row.count / allConcepts.length) * 100)
-              : 0
-          return (
-            <div key={row.label}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  marginBottom: '6px',
-                  fontSize: 'var(--text-xs)',
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontWeight: 800,
-                  }}
-                >
-                  {row.label}
-                </span>
-                <span
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    color: 'var(--ink-secondary)',
-                  }}
-                >
-                  {row.count} ({pct}%)
-                </span>
+        <div className="stats-breakdown-list">
+          {(
+            [
+              {
+                label: 'New & Learning',
+                count: summary.learningCount,
+                tier: 'learning',
+              },
+              {
+                label: 'Familiar',
+                count: summary.familiarCount,
+                tier: 'familiar',
+              },
+              {
+                label: 'Mastered',
+                count: summary.mastered,
+                tier: 'mastered',
+              },
+            ] as const
+          ).map((row) => {
+            const pct =
+              allConcepts.length > 0
+                ? Math.round((row.count / allConcepts.length) * 100)
+                : 0
+            return (
+              <div key={row.label} className="stats-breakdown-row">
+                <div className="stats-breakdown-meta">
+                  <span className="stats-tier-label">
+                    <span
+                      className="stats-tier-dot"
+                      data-tier={row.tier}
+                      aria-hidden="true"
+                    />
+                    <span>{row.label}</span>
+                  </span>
+                  <span className="stats-mono-metric">
+                    {row.count} ({pct}%)
+                  </span>
+                </div>
+                <div className="stability-track stability-track--stats">
+                  <div
+                    className="stability-fill"
+                    data-tier={row.tier}
+                    data-mastered={row.tier === 'mastered' ? 'true' : 'false'}
+                    style={{
+                      width: `${row.count > 0 ? Math.max(4, pct) : 0}%`,
+                    }}
+                  />
+                </div>
               </div>
-              <div className="stability-track">
-                <div
-                  className="stability-fill"
-                  data-mastered={row.mastered ? 'true' : 'false'}
-                  style={{ width: `${row.count > 0 ? Math.max(4, pct) : 0}%` }}
-                />
-              </div>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
       </section>
 
       {showEmptyOnboarding ? (
@@ -374,34 +251,9 @@ export function StatsView({
           </button>
         </section>
       ) : (
-        <section
-          className="surface-panel anim-pop-in"
-          style={{
-            padding: 'var(--space-5)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-3)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-            }}
-          >
-            <h2
-              style={{
-                margin: 0,
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-lg)',
-              }}
-            >
-              Deck Mastery Overview
-            </h2>
+        <section className="surface-panel stats-section-card anim-pop-in">
+          <div className="stats-section-header">
+            <h2 className="stats-section-title">Deck Mastery Overview</h2>
             {reviewLogs.length === 0 && (
               <button
                 type="button"
@@ -414,81 +266,77 @@ export function StatsView({
               </button>
             )}
           </div>
-          {decks.map((deck) => {
-            const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
-            const avg =
-              deckCards.length > 0
-                ? deckCards.reduce((sum, c) => sum + c.stability, 0) /
-                  deckCards.length
-                : 0
-            const pct = Math.min(
-              100,
-              Math.round((avg / MASTERY_STABILITY_DAYS) * 100),
-            )
-            const masteredInDeck = deckCards.filter(
-              (c) => c.stability >= MASTERY_STABILITY_DAYS,
-            ).length
 
-            return (
-              <div
-                key={deck.id}
-                className="card-list-row"
-                style={{
-                  flexDirection: 'column',
-                  gap: '6px',
-                  alignItems: 'stretch',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-2)',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-display)',
-                      fontWeight: 800,
-                      fontSize: 'var(--text-sm)',
-                    }}
-                  >
-                    {deck.title}
-                  </span>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-2)',
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--ink-secondary)',
-                      }}
-                    >
-                      {pct}% mastery
-                    </span>
-                    {masteredInDeck > 0 && <BeretStamp size={28} />}
+          <div className="stats-deck-list">
+            {decks.map((deck) => {
+              const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
+              const avg =
+                deckCards.length > 0
+                  ? deckCards.reduce((sum, c) => sum + c.stability, 0) /
+                    deckCards.length
+                  : 0
+              const pct = Math.min(
+                100,
+                Math.round((avg / MASTERY_STABILITY_DAYS) * 100),
+              )
+              const masteredInDeck = deckCards.filter(
+                (c) => c.stability >= MASTERY_STABILITY_DAYS,
+              ).length
+              const tier =
+                pct >= 80 ? 'mastered' : pct >= 30 ? 'familiar' : 'learning'
+
+              const rowContent = (
+                <>
+                  <div className="stats-deck-row-top">
+                    <div className="stats-deck-title-group">
+                      <span
+                        className="deck-folder-dot"
+                        style={{ backgroundColor: deck.colorAccent }}
+                        aria-hidden="true"
+                      />
+                      <span className="stats-deck-name">{deck.title}</span>
+                    </div>
+                    <div className="stats-deck-meta-group">
+                      <span className="stats-mono-metric">
+                        {deckCards.length}{' '}
+                        {deckCards.length === 1 ? 'card' : 'cards'} · {pct}%
+                      </span>
+                      {masteredInDeck > 0 && <BeretStamp size={26} />}
+                    </div>
                   </div>
+                  <div className="stability-track stability-track--stats">
+                    <div
+                      className="stability-fill"
+                      data-tier={tier}
+                      data-mastered={tier === 'mastered' ? 'true' : 'false'}
+                      style={{
+                        width: `${deckCards.length > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </>
+              )
+
+              if (onOpenDeck) {
+                return (
+                  <button
+                    key={deck.id}
+                    type="button"
+                    className="card-list-row stats-deck-row stats-deck-row--interactive"
+                    onClick={() => onOpenDeck(deck.id)}
+                  >
+                    {rowContent}
+                  </button>
+                )
+              }
+
+              return (
+                <div key={deck.id} className="card-list-row stats-deck-row">
+                  {rowContent}
                 </div>
-                <div className="stability-track">
-                  <div
-                    className="stability-fill"
-                    data-mastered={
-                      pct >= 100 ? 'true' : 'false'
-                    }
-                    style={{
-                      width: `${deckCards.length > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
         </section>
       )}
     </main>

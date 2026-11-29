@@ -677,7 +677,9 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
           >
             <div className="import-mode-header">
               <span className="import-mode-title">
-                <QaModeIcon size={15} />
+                <span className="import-mode-icon" aria-hidden="true">
+                  <QaModeIcon size={15} />
+                </span>
                 <span>Exact Reviewer (Verbatim)</span>
               </span>
               {parsedDoc && !parsedDoc.imagePayload && verbatimMatchCount > 0 && (
@@ -691,7 +693,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
               )}
             </div>
             <span className="import-mode-desc">
-              Word-for-word from Q&amp;A or True/False reviewers
+              Word-for-word Q&amp;A &amp; True/False reviewers
             </span>
           </button>
 
@@ -706,7 +708,9 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
           >
             <div className="import-mode-header">
               <span className="import-mode-title">
-                <SparklesIcon size={15} />
+                <span className="import-mode-icon" aria-hidden="true">
+                  <SparklesIcon size={15} />
+                </span>
                 <span>Generate from Notes / Slides (AI)</span>
               </span>
             </div>
@@ -846,7 +850,9 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
             if (file) void handleFileSelected(file)
           }}
         >
-          <UploadIcon size={28} />
+          <span className="dropzone-icon-badge" aria-hidden="true">
+            <UploadIcon size={24} />
+          </span>
           <div
             style={{
               fontFamily: 'var(--font-display)',
@@ -857,10 +863,10 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
           >
             {parsingFile
               ? 'Reading file...'
-              : 'Drop a file here or tap to browse'}
+              : 'Drop a file or tap to browse'}
           </div>
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-muted)' }}>
-            PDF · DOCX · PPTX · TXT · Images
+            PDF · DOCX · PPTX · TXT · Image
           </div>
         </div>
       ) : (

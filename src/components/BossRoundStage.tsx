@@ -79,6 +79,7 @@ export function BossRoundStage({
   const [bestStreak, setBestStreak] = useState(0)
   const [wobbleKey, setWobbleKey] = useState(0)
   const [shakeKey, setShakeKey] = useState(0)
+  const [mascotReactionKey, setMascotReactionKey] = useState(0)
 
   const abortRef = useRef<AbortController | null>(null)
   const questionShownAtRef = useRef<number>(0)
@@ -202,11 +203,13 @@ export function BossRoundStage({
         setStreak(nextStreak)
         setBestStreak((prev) => Math.max(prev, nextStreak))
         setWobbleKey((k) => k + 1)
+        setMascotReactionKey((k) => k + 1)
         playStreakChime(nextStreak)
         triggerHaptic('success')
       } else {
         setStreak(0)
         setShakeKey((k) => k + 1)
+        setMascotReactionKey((k) => k + 1)
         playPuddingBreakTap()
         triggerHaptic('warning')
       }
@@ -277,11 +280,13 @@ export function BossRoundStage({
 
   const expression: PurinExpression = isComplete
     ? 'celebrate'
-    : activeAnswer && !activeAnswer.isCorrect
-      ? 'pudding-break'
-      : streak >= 3
-        ? 'streak'
-        : 'focused'
+    : activeAnswer
+      ? activeAnswer.isCorrect
+        ? streak >= 2
+          ? 'streak'
+          : 'happy'
+        : 'pudding-break'
+      : 'focused'
 
   const missedQuestions = useMemo(() => {
     const missedIds = new Set(
@@ -291,12 +296,12 @@ export function BossRoundStage({
   }, [answers, questions])
 
   return (
-    <div className="bg-paper-grain purin-shell study-overlay-shell">
+    <div className="bg-paper-grain purin-shell study-overlay-shell boss-round-shell">
       <StationeryBackdrop />
-      <header className="purin-top-chrome purin-top-chrome--study">
+      <header className="purin-top-chrome purin-top-chrome--study purin-top-chrome--boss">
         <button
           type="button"
-          className="btn-icon"
+          className="btn-icon btn-icon--compact"
           onClick={() => {
             abortRef.current?.abort()
             onClose()
@@ -304,14 +309,14 @@ export function BossRoundStage({
           aria-label="Exit Weekly Boss Round"
           title="Exit Weekly Boss Round"
         >
-          <CloseIcon />
+          <CloseIcon size={18} />
         </button>
 
         <span
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: '7px',
             fontFamily: 'var(--font-display)',
             fontWeight: 900,
             fontSize: 'var(--text-base)',
@@ -322,30 +327,30 @@ export function BossRoundStage({
             whiteSpace: 'nowrap',
           }}
         >
-          <CrownIcon size={18} />
+          <CrownIcon size={17} />
           <span>Weekly Boss Round</span>
         </span>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon btn-icon--compact"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute study chimes' : 'Mute study chimes'}
             aria-pressed={muted}
             title={muted ? 'Sound Muted' : 'Sound On'}
           >
-            {muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
+            {muted ? <VolumeOffIcon size={17} /> : <VolumeOnIcon size={17} />}
           </button>
 
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon btn-icon--compact"
             onClick={onToggleTheme}
             aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
             title={theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'}
           >
-            {theme === 'light' ? <MoonIcon /> : <SunIcon />}
+            {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
           </button>
         </div>
       </header>
@@ -415,8 +420,8 @@ export function BossRoundStage({
         </>
       ) : isComplete ? (
         <>
-          <main className="purin-stage" style={{ justifyContent: 'center' }}>
-            <div className="card-stage-wrapper">
+          <main className="purin-stage boss-round-stage boss-round-stage--center">
+            <div className="card-stage-wrapper boss-card-wrapper">
               <div className="peeking-purin-head-layer">
                 <PeekingPurinHead expression="celebrate" />
               </div>
@@ -424,21 +429,11 @@ export function BossRoundStage({
                 <PeekingPurinPaws />
               </div>
               <section
-                className="card-stationery anim-pop-in"
-                style={{
-                  position: 'relative',
-                  zIndex: 'var(--z-card)',
-                  padding: 'var(--space-6)',
-                  textAlign: 'center',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 'var(--space-4)',
-                }}
+                className="card-stationery anim-pop-in boss-victory-card"
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                  <SleepingPurinMuffin width={150} />
-                  {accuracyPct >= 70 && <BeretStamp size={62} />}
+                  <SleepingPurinMuffin width={118} />
+                  {accuracyPct >= 70 && <BeretStamp size={54} />}
                 </div>
 
                 <span className={accuracyPct >= 70 ? 'pill-matcha' : 'pill-caramel'}>
@@ -451,7 +446,7 @@ export function BossRoundStage({
                     margin: 0,
                     fontFamily: 'var(--font-display)',
                     fontWeight: 900,
-                    fontSize: 'var(--text-xl)',
+                    fontSize: 'var(--text-lg)',
                   }}
                 >
                   {accuracyPct >= 80
@@ -471,23 +466,13 @@ export function BossRoundStage({
                     Score: {correctCount} / {questions.length} ({accuracyPct}%)
                   </span>
                   <span className="pill-caramel">Best streak: {bestStreak}</span>
-                  <span className="pill-sky">
+                  <span className="pill-custard">
                     {mode === 'ai' ? 'AI Scenarios' : 'Offline Cards'}
                   </span>
                 </div>
 
                 {missedQuestions.length > 0 && (
-                  <div
-                    className="surface-panel"
-                    style={{
-                      width: '100%',
-                      padding: 'var(--space-3) var(--space-4)',
-                      textAlign: 'left',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 'var(--space-2)',
-                    }}
-                  >
+                  <div className="surface-panel boss-missed-list">
                     <div
                       style={{
                         fontFamily: 'var(--font-display)',
@@ -495,7 +480,7 @@ export function BossRoundStage({
                         fontSize: 'var(--text-xs)',
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
-                        color: 'var(--state-apricot)',
+                        color: 'var(--apricot-ink)',
                       }}
                     >
                       Cards to Review Again ({missedQuestions.length})
@@ -505,7 +490,7 @@ export function BossRoundStage({
                         key={q.id}
                         style={{
                           fontSize: 'var(--text-xs)',
-                          lineHeight: 1.45,
+                          lineHeight: 1.4,
                           color: 'var(--ink-primary)',
                         }}
                       >
@@ -521,20 +506,21 @@ export function BossRoundStage({
                     flexWrap: 'wrap',
                     justifyContent: 'center',
                     gap: 'var(--space-3)',
-                    marginTop: 'var(--space-1)',
                   }}
                 >
                   <button
                     type="button"
                     className="btn-pudding"
+                    style={{ minHeight: '44px' }}
                     onClick={handleStartNewRound}
                   >
-                    <ResetIcon size={17} />
+                    <ResetIcon size={16} />
                     <span>New Boss Round</span>
                   </button>
                   <button
                     type="button"
                     className="btn-stationery"
+                    style={{ minHeight: '44px' }}
                     onClick={onClose}
                   >
                     <span>Back to Decks</span>
@@ -544,35 +530,30 @@ export function BossRoundStage({
             </div>
           </main>
           <div
-            className="purin-bottom-dock purin-bottom-dock--overlay"
+            className="purin-bottom-dock purin-bottom-dock--overlay purin-bottom-dock--boss"
             aria-hidden="true"
           />
         </>
       ) : currentQuestion ? (
         <>
-          <main className="purin-stage">
-            {/* Boss Round Progress Header */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 'var(--space-2)',
-                }}
-              >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <main className="purin-stage boss-round-stage">
+            {/* Compact Boss Round Progress Strip */}
+            <div className="boss-progress-strip">
+              <div className="boss-progress-meta">
+                <div className="boss-progress-pills">
                   <span className="pill-caramel">
-                    Scenario {currentIndex + 1} / {questions.length}
+                    {currentIndex + 1} / {questions.length}
                   </span>
-                  <span className={mode === 'ai' ? 'pill-sky' : 'pill-caramel'}>
-                    {mode === 'ai' ? 'AI Scenario' : 'Offline Mode'}
+                  <span className={mode === 'ai' ? 'pill-custard' : 'pill-caramel'}>
+                    {mode === 'ai' ? 'AI' : 'Offline'}
                   </span>
                   {weakSpotCount > 0 && (
                     <span className="pill-apricot">
-                      {weakSpotCount} weak {weakSpotCount === 1 ? 'spot' : 'spots'}
+                      {weakSpotCount} weak
                     </span>
+                  )}
+                  {fallbackNotice && (
+                    <span className="boss-fallback-note">{fallbackNotice}</span>
                   )}
                 </div>
 
@@ -582,6 +563,7 @@ export function BossRoundStage({
                     fontSize: 'var(--text-xs)',
                     fontWeight: 600,
                     color: 'var(--ink-secondary)',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   {correctCount} correct
@@ -592,140 +574,111 @@ export function BossRoundStage({
                 className="pudding-meter-bar"
                 aria-label={`Boss Round progress ${progressPct}%`}
               >
-                <div className="pudding-track">
+                <div className="pudding-track pudding-track--compact">
                   <div
                     className="pudding-fill"
                     style={{ width: `${Math.max(4, progressPct)}%` }}
                   />
                 </div>
-                <PuddingMeter wobbleKey={wobbleKey} size={32} />
+                <PuddingMeter wobbleKey={wobbleKey} size={26} />
               </div>
-
-              {fallbackNotice && (
-                <div
-                  style={{
-                    fontSize: 'var(--text-xs)',
-                    color: 'var(--ink-secondary)',
-                    textAlign: 'center',
-                  }}
-                >
-                  {fallbackNotice}
-                </div>
-              )}
             </div>
 
             {/* Scenario MCQ Card with Peeking Purin ("Paws Over the Border") */}
-            <div
-              key={`${currentQuestion.id}_${shakeKey}`}
-              className={`card-stage-wrapper${shakeKey > 0 && activeAnswer && !activeAnswer.isCorrect ? ' anim-shake' : ''}`}
-            >
-              <div className="peeking-purin-head-layer">
-                <PeekingPurinHead expression={expression} />
-              </div>
-              <div className="peeking-purin-paws-layer">
-                <PeekingPurinPaws />
-              </div>
-
-              <article className="card-stationery study-quiz-card anim-pop-in">
-                <header
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 'var(--space-2)',
-                  }}
-                >
-                  <span className="pill-caramel">{currentQuestion.deckTitle}</span>
-                  <span className="pill-sky">{currentQuestion.coreTerm}</span>
-                </header>
-
-                <p className="study-prompt-centered study-prompt-centered--mcq">
-                  {currentQuestion.scenarioPrompt}
-                </p>
-
-                <div
-                  className="mcq-list"
-                  role="group"
-                  aria-label="Boss Round answer choices"
-                >
-                  {currentQuestion.choices.map((choice, idx) => {
-                    let state: 'correct' | 'wrong' | undefined
-                    if (activeAnswer) {
-                      if (choice.isCorrect) state = 'correct'
-                      else if (activeAnswer.selectedChoiceId === choice.id)
-                        state = 'wrong'
-                    }
-                    return (
-                      <button
-                        key={choice.id}
-                        type="button"
-                        className="mcq-option"
-                        data-state={state}
-                        disabled={Boolean(activeAnswer)}
-                        onClick={() => void handleSelectChoice(choice)}
-                      >
-                        <span className="mcq-index-badge">
-                          {MCQ_LETTERS[idx] ?? choice.shortcut}
-                        </span>
-                        <span>{choice.text}</span>
-                      </button>
-                    )
-                  })}
+            <div className="boss-card-center">
+              <div
+                key={`${currentQuestion.id}_${shakeKey}`}
+                className={`card-stage-wrapper boss-card-wrapper${shakeKey > 0 && activeAnswer && !activeAnswer.isCorrect ? ' anim-shake' : ''}`}
+              >
+                <div className="peeking-purin-head-layer">
+                  <PeekingPurinHead
+                    expression={expression}
+                    reactionKey={mascotReactionKey}
+                  />
+                </div>
+                <div className="peeking-purin-paws-layer">
+                  <PeekingPurinPaws />
                 </div>
 
-                {/* Immediate Explanation Feedback */}
-                {activeAnswer && (
+                <article className="card-stationery study-quiz-card boss-quiz-card anim-pop-in">
+                  <header className="boss-card-header">
+                    <span className="pill-caramel boss-tag-pill">
+                      {currentQuestion.deckTitle}
+                    </span>
+                    <span className="pill-custard boss-tag-pill">
+                      {currentQuestion.coreTerm}
+                    </span>
+                  </header>
+
+                  <p className="study-prompt-centered boss-prompt">
+                    {currentQuestion.scenarioPrompt}
+                  </p>
+
                   <div
-                    className={
-                      activeAnswer.isCorrect
-                        ? 'recall-feedback-banner anim-pop-in'
-                        : 'pudding-break-drawer anim-drawer-unfold'
-                    }
-                    data-verdict={activeAnswer.isCorrect ? 'exact' : undefined}
-                    role="status"
-                    style={{ marginTop: 'var(--space-2)', marginBottom: 0 }}
+                    className="mcq-list boss-mcq-list"
+                    role="group"
+                    aria-label="Boss Round answer choices"
                   >
-                    <div
-                      style={{
-                        fontFamily: 'var(--font-display)',
-                        fontWeight: 900,
-                        fontSize: 'var(--text-sm)',
-                        color: activeAnswer.isCorrect
-                          ? 'var(--state-matcha)'
-                          : 'var(--state-apricot)',
-                        marginBottom: '4px',
-                      }}
-                    >
-                      {activeAnswer.isCorrect
-                        ? 'Nailed it!'
-                        : 'Pudding break! Logged for extra practice.'}
-                    </div>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--ink-primary)',
-                        lineHeight: 'var(--leading-relaxed)',
-                      }}
-                    >
-                      {currentQuestion.explanation}
-                    </p>
+                    {currentQuestion.choices.map((choice, idx) => {
+                      let state: 'correct' | 'wrong' | undefined
+                      if (activeAnswer) {
+                        if (choice.isCorrect) state = 'correct'
+                        else if (activeAnswer.selectedChoiceId === choice.id)
+                          state = 'wrong'
+                      }
+                      return (
+                        <button
+                          key={choice.id}
+                          type="button"
+                          className="mcq-option boss-mcq-option"
+                          data-state={state}
+                          disabled={Boolean(activeAnswer)}
+                          onClick={() => void handleSelectChoice(choice)}
+                        >
+                          <span className="mcq-index-badge">
+                            {MCQ_LETTERS[idx] ?? choice.shortcut}
+                          </span>
+                          <span className="boss-mcq-text">{choice.text}</span>
+                        </button>
+                      )
+                    })}
                   </div>
-                )}
-              </article>
+
+                  {/* Compact Inline Explanation Banner */}
+                  {activeAnswer && (
+                    <div
+                      className={`boss-feedback-inline ${
+                        activeAnswer.isCorrect
+                          ? 'anim-pop-in'
+                          : 'anim-drawer-unfold'
+                      }`}
+                      data-verdict={activeAnswer.isCorrect ? 'correct' : 'wrong'}
+                      role="status"
+                    >
+                      <span className="boss-feedback-title">
+                        {activeAnswer.isCorrect
+                          ? 'Nailed it!'
+                          : 'Pudding break!'}
+                      </span>{' '}
+                      <span className="boss-feedback-copy">
+                        {currentQuestion.explanation}
+                      </span>
+                    </div>
+                  )}
+                </article>
+              </div>
             </div>
           </main>
 
-          <footer className="purin-bottom-dock purin-bottom-dock--overlay">
+          <footer className="purin-bottom-dock purin-bottom-dock--overlay purin-bottom-dock--boss">
             {activeAnswer ? (
               <button
                 type="button"
                 className="btn-pudding"
-                style={{ width: '100%' }}
+                style={{ width: '100%', minHeight: '46px' }}
                 onClick={handleAdvance}
               >
-                <CheckIcon size={18} />
+                <CheckIcon size={17} />
                 <span>
                   {currentIndex + 1 >= questions.length
                     ? 'View Boss Round Summary'

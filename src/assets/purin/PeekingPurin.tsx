@@ -13,6 +13,7 @@ export type PurinExpression =
 interface PeekingPurinHeadProps {
   expression: PurinExpression
   interactive?: boolean
+  reactionKey?: number
   onBoop?: () => void
 }
 
@@ -34,6 +35,7 @@ const SWEAT_TINT = '#FDECC8'
 export function PeekingPurinHead({
   expression,
   interactive = false,
+  reactionKey = 0,
   onBoop,
 }: PeekingPurinHeadProps) {
   const [boopTick, setBoopTick] = useState(0)
@@ -106,11 +108,17 @@ export function PeekingPurinHead({
 
   const svgClass = boopActive
     ? 'anim-purin-boop'
-    : 'anim-mascot-bob'
+    : isJoyful
+      ? 'anim-purin-cheer'
+      : isCelebrate
+        ? 'anim-purin-celebrate'
+        : isBreak
+          ? 'anim-purin-comfort'
+          : 'anim-mascot-bob'
 
   const svgMarkup = (
     <svg
-      key={`${activeExpression}-${boopTick}`}
+      key={`${activeExpression}-${boopTick}-${reactionKey}`}
       className={svgClass}
       width="160"
       height="66"

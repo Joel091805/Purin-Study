@@ -15,6 +15,7 @@ import {
   PolymorphicCardForm,
   type PolymorphicCardValues,
 } from './PolymorphicCardForm'
+import { StationeryBackdrop } from './StationeryBackdrop'
 
 type AddCardTab = 'quick' | 'highlight' | 'bulk' | 'import'
 
@@ -133,6 +134,7 @@ export function AddCardsWorkspace({
       aria-modal="true"
       aria-labelledby="add-cards-workspace-title"
     >
+      <StationeryBackdrop />
       <div className="workspace-container">
         {/* Top Workspace Header: Single ← Back to Deck CTA + Deck Context */}
         <header className="workspace-header">
@@ -202,7 +204,7 @@ export function AddCardsWorkspace({
           }}
         >
           <div
-            className="folder-tabs studio-tabs"
+            className="folder-tabs studio-tabs workspace-tabs"
             role="tablist"
             aria-label="Card creation mode"
           >
@@ -412,7 +414,7 @@ export function AddCardsWorkspace({
                   lineHeight: 'var(--leading-relaxed)',
                 }}
               >
-                New cards appear here as you save.
+                New cards appear here.
               </p>
             ) : (
               <div
