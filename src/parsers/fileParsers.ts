@@ -73,7 +73,7 @@ interface SegmentedRow {
   runs: RowRun[]
 }
 
-const PDF_CACHE_VERSION_PREFIX = 'pdf-col-v3:'
+const PDF_CACHE_VERSION_PREFIX = 'pdf-col-v4:'
 
 function computeMedian(values: number[], fallback: number): number {
   if (values.length === 0) return fallback
@@ -138,30 +138,61 @@ function groupItemsIntoRows(
   return rows
 }
 
-function estimateItemEndX(
+function estimateItemBounds(
   item: PositionedTextItem,
   medianHeight: number,
-): number {
-  if (item.width > 0) return item.x + item.width
+): { startX: number; endX: number } {
+  const raw = item.str
   const charHeight = item.height > 0 ? item.height : medianHeight
-  return item.x + Math.max(2, item.str.length * charHeight * 0.45)
+  const totalWidth =
+    item.width > 0
+      ? item.width
+      : Math.max(2, raw.length * charHeight * 0.45)
+
+  if (raw.length === 0) {
+    return { startX: item.x, endX: item.x }
+  }
+
+  // Trim leading/trailing whitespace width so padded spaces in pdfjs items never eat into narrow column gutters
+  const leadingSpaces = raw.length - raw.trimStart().length
+  const trailingSpaces = raw.length - raw.trimEnd().length
+  const avgCharW = totalWidth / raw.length
+  const spaceW = Math.min(charHeight * 0.32, avgCharW)
+
+  const startX = item.x + leadingSpaces * spaceW
+  const endX = Math.max(
+    startX + 1,
+    item.x + totalWidth - trailingSpaces * spaceW,
+  )
+  return { startX, endX }
 }
 
 function segmentRowIntoRuns(
   row: TextRow,
-  minGutterWidth: number,
+  pageWidth: number,
   medianHeight: number,
 ): SegmentedRow {
   const runs: RowRun[] = []
+  const widthScale = Math.max(1, pageWidth / 612)
+  const scaledCap = Math.max(14, pageWidth * 0.023)
+
   for (const item of row.items) {
-    const endX = estimateItemEndX(item, medianHeight)
+    const { startX, endX } = estimateItemBounds(item, medianHeight)
+    const itemHeight = item.height > 0 ? item.height : medianHeight
+    // Merge adjacent words on the same baseline only across normal inter-word spaces;
+    // split any wider gap (such as a 16px-28px column gutter) into separate RowRun segments.
+    const maxWordMergeGap = Math.max(
+      10 * widthScale,
+      Math.min(scaledCap, itemHeight * 1.25),
+    )
+
     const prevRun = runs[runs.length - 1]
-    if (prevRun && item.x - prevRun.endX <= minGutterWidth) {
+    if (prevRun && startX - prevRun.endX <= maxWordMergeGap) {
       prevRun.items.push(item)
       if (endX > prevRun.endX) prevRun.endX = endX
     } else {
       runs.push({
-        startX: item.x,
+        startX,
         endX,
         items: [item],
       })
@@ -207,8 +238,8 @@ function detectTwoColumnGutter(
   minGutterWidth: number,
   lineTolerance: number,
 ): DetectedColumnGutter | null {
-  const minCenterX = pageWidth * 0.36
-  const maxCenterX = pageWidth * 0.64
+  const minCenterX = pageWidth * 0.34
+  const maxCenterX = pageWidth * 0.66
   const candidateSet = new Set<number>()
 
   // Collect exact midpoints of genuine multi-run horizontal gaps in the central band
@@ -226,8 +257,8 @@ function detectTwoColumnGutter(
     }
   }
 
-  // Add coarse scan candidates for staggered two-column rows that never share an exact baseline
-  for (let x = Math.round(pageWidth * 0.38); x <= Math.round(pageWidth * 0.62); x += 8) {
+  // Add fine 4px scan candidates for staggered two-column rows or narrow 16px-28px gutters
+  for (let x = Math.round(pageWidth * 0.36); x <= Math.round(pageWidth * 0.64); x += 4) {
     candidateSet.add(x)
   }
 
@@ -244,45 +275,69 @@ function detectTwoColumnGutter(
     let rightMaxY = -Infinity
     let rightMinY = Infinity
     const leftStarts: number[] = []
+    const leftEnds: number[] = []
     const rightStarts: number[] = []
 
     for (const row of rows) {
+      if (row.runs.length === 0) continue
+
+      // Check for a genuine gap between consecutive runs around candidateX
+      let splitIndex = -1
+      for (let i = 0; i < row.runs.length - 1; i += 1) {
+        const leftRun = row.runs[i]
+        const rightRun = row.runs[i + 1]
+        const gap = rightRun.startX - leftRun.endX
+        if (
+          gap >= minGutterWidth &&
+          leftRun.endX <= candidateX + 10 &&
+          rightRun.startX >= candidateX - 10
+        ) {
+          splitIndex = i
+          break
+        }
+      }
+
+      if (splitIndex >= 0) {
+        const firstLeft = row.runs[0]
+        const lastLeft = row.runs[splitIndex]
+        const firstRight = row.runs[splitIndex + 1]
+        splitRows += 1
+        leftStarts.push(firstLeft.startX)
+        leftEnds.push(lastLeft.endX)
+        rightStarts.push(firstRight.startX)
+        if (row.y > leftMaxY) leftMaxY = row.y
+        if (row.y < leftMinY) leftMinY = row.y
+        if (row.y > rightMaxY) rightMaxY = row.y
+        if (row.y < rightMinY) rightMinY = row.y
+        continue
+      }
+
       const hasCrossingRun = row.runs.some(
-        (run) => run.startX < candidateX - 6 && run.endX > candidateX + 6,
+        (run) =>
+          run.startX < candidateX - 8 &&
+          run.endX > candidateX + Math.max(16, minGutterWidth),
       )
       if (hasCrossingRun) {
         crossingRows += 1
         continue
       }
 
-      const leftRuns = row.runs.filter((run) => run.endX <= candidateX + 4)
-      const rightRuns = row.runs.filter((run) => run.startX >= candidateX - 4)
+      const allLeft = row.runs.every((run) => run.endX <= candidateX + 8)
+      const allRight = row.runs.every((run) => run.startX >= candidateX - 8)
 
-      if (leftRuns.length > 0 && rightRuns.length > 0) {
-        const lastLeft = leftRuns[leftRuns.length - 1]
-        const firstRight = rightRuns[0]
-        if (firstRight.startX - lastLeft.endX >= minGutterWidth) {
-          splitRows += 1
-          leftStarts.push(leftRuns[0].startX)
-          rightStarts.push(firstRight.startX)
-          if (row.y > leftMaxY) leftMaxY = row.y
-          if (row.y < leftMinY) leftMinY = row.y
-          if (row.y > rightMaxY) rightMaxY = row.y
-          if (row.y < rightMinY) rightMinY = row.y
-          continue
-        }
-      }
-
-      if (leftRuns.length > 0 && rightRuns.length === 0) {
+      if (allLeft) {
         leftOnlyRows += 1
-        leftStarts.push(leftRuns[0].startX)
+        leftStarts.push(row.runs[0].startX)
+        leftEnds.push(row.runs[row.runs.length - 1].endX)
         if (row.y > leftMaxY) leftMaxY = row.y
         if (row.y < leftMinY) leftMinY = row.y
-      } else if (rightRuns.length > 0 && leftRuns.length === 0) {
+      } else if (allRight) {
         rightOnlyRows += 1
-        rightStarts.push(rightRuns[0].startX)
+        rightStarts.push(row.runs[0].startX)
         if (row.y > rightMaxY) rightMaxY = row.y
         if (row.y < rightMinY) rightMinY = row.y
+      } else {
+        crossingRows += 1
       }
     }
 
@@ -292,6 +347,11 @@ function detectTwoColumnGutter(
       Math.min(leftMaxY, rightMaxY) >=
       Math.max(leftMinY, rightMinY) - lineTolerance
 
+    const leftEdge85 = computePercentile(leftEnds, 0.85, candidateX)
+    const rightEdge15 = computePercentile(rightStarts, 0.15, candidateX)
+    const hasConsistentGutterBand =
+      rightEdge15 - leftEdge85 >= Math.max(12, minGutterWidth * 0.85)
+
     const qualifies =
       totalLeft >= 3 &&
       totalRight >= 3 &&
@@ -300,7 +360,11 @@ function detectTwoColumnGutter(
         (splitRows >= 1 &&
           leftOnlyRows >= 2 &&
           rightOnlyRows >= 2 &&
-          crossingRows <= Math.max(2, Math.floor(rows.length * 0.25))))
+          crossingRows <= Math.max(2, Math.floor(rows.length * 0.25))) ||
+        (leftOnlyRows >= 3 &&
+          rightOnlyRows >= 3 &&
+          hasConsistentGutterBand &&
+          crossingRows <= Math.max(2, Math.floor(rows.length * 0.2))))
 
     if (!qualifies) continue
 
@@ -312,10 +376,10 @@ function detectTwoColumnGutter(
 
     if (score > bestScore) {
       bestScore = score
-      const leftColAnchorX = computePercentile(leftStarts, 0.15, 0)
+      const leftColAnchorX = computePercentile(leftStarts, 0.08, 0)
       const rightColAnchorX = Math.max(
-        candidateX - 2,
-        computePercentile(rightStarts, 0.15, candidateX),
+        candidateX - 6,
+        computePercentile(rightStarts, 0.05, candidateX),
       )
       bestResult = {
         gutterX: candidateX,
@@ -347,9 +411,9 @@ function isFullWidthSegmentedRow(
     // Centered single-run heading straddling the column gutter
     if (
       row.runs.length === 1 &&
-      run.startX > gutter.leftColAnchorX + pageWidth * 0.08 &&
+      run.startX > gutter.leftColAnchorX + pageWidth * 0.1 &&
       run.startX < gutter.gutterX &&
-      run.endX > gutter.gutterX + 12 &&
+      run.endX > gutter.gutterX + 16 &&
       run.endX < pageWidth * 0.9
     ) {
       return true
@@ -372,16 +436,16 @@ function extractOrderedPdfPageLines(
     10,
   )
   const lineTolerance = Math.min(8, Math.max(2.5, medianHeight * 0.48))
-  const minGutterWidth = Math.max(14, medianHeight * 1.6, pageWidth * 0.024)
+  const minGutterWidth = Math.max(14, pageWidth * 0.022)
 
   // 1. Group text items on the same horizontal baseline first
   const allRows = groupItemsIntoRows(positioned, lineTolerance)
-  // 2. Merge adjacent word items into unbroken horizontal runs separated only by genuine column gaps
+  // 2. Merge adjacent word items into unbroken horizontal runs separated by gaps wider than normal inter-word spacing
   const segmentedRows = allRows.map((row) =>
-    segmentRowIntoRuns(row, minGutterWidth, medianHeight),
+    segmentRowIntoRuns(row, pageWidth, medianHeight),
   )
 
-  // 3. Detect a genuine central vertical gutter dynamically (instead of slicing at fixed 0.48 * width)
+  // 3. Detect a genuine central vertical gutter dynamically (supporting narrow 16px-28px gutters)
   const gutter = detectTwoColumnGutter(
     segmentedRows,
     pageWidth,
@@ -412,8 +476,8 @@ function extractOrderedPdfPageLines(
   }
 
   const rightRunMinX = Math.max(
-    gutter.leftColAnchorX + pageWidth * 0.25,
-    Math.min(gutter.gutterX - 4, gutter.rightColAnchorX - 14),
+    gutter.leftColAnchorX + pageWidth * 0.22,
+    Math.min(gutter.gutterX - 4, gutter.rightColAnchorX - 10),
   )
 
   for (const row of segmentedRows) {
