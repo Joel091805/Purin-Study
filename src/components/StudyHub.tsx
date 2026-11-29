@@ -200,24 +200,55 @@ export function StudyHub({
     return decks.filter((d) => d.subjectTag.trim() === activeSubject)
   }, [activeSubject, decks])
 
-  const scopedDue = useMemo(() => {
-    if (!activeSubject) return totalDue
-    return visibleDecks.reduce(
-      (sum, deck) => sum + (deckStatsMap.get(deck.id)?.dueCount ?? 0),
-      0,
-    )
-  }, [activeSubject, deckStatsMap, totalDue, visibleDecks])
+  const { scopedDue, scopedProgressPct } = useMemo(() => {
+    if (!activeSubject) {
+      return { scopedDue: totalDue, scopedProgressPct: dailyProgressPct }
+    }
+    const visibleDeckIds = new Set(visibleDecks.map((d) => d.id))
+    let dueCount = 0
+    let totalCount = 0
+    for (const deck of visibleDecks) {
+      const s = deckStatsMap.get(deck.id)
+      if (s) {
+        dueCount += s.dueCount
+        totalCount += s.totalCount
+      }
+    }
+    const startOfToday = getStartOfTodayMs()
+    const reviewedTodayScoped = reviewLogs.filter(
+      (log) => log.reviewedAt >= startOfToday && visibleDeckIds.has(log.deckId),
+    ).length
+    const goal = reviewedTodayScoped + dueCount
+    const pct =
+      goal === 0
+        ? totalCount > 0
+          ? 100
+          : 0
+        : Math.min(100, Math.round((reviewedTodayScoped / goal) * 100))
+    return { scopedDue: dueCount, scopedProgressPct: pct }
+  }, [
+    activeSubject,
+    dailyProgressPct,
+    deckStatsMap,
+    reviewLogs,
+    totalDue,
+    visibleDecks,
+  ])
+
+  const caughtUpLabel = activeSubject
+    ? `All caught up in ${activeSubject}!`
+    : 'All caught up!'
 
   return (
     <main
       className="purin-stage purin-stage--wide"
       style={{ gap: 'var(--space-4)' }}
     >
-      {/* Compact Daily Companion Strip with Sticker Mascots */}
+      {/* Compact Daily Companion Strip with Sticker Mascots (subject-synced) */}
       <div
-        className={`daily-strip-shell${totalDue > 0 ? ' daily-strip-shell--with-perch' : ''}`}
+        className={`daily-strip-shell${scopedDue > 0 ? ' daily-strip-shell--with-perch' : ''}`}
       >
-        {totalDue > 0 && (
+        {scopedDue > 0 && (
           <div className="daily-strip-megaphone-perch" aria-hidden="true">
             <PurinSticker
               name="quiz-loading"
@@ -232,8 +263,12 @@ export function StudyHub({
           className="surface-panel daily-companion-strip anim-pop-in"
           aria-label="Daily study summary"
         >
-          <div className={totalDue === 0 ? 'daily-strip-relax-row' : 'daily-strip-main'}>
-            {totalDue === 0 && (
+          <div
+            className={
+              scopedDue === 0 ? 'daily-strip-relax-row' : 'daily-strip-main'
+            }
+          >
+            {scopedDue === 0 && (
               <PurinSticker
                 name="relaxing"
                 size={76}
@@ -248,8 +283,8 @@ export function StudyHub({
                   <PurinPawBadge size={15} />
                   <span>{dailyStreak}d streak</span>
                 </span>
-                <span className={totalDue > 0 ? 'pill-apricot' : 'pill-matcha'}>
-                  {totalDue > 0 ? `${totalDue} due` : 'All caught up!'}
+                <span className={scopedDue > 0 ? 'pill-apricot' : 'pill-matcha'}>
+                  {scopedDue > 0 ? `${scopedDue} due` : caughtUpLabel}
                 </span>
                 <span className="daily-strip-meta">
                   {todayReviews} today
@@ -257,12 +292,16 @@ export function StudyHub({
               </div>
 
               <PuddingMeterTrack
-                progressPct={dailyProgressPct}
+                progressPct={scopedProgressPct}
                 wobbleKey={todayReviews}
                 size={26}
                 compact
                 className="daily-strip-meter"
-                ariaLabel={`Daily study progress ${dailyProgressPct}%`}
+                ariaLabel={
+                  activeSubject
+                    ? `${activeSubject} study progress ${scopedProgressPct}%`
+                    : `Daily study progress ${scopedProgressPct}%`
+                }
               />
             </div>
           </div>

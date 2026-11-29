@@ -2005,7 +2005,9 @@ export function ActiveRecallStage({
                   fontSize: 'var(--text-xl)',
                 }}
               >
-                Nap time! You cleared this stack. Streak +1.
+                {session.totalReviews > 0
+                  ? 'Nice work! Stack cleared. Streak +1'
+                  : 'Stack cleared! Keep the streak rolling.'}
               </h2>
               <p
                 style={{

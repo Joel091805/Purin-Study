@@ -871,8 +871,9 @@ export function DeckDetailView({
           </div>
         </div>
 
-        {/* Proportional 44px Action Row: Study Now + Mode + Settings + Teach-Back + Add Cards */}
-        <div className="deck-action-toolbar">
+        {/* Proportional 44px Action Row: Study Now + Mode + Settings + Teach-Back + Add Cards (hidden on empty decks) */}
+        {concepts.length > 0 && (
+          <div className="deck-action-toolbar">
           <button
             type="button"
             className="btn-pudding deck-study-cta"
@@ -1072,7 +1073,8 @@ export function DeckDetailView({
             <PlusIcon size={17} />
             <span>Add Cards</span>
           </button>
-        </div>
+          </div>
+        )}
 
         {enrichingChoices && enrichProgress && (
           <div className="deck-enrich-status anim-pop-in" role="status" aria-live="polite">
@@ -1299,13 +1301,7 @@ export function DeckDetailView({
                 >
                   Add your first card
                 </h3>
-                <p
-                  style={{
-                    margin: '4px 0 0',
-                    fontSize: 'var(--text-xs)',
-                    color: 'var(--ink-secondary)',
-                  }}
-                >
+                <p className="deck-empty-subtitle">
                   Type a quick card below or drop a reviewer file to import.
                 </p>
               </div>
@@ -1383,13 +1379,7 @@ export function DeckDetailView({
                   >
                     Drop a Reviewer / Notes File
                   </div>
-                  <div
-                    style={{
-                      marginTop: '4px',
-                      fontSize: 'var(--text-xs)',
-                      color: 'var(--ink-muted)',
-                    }}
-                  >
+                  <div className="deck-drop-formats">
                     PDF · DOCX · PPTX · TXT · Image
                   </div>
                 </div>

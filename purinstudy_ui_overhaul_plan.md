@@ -68,6 +68,7 @@ To guarantee **Antigravity (Builder)** and **Google Gemini (Planner)** remain 10
 | **Phase 6.11** | **Retry Helper-Strip Reset, Unified Fill-Blanks, Highlighter Cursor/Selection & Cloud-Delete Tombstones** | Fix per-card retry state reset (including 1-card decks), unify `Fill Blanks` / `cloze` with progressive `_ _` slots and `Hint` / `Reveal` / `Explain`, add custom Pompompurin highlighter SVG cursor + tactile word chips + textarea selection **`Blank "<text>"`** bridge, persist `purin_deleted_deck_ids_v1` cloud-delete tombstones, and enable fast `visibilitychange` + `controllerchange` PWA Service Worker updates. |
 | **Phase 6.12** | **Single Unified Answer Box & Multi-Word Drag-to-Highlight Fix** | Remove the duplicate second Answer box in `PolymorphicCardForm` / `InlineCardEditorModal`, add direct `<textarea>` drag-to-blank with the Pompompurin SVG cursor + `Highlight Words` / `Edit Text` ghost toggle, and fix multi-word mouse/touch drag sweeping in `HighlightNoteEditor` via parent `onPointerMove` + `document.elementFromPoint()` over `[data-token-idx]` spans. |
 | **Phase 6.13** | **Pompompurin Sticker Illustrations, Sprite Auto-Trim & Pudding-Physics Micro-Animations** | Auto-trim transparent padding on all 6 sticker PNGs (`alpha > 10` + `4px` margin), export typed `stickers.ts` + `<PurinSticker />` with dark-mode outline contrast and 6 reduced-motion-safe animations, and place stickers across brand emblem, intro splash, empty decks, Home strip, AI loading states, marching progress runner, Daily Review header, and mastery/completion celebrations. |
+| **Phase 6.14** | **Sticker Artifact Cleanup, Subject-Synced Home Strip, Empty-Deck Header Simplification & Study Slot Polish** | Clean stray pixels on `purin_graduate.png` via connected-component flood-fill and align Session Complete copy, sync `StudyHub`'s `.daily-companion-strip` with active subject filters and balanced `440px` meter proportions, hide redundant disabled toolbar on empty `0`-card decks with sharper `0.875rem` quickstart subtitles, and boost `.study-slot-pill--blank` contrast + `.study-overlay-shell` safe-area headroom and `4px` runner start clamp. |
 
 ---
 
@@ -642,6 +643,35 @@ Integrate all 6 handcrafted Pompompurin sticker illustrations across the app wit
    * **`purin_relaxing.png`:** Displayed in `StudyHub.tsx` (`76px`, when `totalDue === 0`) and `ActiveRecallStage.tsx` (`96px`, empty due-scope state).
    * **`purin_school.png`:** Marching progress bar runner (`showRunner` on `PuddingMeterTrack`, `34px`, `scaleX(-1)` + `.anim-sticker-march`, `left: clamp(0%, ${pct}%, calc(100% - 34px))`) in `ActiveRecallStage.tsx`, and beside the title in `DailyReviewModal.tsx` (`44px`).
    * **`purin_graduate.png`:** Celebrates Session Complete in `ActiveRecallStage.tsx` (`112px`), `result.score >= 85` in `FeynmanTeachBackModal.tsx` (`76px`), and `masteryPct === 100` decks in `DeckDetailView.tsx` (`48px`).
+
+---
+
+## Phase 6.14 — Sticker Artifact Cleanup, Subject-Synced Home Strip, Empty-Deck Header Simplification & Study Slot Polish *(Completed)*
+
+### Objective
+Eliminate stray faint/disconnected pixels on `purin_graduate.png`, align Session Complete copy with the graduation celebration sticker, sync the Home Daily Companion Strip with active subject filters and balanced desktop proportions, simplify empty `0`-card deck headers, and improve active recall blank-slot legibility and marching runner top/left clearance.
+
+### Target Files
+* `src/assets/purin/stickers/purin_graduate.png`
+* `src/components/ActiveRecallStage.tsx`
+* `src/components/StudyHub.tsx`
+* `src/components/DeckDetailView.tsx`
+* `src/assets/purin/PuddingMeter.tsx`
+* `src/styles/primitives.css`
+
+### Implemented Specifications
+1. **Graduate Sticker Cleanup & Session Complete Copy (`src/assets/purin/stickers/purin_graduate.png`, `src/components/ActiveRecallStage.tsx`):**
+   * Filtered `purin_graduate.png` via a zero-dependency Node connected-component flood-fill keeping the main mascot component intact, clearing `153` stray/faint pixels outside it, and re-cropping cleanly to `alpha > 10` + `4px` transparent margin (`141×171`).
+   * Updated Session Complete heading from `"Nap time! You cleared this stack. Streak +1."` to **`"Nice work! Stack cleared. Streak +1"`** (or **`"Stack cleared! Keep the streak rolling."`** when no reviews were completed).
+2. **Subject-Synced Home Daily Strip & Balanced Desktop Rhythm (`src/components/StudyHub.tsx`, `src/styles/primitives.css`):**
+   * Synced `.daily-companion-strip` badges, `purin_quiz_loading.png` / `purin_relaxing.png` stickers, `PuddingMeterTrack` progress (`scopedProgressPct`), and Tier 1 CTA to `activeSubject` (`"{scopedDue} due"` + **`Review {activeSubject} ({scopedDue})`** when `scopedDue > 0`; **`All caught up in {activeSubject}!`** + `purin_relaxing.png` when `scopedDue === 0`).
+   * Capped `.daily-strip-meter` to `max-width: 440px` and `.daily-strip-main` to `max-width: 520px` on desktop (`>= 768px`) for balanced rhythm.
+3. **Empty-Deck Header Simplification & Helper Legibility (`src/components/DeckDetailView.tsx`, `src/styles/primitives.css`):**
+   * Hid `.deck-action-toolbar` when `concepts.length === 0` so empty decks show only the top nav, subject pill, deck title, `0 cards`, `0%` mastery bar, and `.deck-empty-quickstart`.
+   * Upgraded `.deck-empty-quickstart .deck-empty-subtitle` and `.deck-empty-quickstart .deck-drop-formats` to `font-size: 0.875rem; color: var(--ink-secondary);`.
+4. **Blank Slot Contrast & Marching Runner Headroom (`src/styles/primitives.css`, `src/assets/purin/PuddingMeter.tsx`):**
+   * Strengthened `.study-slot-pill--blank` with `padding: 4px 12px; font-weight: 800; color: var(--ink-secondary); border-bottom: 2px solid var(--caramel-accent);`.
+   * Increased `.study-overlay-shell` top clearance to `padding-top: max(16px, env(safe-area-inset-top, 16px));` and clamped `PuddingMeterTrack`'s marching runner to `left: clamp(4px, ${clamped}%, calc(100% - 34px))`.
 
 ---
 
