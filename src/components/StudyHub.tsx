@@ -14,6 +14,7 @@ import {
   StudyIcon,
   TrashIcon,
 } from '../assets/purin'
+import { Portal } from './Portal'
 
 const SYNC_NUDGE_DISMISSED_KEY = 'purin_sync_nudge_dismissed_v1'
 
@@ -668,74 +669,76 @@ export function StudyHub({
 
       {/* Quick Delete Deck Confirmation Dialog */}
       {deckToDelete && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="hub-delete-deck-title"
-          onClick={(event) => {
-            if (event.target === event.currentTarget && !deletingDeck) {
-              setDeckToDelete(null)
-            }
-          }}
-        >
+        <Portal>
           <div
-            className="card-stationery modal-sheet anim-pop-in"
-            style={{ maxWidth: '440px' }}
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="hub-delete-deck-title"
+            onClick={(event) => {
+              if (event.target === event.currentTarget && !deletingDeck) {
+                setDeckToDelete(null)
+              }
+            }}
           >
-            <h2
-              id="hub-delete-deck-title"
-              style={{
-                margin: 0,
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-xl)',
-              }}
-            >
-              Delete this deck?
-            </h2>
-            <p
-              style={{
-                margin: 'var(--space-3) 0 var(--space-5)',
-                fontSize: 'var(--text-sm)',
-                color: 'var(--ink-secondary)',
-                lineHeight: 'var(--leading-relaxed)',
-              }}
-            >
-              This will permanently remove <strong>{deckToDelete.title}</strong>
-              , all{' '}
-              {(deckStatsMap.get(deckToDelete.id)?.totalCount ?? 0) === 1
-                ? '1 card'
-                : `${deckStatsMap.get(deckToDelete.id)?.totalCount ?? 0} cards`}
-              , and its review history.
-            </p>
             <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: 'var(--space-2)',
-              }}
+              className="card-stationery modal-sheet anim-pop-in"
+              style={{ maxWidth: '440px' }}
             >
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={deletingDeck}
-                onClick={() => setDeckToDelete(null)}
+              <h2
+                id="hub-delete-deck-title"
+                style={{
+                  margin: 0,
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 900,
+                  fontSize: 'var(--text-xl)',
+                }}
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn-apricot"
-                disabled={deletingDeck}
-                onClick={() => void handleConfirmDeleteDeck()}
+                Delete this deck?
+              </h2>
+              <p
+                style={{
+                  margin: 'var(--space-3) 0 var(--space-5)',
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--ink-secondary)',
+                  lineHeight: 'var(--leading-relaxed)',
+                }}
               >
-                Delete Deck
-              </button>
+                This will permanently remove <strong>{deckToDelete.title}</strong>
+                , all{' '}
+                {(deckStatsMap.get(deckToDelete.id)?.totalCount ?? 0) === 1
+                  ? '1 card'
+                  : `${deckStatsMap.get(deckToDelete.id)?.totalCount ?? 0} cards`}
+                , and its review history.
+              </p>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  gap: 'var(--space-2)',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={deletingDeck}
+                  onClick={() => setDeckToDelete(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-apricot"
+                  disabled={deletingDeck}
+                  onClick={() => void handleConfirmDeleteDeck()}
+                >
+                  Delete Deck
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </Portal>
       )}
     </main>
   )

@@ -29,6 +29,7 @@ import {
   TeachBackIcon,
   type PurinExpression,
 } from '../assets/purin'
+import { Portal } from './Portal'
 
 interface FeynmanTeachBackModalProps {
   deck: Deck
@@ -461,19 +462,20 @@ export function FeynmanTeachBackModal({
     orderedConcepts.length > 0 && Boolean(activeProfessorQuestion)
 
   return (
-    <div
-      className="modal-backdrop quiz-settings-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="feynman-modal-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          abortRef.current?.abort()
-          promptAbortRef.current?.abort()
-          onClose()
-        }
-      }}
-    >
+    <Portal>
+      <div
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="feynman-modal-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            abortRef.current?.abort()
+            promptAbortRef.current?.abort()
+            onClose()
+          }
+        }}
+      >
       <div className="card-stationery stationery-modal stationery-modal--sheet feynman-modal anim-pop-in">
         {/* Part 1: Fixed Header */}
         <header className="modal-header">
@@ -554,22 +556,10 @@ export function FeynmanTeachBackModal({
               {/* Stable AI Professor Sub-Header + Conceptual Prompt */}
               <section className="feynman-prompt-header">
                 <div className="feynman-sub-bar">
-                  <div className="feynman-sub-bar-left">
-                    <span className="feynman-role-badge">
-                      <TeachBackIcon size={13} />
-                      <span>Professor&apos;s Question</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn-ghost feynman-angle-btn"
-                      disabled={grading || isGeneratingPrompt}
-                      onClick={handleNewAngle}
-                      title="Ask the professor for a fresh conceptual angle"
-                    >
-                      <ResetIcon size={13} />
-                      <span>New Angle</span>
-                    </button>
-                  </div>
+                  <span className="feynman-role-badge">
+                    <TeachBackIcon size={13} />
+                    <span>Professor&apos;s Question</span>
+                  </span>
 
                   {totalItems > 1 && (
                     <div className="feynman-prompt-nav">
@@ -608,16 +598,29 @@ export function FeynmanTeachBackModal({
 
                 <p className="feynman-prompt-text">{activeProfessorQuestion}</p>
 
-                {isGeneratingPrompt && (
-                  <div
-                    className="feynman-prompt-status"
-                    role="status"
-                    aria-live="polite"
+                <div className="feynman-prompt-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost feynman-angle-btn"
+                    disabled={grading || isGeneratingPrompt}
+                    onClick={handleNewAngle}
+                    title="Ask the professor for a fresh conceptual angle"
                   >
-                    <SparklesIcon size={13} />
-                    <span>Professor is framing a question...</span>
-                  </div>
-                )}
+                    <ResetIcon size={13} />
+                    <span>New Angle</span>
+                  </button>
+
+                  {isGeneratingPrompt && (
+                    <div
+                      className="feynman-prompt-status"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <SparklesIcon size={13} />
+                      <span>Professor is framing a question...</span>
+                    </div>
+                  )}
+                </div>
               </section>
 
               {/* Missing API Key Banner */}
@@ -961,6 +964,7 @@ export function FeynmanTeachBackModal({
           )}
         </footer>
       </div>
-    </div>
+      </div>
+    </Portal>
   )
 }

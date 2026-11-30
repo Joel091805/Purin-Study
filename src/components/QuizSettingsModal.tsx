@@ -5,6 +5,7 @@ import type {
   QuizSettings,
 } from '../platform'
 import { CloseIcon, SettingsIcon } from '../assets/purin'
+import { Portal } from './Portal'
 
 interface QuizSettingsModalProps {
   settings: QuizSettings
@@ -83,15 +84,16 @@ export function QuizSettingsModal({
   ]
 
   return (
-    <div
-      className="modal-backdrop quiz-settings-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="quiz-settings-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
+    <Portal>
+      <div
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="quiz-settings-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose()
+        }}
+      >
       <div
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '480px' }}
@@ -236,6 +238,7 @@ export function QuizSettingsModal({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   )
 }

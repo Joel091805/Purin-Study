@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Deck } from '../db/schema'
 import { triggerHaptic } from '../platform'
 import { CheckIcon, CloseIcon, PurinSticker, StudyIcon } from '../assets/purin'
+import { Portal } from './Portal'
 
 interface DailyReviewModalProps {
   decks: Deck[]
@@ -144,15 +145,16 @@ export function DailyReviewModal({
   }
 
   return (
-    <div
-      className="modal-backdrop quiz-settings-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="daily-review-picker-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
+    <Portal>
+      <div
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="daily-review-picker-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose()
+        }}
+      >
       <div
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '520px' }}
@@ -325,6 +327,7 @@ export function DailyReviewModal({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   )
 }

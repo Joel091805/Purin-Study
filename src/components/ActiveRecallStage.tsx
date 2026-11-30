@@ -77,6 +77,7 @@ import {
 import { ClozeText } from './ClozeText'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
+import { MobileSheetPortal } from './Portal'
 import { QuizSettingsModal } from './QuizSettingsModal'
 
 const CLOZE_MARKER_CHECK = /\{\{c\d+::([^}]+)\}\}/g
@@ -374,6 +375,7 @@ export function ActiveRecallStage({
   const explainAbortRef = useRef<AbortController | null>(null)
   const explainTimerRef = useRef<number | null>(null)
   const modeMenuRef = useRef<HTMLDivElement | null>(null)
+  const modeMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const typedQaInputRef = useRef<HTMLInputElement | null>(null)
 
   const abortInFlightExplain = useCallback(() => {
@@ -436,9 +438,10 @@ export function ActiveRecallStage({
   useEffect(() => {
     if (!modeMenuOpen) return
     const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node
       if (
-        modeMenuRef.current &&
-        !modeMenuRef.current.contains(event.target as Node)
+        !modeMenuRef.current?.contains(target) &&
+        !modeMenuSheetRef.current?.contains(target)
       ) {
         setModeMenuOpen(false)
       }
@@ -2084,126 +2087,133 @@ export function ActiveRecallStage({
   )
 
   // Compact Gizmo-style Mode Dropdown rendered inside the unified study top bar
-  const renderModeSwitcher = () => (
-    <div
-      className="mode-switcher-wrap"
-      data-open={modeMenuOpen ? 'true' : 'false'}
-      ref={modeMenuRef}
-    >
-      <button
-        type="button"
-        className="mode-switcher-pill study-mode-pill-compact"
-        aria-haspopup="menu"
-        aria-expanded={modeMenuOpen}
-        title={`Test mode: ${activeModeMeta.label}`}
-        onClick={() => setModeMenuOpen((v) => !v)}
-      >
-        <span>{getCompactModeLabel(testMode)}</span>
-        <ChevronDownIcon size={13} />
-      </button>
-
-      {modeMenuOpen && (
-        <>
-          <button
-            type="button"
-            className="mode-switcher-backdrop"
-            aria-label="Close test mode menu"
-            onClick={() => setModeMenuOpen(false)}
-          />
-          <div
-            className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
-            role="menu"
-            aria-label="Switch test mode"
-          >
-            <div className="mode-switcher-sheet-title" aria-hidden="true">
-              Test Mode
-            </div>
-            <div className="mode-switcher-list">
-              {TEST_MODES.map((mode) => {
-                const isDisabled =
-                  (mode.id === 'image_question' && imageConceptCount === 0) ||
-                  (mode.id === 'order_items' && orderConceptCount === 0)
-                const isSelected = testMode === mode.id
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={isSelected}
-                    disabled={isDisabled}
-                    className="mode-switcher-item"
-                    data-active={isSelected ? 'true' : 'false'}
-                    onClick={() => handleSwitchMode(mode.id)}
+  const renderModeSwitcher = () => {
+    const modeMenuContent = (
+      <>
+        <button
+          type="button"
+          className="mode-switcher-backdrop"
+          aria-label="Close test mode menu"
+          onClick={() => setModeMenuOpen(false)}
+        />
+        <div
+          ref={modeMenuSheetRef}
+          className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
+          role="menu"
+          aria-label="Switch test mode"
+        >
+          <div className="mode-switcher-sheet-title" aria-hidden="true">
+            Test Mode
+          </div>
+          <div className="mode-switcher-list">
+            {TEST_MODES.map((mode) => {
+              const isDisabled =
+                (mode.id === 'image_question' && imageConceptCount === 0) ||
+                (mode.id === 'order_items' && orderConceptCount === 0)
+              const isSelected = testMode === mode.id
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isSelected}
+                  disabled={isDisabled}
+                  className="mode-switcher-item"
+                  data-active={isSelected ? 'true' : 'false'}
+                  onClick={() => handleSwitchMode(mode.id)}
+                >
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      minWidth: 0,
+                    }}
                   >
+                    <span className="mode-switcher-icon">
+                      {renderTestModeIcon(mode.id, 16)}
+                    </span>
                     <span
                       style={{
                         display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: '1px',
                         minWidth: 0,
                       }}
                     >
-                      <span className="mode-switcher-icon">
-                        {renderTestModeIcon(mode.id, 16)}
-                      </span>
                       <span
                         style={{
                           display: 'inline-flex',
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: '1px',
-                          minWidth: 0,
+                          alignItems: 'center',
+                          gap: '6px',
                         }}
                       >
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                          }}
-                        >
-                          <span>{mode.label}</span>
-                          {mode.id === 'image_question' && (
-                            <span
-                              className="pill-caramel"
-                              style={{ padding: '1px 7px', fontSize: '0.68rem' }}
-                            >
-                              {imageConceptCount} img
-                            </span>
-                          )}
-                          {mode.id === 'order_items' && orderConceptCount > 0 && (
-                            <span
-                              className="pill-caramel"
-                              style={{ padding: '1px 7px', fontSize: '0.68rem' }}
-                            >
-                              {orderConceptCount} seq
-                            </span>
-                          )}
-                        </span>
-                        {mode.id === 'order_items' && orderConceptCount === 0 && (
+                        <span>{mode.label}</span>
+                        {mode.id === 'image_question' && (
                           <span
-                            style={{
-                              fontFamily: 'var(--font-body)',
-                              fontWeight: 500,
-                              fontSize: '0.68rem',
-                              opacity: 0.72,
-                            }}
+                            className="pill-caramel"
+                            style={{ padding: '1px 7px', fontSize: '0.68rem' }}
                           >
-                            No sequence cards
+                            {imageConceptCount} img
+                          </span>
+                        )}
+                        {mode.id === 'order_items' && orderConceptCount > 0 && (
+                          <span
+                            className="pill-caramel"
+                            style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                          >
+                            {orderConceptCount} seq
                           </span>
                         )}
                       </span>
+                      {mode.id === 'order_items' && orderConceptCount === 0 && (
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-body)',
+                            fontWeight: 500,
+                            fontSize: '0.68rem',
+                            opacity: 0.72,
+                          }}
+                        >
+                          No sequence cards
+                        </span>
+                      )}
                     </span>
-                    {isSelected && <CheckIcon size={14} />}
-                  </button>
-                )
-              })}
-            </div>
+                  </span>
+                  {isSelected && <CheckIcon size={14} />}
+                </button>
+              )
+            })}
           </div>
-        </>
-      )}
-    </div>
-  )
+        </div>
+      </>
+    )
+
+    return (
+      <div
+        className="mode-switcher-wrap"
+        data-open={modeMenuOpen ? 'true' : 'false'}
+        ref={modeMenuRef}
+      >
+        <button
+          type="button"
+          className="mode-switcher-pill study-mode-pill-compact"
+          aria-haspopup="menu"
+          aria-expanded={modeMenuOpen}
+          title={`Test mode: ${activeModeMeta.label}`}
+          onClick={() => setModeMenuOpen((v) => !v)}
+        >
+          <span>{getCompactModeLabel(testMode)}</span>
+          <ChevronDownIcon size={13} />
+        </button>
+
+        {modeMenuOpen && (
+          <MobileSheetPortal>{modeMenuContent}</MobileSheetPortal>
+        )}
+      </div>
+    )
+  }
 
   const renderUnifiedTopBar = (showProgress: boolean) => (
     <header

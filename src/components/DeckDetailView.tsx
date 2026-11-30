@@ -65,6 +65,7 @@ import {
   type PolymorphicCardDraft,
   type PolymorphicCardValues,
 } from './PolymorphicCardForm'
+import { MobileSheetPortal, Portal } from './Portal'
 import { QuizSettingsModal } from './QuizSettingsModal'
 import { ShareDeckModal } from './ShareDeckModal'
 
@@ -186,7 +187,9 @@ export function DeckDetailView({
   const [busyAction, setBusyAction] = useState(false)
 
   const modeMenuRef = useRef<HTMLDivElement | null>(null)
+  const modeMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const deckMenuRef = useRef<HTMLDivElement | null>(null)
+  const deckMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const renameInputRef = useRef<HTMLInputElement | null>(null)
   const enrichAbortRef = useRef<AbortController | null>(null)
 
@@ -208,10 +211,16 @@ export function DeckDetailView({
     if (!modeMenuOpen && !deckMenuOpen) return
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node
-      if (modeMenuRef.current && !modeMenuRef.current.contains(target)) {
+      if (
+        !modeMenuRef.current?.contains(target) &&
+        !modeMenuSheetRef.current?.contains(target)
+      ) {
         setModeMenuOpen(false)
       }
-      if (deckMenuRef.current && !deckMenuRef.current.contains(target)) {
+      if (
+        !deckMenuRef.current?.contains(target) &&
+        !deckMenuSheetRef.current?.contains(target)
+      ) {
         setDeckMenuOpen(false)
       }
     }
@@ -555,150 +564,186 @@ export function DeckDetailView({
             <ChevronDownIcon size={14} />
           </button>
 
-          {deckMenuOpen && (
-            <>
-              <button
-                type="button"
-                className="mode-switcher-backdrop"
-                aria-label="Close deck management menu"
-                onClick={() => setDeckMenuOpen(false)}
-              />
-              <div
-                className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
-                role="menu"
-                aria-label="Deck management options"
-              >
-                <div className="mode-switcher-sheet-title" aria-hidden="true">
-                  Deck Options
-                </div>
-                <div className="mode-switcher-list">
+          {deckMenuOpen &&
+            (() => {
+              const deckMenuContent = (
+                <>
                   <button
                     type="button"
-                    role="menuitem"
-                    className="mode-switcher-item"
-                    onClick={handleStartRename}
+                    className="mode-switcher-backdrop"
+                    aria-label="Close deck management menu"
+                    onClick={() => setDeckMenuOpen(false)}
+                  />
+                  <div
+                    ref={deckMenuSheetRef}
+                    className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
+                    role="menu"
+                    aria-label="Deck management options"
                   >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                    <div
+                      className="mode-switcher-sheet-title"
+                      aria-hidden="true"
                     >
-                      <StudioIcon size={15} />
-                      <span>Rename Deck</span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mode-switcher-item"
-                    disabled={stats.totalCount === 0 || enrichingChoices}
-                    onClick={() => void handleGenerateSmartChoices()}
-                  >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <SparklesIcon size={15} />
-                      <span>Generate Smart Choices (AI)</span>
-                    </span>
-                    {unenrichedChoiceCount > 0 && (
-                      <span
-                        className="pill-caramel"
-                        style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                      Deck Options
+                    </div>
+                    <div className="mode-switcher-list">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item"
+                        onClick={handleStartRename}
                       >
-                        {unenrichedChoiceCount}
-                      </span>
-                    )}
-                  </button>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <StudioIcon size={15} />
+                          <span>Rename Deck</span>
+                        </span>
+                      </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mode-switcher-item"
-                    disabled={stats.totalCount === 0}
-                    onClick={() => {
-                      setDeckMenuOpen(false)
-                      setShowShareModal(true)
-                    }}
-                  >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <ShareIcon size={15} />
-                      <span>Share Deck Code</span>
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item"
+                        disabled={stats.totalCount === 0 || enrichingChoices}
+                        onClick={() => void handleGenerateSmartChoices()}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <SparklesIcon size={15} />
+                          <span>Generate Smart Choices (AI)</span>
+                        </span>
+                        {unenrichedChoiceCount > 0 && (
+                          <span
+                            className="pill-caramel"
+                            style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                          >
+                            {unenrichedChoiceCount}
+                          </span>
+                        )}
+                      </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mode-switcher-item"
-                    onClick={() => void handleExportDeck()}
-                  >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <DownloadIcon size={15} />
-                      <span>Export Deck (.json)</span>
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item"
+                        disabled={stats.totalCount === 0}
+                        onClick={() => {
+                          setDeckMenuOpen(false)
+                          setShowShareModal(true)
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <ShareIcon size={15} />
+                          <span>Share Deck Code</span>
+                        </span>
+                      </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mode-switcher-item"
-                    disabled={stats.totalCount === 0}
-                    onClick={() => {
-                      setDeckMenuOpen(false)
-                      setConfirmAction('reset_progress')
-                    }}
-                  >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <ResetIcon size={15} />
-                      <span>Reset Progress</span>
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item"
+                        onClick={() => void handleExportDeck()}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <DownloadIcon size={15} />
+                          <span>Export Deck (.json)</span>
+                        </span>
+                      </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mode-switcher-item"
-                    disabled={stats.totalCount === 0}
-                    onClick={() => {
-                      setDeckMenuOpen(false)
-                      setConfirmAction('clear_cards')
-                    }}
-                  >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <CloseIcon size={15} />
-                      <span>Clear All Cards</span>
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item"
+                        disabled={stats.totalCount === 0}
+                        onClick={() => {
+                          setDeckMenuOpen(false)
+                          setConfirmAction('reset_progress')
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <ResetIcon size={15} />
+                          <span>Reset Progress</span>
+                        </span>
+                      </button>
 
-                  <div className="mode-switcher-divider" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item"
+                        disabled={stats.totalCount === 0}
+                        onClick={() => {
+                          setDeckMenuOpen(false)
+                          setConfirmAction('clear_cards')
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <CloseIcon size={15} />
+                          <span>Clear All Cards</span>
+                        </span>
+                      </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mode-switcher-item mode-switcher-item--danger"
-                    onClick={() => {
-                      setDeckMenuOpen(false)
-                      setConfirmAction('delete_deck')
-                    }}
-                  >
-                    <span
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <TrashIcon size={15} />
-                      <span>Delete Deck</span>
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
+                      <div className="mode-switcher-divider" role="separator" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="mode-switcher-item mode-switcher-item--danger"
+                        onClick={() => {
+                          setDeckMenuOpen(false)
+                          setConfirmAction('delete_deck')
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <TrashIcon size={15} />
+                          <span>Delete Deck</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )
+              return <MobileSheetPortal>{deckMenuContent}</MobileSheetPortal>
+            })()}
         </div>
       </div>
 
@@ -712,111 +757,101 @@ export function DeckDetailView({
           gap: 'var(--space-4)',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 'var(--space-3)',
-          }}
-        >
-          <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                marginBottom: 'var(--space-2)',
-              }}
-            >
-              <span className="pill-caramel">
-                <span
-                  className="deck-folder-dot"
-                  style={{ backgroundColor: deck.colorAccent || '#F6C445' }}
-                  aria-hidden="true"
-                />
-                <span>{deck.subjectTag}</span>
-              </span>
-
-              {stats.totalCount > 0 &&
-                (stats.dueCount > 0 ? (
-                  <span className="pill-apricot">{stats.dueCount} due</span>
-                ) : (
-                  <span className="pill-matcha">All caught up</span>
-                ))}
+        <div style={{ minWidth: 0, width: '100%' }}>
+          <div className="deck-meta-row">
+            <div className="deck-meta-left">
+              {deck.subjectTag.trim() && (
+                <span className="pill-caramel deck-meta-subject">
+                  <span
+                    className="deck-folder-dot"
+                    style={{ backgroundColor: deck.colorAccent || '#F6C445' }}
+                    aria-hidden="true"
+                  />
+                  <span className="deck-meta-subject-text">
+                    {deck.subjectTag}
+                  </span>
+                </span>
+              )}
 
               <span className="pill-caramel">
                 {stats.totalCount} {stats.totalCount === 1 ? 'card' : 'cards'}
               </span>
             </div>
 
-            {isRenaming ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void handleSaveRename()
-                }}
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: 'var(--space-2)',
-                }}
-              >
-                <input
-                  ref={renameInputRef}
-                  type="text"
-                  className="input-stationery"
-                  style={{ flex: '1 1 220px', fontWeight: 700 }}
-                  value={renameTitle}
-                  onChange={(e) => setRenameTitle(e.target.value)}
-                  aria-label="Deck title"
-                />
-                <button
-                  type="submit"
-                  className="btn-pudding"
-                  style={{ minHeight: '42px', padding: '0 var(--space-4)' }}
-                  disabled={!renameTitle.trim() || busyAction}
-                >
-                  <CheckIcon size={16} />
-                  <span>Save</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
-                  onClick={() => {
-                    setIsRenaming(false)
-                    setRenameTitle(deck.title)
-                  }}
-                >
-                  Cancel
-                </button>
-              </form>
-            ) : (
-              <h1
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-xl)',
-                  lineHeight: 'var(--leading-tight)',
-                }}
-              >
-                {deck.title}
-              </h1>
+            {stats.totalCount > 0 && (
+              <div className="deck-meta-right">
+                {stats.isDeckMastered ? (
+                  <span
+                    className="deck-mastered-pill"
+                    title="All cards in this deck are mastered"
+                  >
+                    <CheckIcon size={14} />
+                    <span>Mastered</span>
+                  </span>
+                ) : stats.dueCount > 0 ? (
+                  <span className="pill-apricot">{stats.dueCount} due</span>
+                ) : (
+                  <span className="pill-matcha">All caught up</span>
+                )}
+              </div>
             )}
           </div>
 
-          {stats.isDeckMastered && (
-            <span
-              className="deck-mastered-pill"
-              title="All cards in this deck are mastered"
+          {isRenaming ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleSaveRename()
+              }}
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+              }}
             >
-              <CheckIcon size={14} />
-              <span>Mastered</span>
-            </span>
+              <input
+                ref={renameInputRef}
+                type="text"
+                className="input-stationery"
+                style={{ flex: '1 1 220px', fontWeight: 700 }}
+                value={renameTitle}
+                onChange={(e) => setRenameTitle(e.target.value)}
+                aria-label="Deck title"
+              />
+              <button
+                type="submit"
+                className="btn-pudding"
+                style={{ minHeight: '42px', padding: '0 var(--space-4)' }}
+                disabled={!renameTitle.trim() || busyAction}
+              >
+                <CheckIcon size={16} />
+                <span>Save</span>
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
+                onClick={() => {
+                  setIsRenaming(false)
+                  setRenameTitle(deck.title)
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <h1
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-xl)',
+                lineHeight: 'var(--leading-tight)',
+              }}
+            >
+              {deck.title}
+            </h1>
           )}
         </div>
 
@@ -894,195 +929,209 @@ export function DeckDetailView({
             </span>
           </button>
 
-          {/* Compact Mode Dropdown */}
-          <div
-            className="mode-switcher-wrap deck-mode-wrap"
-            data-open={modeMenuOpen ? 'true' : 'false'}
-            ref={modeMenuRef}
-          >
-            <button
-              type="button"
-              className="mode-switcher-pill deck-toolbar-btn deck-mode-trigger"
-              aria-haspopup="menu"
-              aria-expanded={modeMenuOpen}
-              title={`Test mode: ${activeModeMeta.label}`}
-              onClick={() => setModeMenuOpen((v) => !v)}
+          <div className="deck-toolbar-secondary">
+            {/* Compact Mode Dropdown */}
+            <div
+              className="mode-switcher-wrap deck-mode-wrap"
+              data-open={modeMenuOpen ? 'true' : 'false'}
+              ref={modeMenuRef}
             >
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
+              <button
+                type="button"
+                className="mode-switcher-pill deck-toolbar-btn deck-mode-trigger"
+                aria-haspopup="menu"
+                aria-expanded={modeMenuOpen}
+                title={`Test mode: ${activeModeMeta.label}`}
+                onClick={() => setModeMenuOpen((v) => !v)}
               >
                 <span
-                  className="deck-mode-prefix"
-                  style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
                 >
-                  Mode:
+                  <span
+                    className="deck-mode-prefix"
+                    style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}
+                  >
+                    Mode:
+                  </span>
+                  <span>{getShortModeLabel(effectiveSelectedMode)}</span>
                 </span>
-                <span>{getShortModeLabel(effectiveSelectedMode)}</span>
-              </span>
-              <ChevronDownIcon size={15} />
+                <ChevronDownIcon size={15} />
+              </button>
+
+              {modeMenuOpen &&
+                (() => {
+                  const modeMenuContent = (
+                    <>
+                      <button
+                        type="button"
+                        className="mode-switcher-backdrop"
+                        aria-label="Close test mode menu"
+                        onClick={() => setModeMenuOpen(false)}
+                      />
+                      <div
+                        ref={modeMenuSheetRef}
+                        className="mode-switcher-menu anim-pop-in"
+                        role="menu"
+                        aria-label="Choose study test mode"
+                      >
+                        <div
+                          className="mode-switcher-sheet-title"
+                          aria-hidden="true"
+                        >
+                          Test Mode
+                        </div>
+                        <div className="mode-switcher-list">
+                          {TEST_MODES.map((mode) => {
+                            const isDisabled =
+                              (mode.id === 'image_question' &&
+                                stats.imageCount === 0) ||
+                              (mode.id === 'order_items' &&
+                                stats.orderCount === 0)
+                            const isSelected = effectiveSelectedMode === mode.id
+                            return (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={isSelected}
+                                disabled={isDisabled}
+                                className="mode-switcher-item"
+                                data-active={isSelected ? 'true' : 'false'}
+                                onClick={() => {
+                                  onSelectMode(mode.id)
+                                  setModeMenuOpen(false)
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: '10px',
+                                    minWidth: 0,
+                                    flex: '1 1 auto',
+                                  }}
+                                >
+                                  <span
+                                    className="mode-switcher-icon"
+                                    style={{ marginTop: '1px' }}
+                                  >
+                                    {renderTestModeIcon(mode.id, 17)}
+                                  </span>
+                                  <span
+                                    style={{
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '2px',
+                                      minWidth: 0,
+                                    }}
+                                  >
+                                    <span
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                      }}
+                                    >
+                                      <span>{mode.label}</span>
+                                      {mode.id === 'image_question' && (
+                                        <span
+                                          className="pill-caramel"
+                                          style={{
+                                            padding: '1px 7px',
+                                            fontSize: '0.68rem',
+                                          }}
+                                        >
+                                          {stats.imageCount} img
+                                        </span>
+                                      )}
+                                      {mode.id === 'order_items' &&
+                                        stats.orderCount > 0 && (
+                                          <span
+                                            className="pill-caramel"
+                                            style={{
+                                              padding: '1px 7px',
+                                              fontSize: '0.68rem',
+                                            }}
+                                          >
+                                            {stats.orderCount} seq
+                                          </span>
+                                        )}
+                                    </span>
+                                    <span
+                                      style={{
+                                        fontFamily: 'var(--font-body)',
+                                        fontWeight: 500,
+                                        fontSize: '0.7rem',
+                                        opacity: isSelected ? 0.9 : 0.72,
+                                      }}
+                                    >
+                                      {mode.id === 'order_items' &&
+                                      stats.orderCount === 0
+                                        ? 'No sequence cards'
+                                        : mode.description}
+                                    </span>
+                                  </span>
+                                </span>
+                                {isSelected && <CheckIcon size={14} />}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )
+                  return <MobileSheetPortal>{modeMenuContent}</MobileSheetPortal>
+                })()}
+            </div>
+
+            {/* Tier 2 Bordered Quiz Settings (Gear) Icon Button */}
+            <button
+              type="button"
+              className="btn-icon deck-toolbar-gear"
+              aria-label="Quiz settings"
+              title="Quiz settings"
+              onClick={() => {
+                setModeMenuOpen(false)
+                setDeckMenuOpen(false)
+                setSettingsOpen(true)
+              }}
+            >
+              <SettingsIcon size={19} />
             </button>
 
-            {modeMenuOpen && (
-              <>
-                <button
-                  type="button"
-                  className="mode-switcher-backdrop"
-                  aria-label="Close test mode menu"
-                  onClick={() => setModeMenuOpen(false)}
-                />
-                <div
-                  className="mode-switcher-menu anim-pop-in"
-                  role="menu"
-                  aria-label="Choose study test mode"
-                >
-                  <div className="mode-switcher-sheet-title" aria-hidden="true">
-                    Test Mode
-                  </div>
-                  <div className="mode-switcher-list">
-                    {TEST_MODES.map((mode) => {
-                      const isDisabled =
-                        (mode.id === 'image_question' && stats.imageCount === 0) ||
-                        (mode.id === 'order_items' && stats.orderCount === 0)
-                      const isSelected = effectiveSelectedMode === mode.id
-                      return (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={isSelected}
-                          disabled={isDisabled}
-                          className="mode-switcher-item"
-                          data-active={isSelected ? 'true' : 'false'}
-                          onClick={() => {
-                            onSelectMode(mode.id)
-                            setModeMenuOpen(false)
-                          }}
-                        >
-                          <span
-                            style={{
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              gap: '10px',
-                              minWidth: 0,
-                              flex: '1 1 auto',
-                            }}
-                          >
-                            <span
-                              className="mode-switcher-icon"
-                              style={{ marginTop: '1px' }}
-                            >
-                              {renderTestModeIcon(mode.id, 17)}
-                            </span>
-                            <span
-                              style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '2px',
-                                minWidth: 0,
-                              }}
-                            >
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '6px',
-                                }}
-                              >
-                                <span>{mode.label}</span>
-                                {mode.id === 'image_question' && (
-                                  <span
-                                    className="pill-caramel"
-                                    style={{
-                                      padding: '1px 7px',
-                                      fontSize: '0.68rem',
-                                    }}
-                                  >
-                                    {stats.imageCount} img
-                                  </span>
-                                )}
-                                {mode.id === 'order_items' && stats.orderCount > 0 && (
-                                  <span
-                                    className="pill-caramel"
-                                    style={{
-                                      padding: '1px 7px',
-                                      fontSize: '0.68rem',
-                                    }}
-                                  >
-                                    {stats.orderCount} seq
-                                  </span>
-                                )}
-                              </span>
-                              <span
-                                style={{
-                                  fontFamily: 'var(--font-body)',
-                                  fontWeight: 500,
-                                  fontSize: '0.7rem',
-                                  opacity: isSelected ? 0.9 : 0.72,
-                                }}
-                              >
-                                {mode.id === 'order_items' && stats.orderCount === 0
-                                  ? 'No sequence cards'
-                                  : mode.description}
-                              </span>
-                            </span>
-                          </span>
-                          {isSelected && <CheckIcon size={14} />}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
+            <button
+              type="button"
+              className="btn-stationery deck-toolbar-btn deck-toolbar-btn--grow"
+              disabled={stats.totalCount === 0}
+              onClick={() => {
+                setModeMenuOpen(false)
+                setDeckMenuOpen(false)
+                setShowTeachBack(true)
+              }}
+            >
+              <TeachBackIcon size={17} />
+              <span>Teach-Back</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-stationery deck-toolbar-btn deck-toolbar-btn--grow deck-add-cards-btn"
+              onClick={() => handleOpenAddCards('quick')}
+            >
+              <PlusIcon size={17} />
+              <span>
+                Add<span className="deck-add-cards-suffix"> Cards</span>
+              </span>
+            </button>
           </div>
-
-          {/* Tier 3 Ghost Quiz Settings (Gear) Icon Button */}
-          <button
-            type="button"
-            className="btn-icon--ghost deck-toolbar-gear"
-            aria-label="Quiz settings"
-            title="Quiz settings"
-            onClick={() => {
-              setModeMenuOpen(false)
-              setDeckMenuOpen(false)
-              setSettingsOpen(true)
-            }}
-          >
-            <SettingsIcon size={19} />
-          </button>
-
-          <button
-            type="button"
-            className="btn-stationery deck-toolbar-btn"
-            disabled={stats.totalCount === 0}
-            onClick={() => {
-              setModeMenuOpen(false)
-              setDeckMenuOpen(false)
-              setShowTeachBack(true)
-            }}
-          >
-            <TeachBackIcon size={17} />
-            <span>Teach-Back</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-stationery deck-toolbar-btn deck-add-cards-btn"
-            onClick={() => handleOpenAddCards('quick')}
-          >
-            <PlusIcon size={17} />
-            <span>
-              Add<span className="deck-add-cards-suffix"> Cards</span>
-            </span>
-          </button>
           </div>
         )}
 
@@ -1522,103 +1571,105 @@ export function DeckDetailView({
 
       {/* Confirmation Dialog for Delete Deck / Clear All Cards / Reset Progress */}
       {confirmAction && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="deck-confirm-title"
-          onClick={(event) => {
-            if (event.target === event.currentTarget && !busyAction) {
-              setConfirmAction(null)
-            }
-          }}
-        >
+        <Portal>
           <div
-            className="card-stationery modal-sheet anim-pop-in"
-            style={{ maxWidth: '440px' }}
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="deck-confirm-title"
+            onClick={(event) => {
+              if (event.target === event.currentTarget && !busyAction) {
+                setConfirmAction(null)
+              }
+            }}
           >
-            <h2
-              id="deck-confirm-title"
-              style={{
-                margin: 0,
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-xl)',
-              }}
-            >
-              {confirmAction === 'delete_deck'
-                ? 'Delete this deck?'
-                : confirmAction === 'clear_cards'
-                  ? 'Clear all cards?'
-                  : 'Reset study progress?'}
-            </h2>
-
-            <p
-              style={{
-                margin: 'var(--space-3) 0 var(--space-5)',
-                fontSize: 'var(--text-sm)',
-                color: 'var(--ink-secondary)',
-                lineHeight: 'var(--leading-relaxed)',
-              }}
-            >
-              {confirmAction === 'delete_deck' ? (
-                <>
-                  This will permanently remove <strong>{deck.title}</strong>,
-                  all {stats.totalCount}{' '}
-                  {stats.totalCount === 1 ? 'card' : 'cards'}, and its review
-                  history.
-                </>
-              ) : confirmAction === 'clear_cards' ? (
-                <>
-                  This will delete all {stats.totalCount}{' '}
-                  {stats.totalCount === 1 ? 'card' : 'cards'} inside{' '}
-                  <strong>{deck.title}</strong> while keeping the empty deck.
-                </>
-              ) : (
-                <>
-                  All {stats.totalCount}{' '}
-                  {stats.totalCount === 1 ? 'card' : 'cards'} in{' '}
-                  <strong>{deck.title}</strong> will return to New state and
-                  become due immediately. No cards will be deleted.
-                </>
-              )}
-            </p>
-
             <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: 'var(--space-2)',
-              }}
+              className="card-stationery modal-sheet anim-pop-in"
+              style={{ maxWidth: '440px' }}
             >
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={busyAction}
-                onClick={() => setConfirmAction(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={
-                  confirmAction === 'reset_progress'
-                    ? 'btn-pudding'
-                    : 'btn-apricot'
-                }
-                disabled={busyAction}
-                onClick={() => void handleConfirmAction()}
+              <h2
+                id="deck-confirm-title"
+                style={{
+                  margin: 0,
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 900,
+                  fontSize: 'var(--text-xl)',
+                }}
               >
                 {confirmAction === 'delete_deck'
-                  ? 'Delete Deck'
+                  ? 'Delete this deck?'
                   : confirmAction === 'clear_cards'
-                    ? 'Clear All Cards'
-                    : 'Reset Progress'}
-              </button>
+                    ? 'Clear all cards?'
+                    : 'Reset study progress?'}
+              </h2>
+
+              <p
+                style={{
+                  margin: 'var(--space-3) 0 var(--space-5)',
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--ink-secondary)',
+                  lineHeight: 'var(--leading-relaxed)',
+                }}
+              >
+                {confirmAction === 'delete_deck' ? (
+                  <>
+                    This will permanently remove <strong>{deck.title}</strong>,
+                    all {stats.totalCount}{' '}
+                    {stats.totalCount === 1 ? 'card' : 'cards'}, and its review
+                    history.
+                  </>
+                ) : confirmAction === 'clear_cards' ? (
+                  <>
+                    This will delete all {stats.totalCount}{' '}
+                    {stats.totalCount === 1 ? 'card' : 'cards'} inside{' '}
+                    <strong>{deck.title}</strong> while keeping the empty deck.
+                  </>
+                ) : (
+                  <>
+                    All {stats.totalCount}{' '}
+                    {stats.totalCount === 1 ? 'card' : 'cards'} in{' '}
+                    <strong>{deck.title}</strong> will return to New state and
+                    become due immediately. No cards will be deleted.
+                  </>
+                )}
+              </p>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  gap: 'var(--space-2)',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={busyAction}
+                  onClick={() => setConfirmAction(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={
+                    confirmAction === 'reset_progress'
+                      ? 'btn-pudding'
+                      : 'btn-apricot'
+                  }
+                  disabled={busyAction}
+                  onClick={() => void handleConfirmAction()}
+                >
+                  {confirmAction === 'delete_deck'
+                    ? 'Delete Deck'
+                    : confirmAction === 'clear_cards'
+                      ? 'Clear All Cards'
+                      : 'Reset Progress'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </Portal>
       )}
       {showTeachBack && (
         <FeynmanTeachBackModal

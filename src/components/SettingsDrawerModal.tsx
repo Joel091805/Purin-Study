@@ -53,6 +53,7 @@ import {
   VolumeOffIcon,
   VolumeOnIcon,
 } from '../assets/purin'
+import { Portal } from './Portal'
 
 export type SettingsDrawerTab = 'share' | 'cloud' | 'ai'
 
@@ -511,15 +512,16 @@ export function SettingsDrawerModal({
   }
 
   return (
-    <div
-      className="modal-backdrop quiz-settings-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-drawer-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
+    <Portal>
+      <div
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-drawer-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose()
+        }}
+      >
       <div
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '560px' }}
@@ -1385,6 +1387,7 @@ export function SettingsDrawerModal({
           )}
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   )
 }

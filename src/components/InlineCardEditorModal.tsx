@@ -6,6 +6,7 @@ import {
   PolymorphicCardForm,
   type PolymorphicCardValues,
 } from './PolymorphicCardForm'
+import { Portal } from './Portal'
 
 interface InlineCardEditorModalProps {
   concept: Concept
@@ -51,52 +52,53 @@ export function InlineCardEditorModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="inline-editor-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
+    <Portal>
       <div
-        className="card-stationery stationery-modal anim-pop-in"
-        style={{ maxWidth: '680px' }}
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="inline-editor-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose()
+        }}
       >
-        <div className="modal-header">
-          <h2
-            id="inline-editor-title"
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontWeight: 900,
-              fontSize: 'var(--text-xl)',
-            }}
-          >
-            Edit Card
-          </h2>
-          <button
-            type="button"
-            className="btn-icon--ghost"
-            onClick={onClose}
-            aria-label="Close editor"
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <div
+          className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
+          style={{ maxWidth: '680px' }}
+        >
+          <div className="modal-header">
+            <h2
+              id="inline-editor-title"
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 900,
+                fontSize: 'var(--text-xl)',
+              }}
+            >
+              Edit Card
+            </h2>
+            <button
+              type="button"
+              className="btn-icon--ghost"
+              onClick={onClose}
+              aria-label="Close editor"
+            >
+              <CloseIcon />
+            </button>
+          </div>
 
-        <div className="modal-body">
-          <PolymorphicCardForm
-            initialConcept={concept}
-            submitLabel="Save Changes"
-            submitIcon="check"
-            onOpenAiSettings={onOpenAiSettings}
-            onCancel={onClose}
-            onSubmit={handleSave}
-          />
+          <div className="modal-body">
+            <PolymorphicCardForm
+              initialConcept={concept}
+              submitLabel="Save Changes"
+              submitIcon="check"
+              onOpenAiSettings={onOpenAiSettings}
+              onSubmit={handleSave}
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </Portal>
   )
 }

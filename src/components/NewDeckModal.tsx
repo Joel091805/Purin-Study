@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createDeck } from '../db/dexie'
 import { triggerHaptic } from '../platform'
 import { CheckIcon, CloseIcon, DecksIcon, PlusIcon } from '../assets/purin'
+import { Portal } from './Portal'
 
 interface NewDeckModalProps {
   onClose: () => void
@@ -65,17 +66,18 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
   }
 
   return (
-    <div
-      className="modal-backdrop quiz-settings-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="new-deck-modal-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !creating) {
-          onClose()
-        }
-      }}
-    >
+    <Portal>
+      <div
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-deck-modal-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget && !creating) {
+            onClose()
+          }
+        }}
+      >
       <div
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '460px' }}
@@ -234,6 +236,7 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   )
 }

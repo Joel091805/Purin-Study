@@ -382,9 +382,11 @@ export function AddCardsWorkspace({
               type="button"
               className="btn-ghost workspace-back-btn"
               onClick={onClose}
+              aria-label={`Back to ${deck.title}`}
             >
               <span aria-hidden="true">←</span>
-              <span>Back to Deck</span>
+              <span className="workspace-back-label-desktop">Back to Deck</span>
+              <span className="workspace-back-label-mobile">{deck.title}</span>
             </button>
 
             <h1 id="add-cards-workspace-title" className="workspace-title-inline">
@@ -398,7 +400,7 @@ export function AddCardsWorkspace({
 
           <div className="workspace-header-actions">
             {toastMessage && (
-              <span className="pill-matcha anim-pop-in" role="status">
+              <span className="pill-matcha workspace-toast anim-pop-in" role="status">
                 <CheckIcon size={14} />
                 <span>{toastMessage}</span>
               </span>
@@ -468,36 +470,45 @@ export function AddCardsWorkspace({
                 <div className="unified-card-section">
                   <div className="highlighter-header-row">
                     <div className="highlighter-header-left">
-                      <label
-                        htmlFor="notes-highlight-textarea"
-                        className="unified-card-label"
-                      >
-                        Study Notes
-                      </label>
-                      <span className="highlighter-icon-pill" aria-hidden="true">
-                        <PurinHighlighterIcon size={15} />
-                      </span>
-                      <span
-                        className="highlighter-header-label"
-                        data-active={notesWordCount > 0 ? 'true' : 'false'}
-                      >
-                        {notesWordCount > 0 ? (
-                          `${notesWordCount} ${
-                            notesWordCount === 1 ? 'word' : 'words'
-                          } blanked`
-                        ) : (
-                          <>
-                            <span className="desktop-only-hint">
-                              Drag across words to blank
+                      {notesRawText.trim().length > 0 && notesWordCount > 0 ? (
+                        <>
+                          <label
+                            htmlFor="notes-highlight-textarea"
+                            className="sr-only"
+                          >
+                            Study Notes
+                          </label>
+                          <span
+                            className="highlighter-header-label"
+                            data-active="true"
+                          >
+                            {notesWordCount}{' '}
+                            {notesWordCount === 1 ? 'word' : 'words'} blanked
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <label
+                            htmlFor="notes-highlight-textarea"
+                            className="unified-card-label"
+                          >
+                            Study Notes
+                          </label>
+                          {notesRawText.trim().length > 0 && (
+                            <span
+                              className="highlighter-desktop-hint-group"
+                              aria-hidden="true"
+                            >
+                              <span className="highlighter-icon-pill">
+                                <PurinHighlighterIcon size={15} />
+                              </span>
+                              <span className="highlighter-header-label">
+                                Drag across words to blank
+                              </span>
                             </span>
-                            <span className="touch-only-hint">
-                              {isHighlightingNotes
-                                ? 'Slide finger across words to blank'
-                                : 'Tap Highlight Words, then slide across words'}
-                            </span>
-                          </>
-                        )}
-                      </span>
+                          )}
+                        </>
+                      )}
                     </div>
 
                     <div className="highlighter-header-actions">
@@ -596,18 +607,14 @@ export function AddCardsWorkspace({
                       </div>
                     </div>
                   )}
+
+                  <p className="notes-helper-caption">
+                    Each highlighted phrase creates one Fill-the-Blanks card.
+                  </p>
                 </div>
 
                 <div className="unified-card-footer">
                   <div className="unified-card-footer-left">
-                    <span
-                      style={{
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--ink-secondary)',
-                      }}
-                    >
-                      Each highlighted phrase creates one Fill-the-Blanks card.
-                    </span>
                     <button
                       type="button"
                       className="btn-icon--ghost"
@@ -635,8 +642,11 @@ export function AddCardsWorkspace({
                         Create {notesHighlightedPhrases.length}{' '}
                         {notesHighlightedPhrases.length === 1
                           ? 'Card'
-                          : 'Cards'}{' '}
-                        from Highlights
+                          : 'Cards'}
+                        <span className="notes-create-suffix">
+                          {' '}
+                          from Highlights
+                        </span>
                       </span>
                     </button>
                   </div>

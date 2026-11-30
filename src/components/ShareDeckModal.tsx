@@ -17,6 +17,7 @@ import {
   ResetIcon,
   ShareIcon,
 } from '../assets/purin'
+import { Portal } from './Portal'
 
 interface ShareDeckModalProps {
   deck: Deck
@@ -134,15 +135,16 @@ export function ShareDeckModal({
   }
 
   return (
-    <div
-      className="modal-backdrop quiz-settings-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-deck-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
+    <Portal>
+      <div
+        className="modal-backdrop quiz-settings-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-deck-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose()
+        }}
+      >
       <div
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '500px' }}
@@ -443,6 +445,7 @@ export function ShareDeckModal({
         )}
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   )
 }

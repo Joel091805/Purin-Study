@@ -39,6 +39,7 @@ import { DailyReviewModal } from './components/DailyReviewModal'
 import { DeckDetailView } from './components/DeckDetailView'
 import { NewDeckModal } from './components/NewDeckModal'
 import type { PolymorphicCardDraft } from './components/PolymorphicCardForm'
+import { Portal } from './components/Portal'
 import { PurinIntroSplash } from './components/PurinIntroSplash'
 import {
   SettingsDrawerModal,
@@ -1177,20 +1178,21 @@ function App() {
 
       {/* Deep-Link Shared Deck Confirmation Modal (?deck=<CODE>) */}
       {deepLinkImport && (
-        <div
-          className="modal-backdrop quiz-settings-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="deeplink-share-title"
-          onClick={(event) => {
-            if (
-              event.target === event.currentTarget &&
-              !(deepLinkImport.status === 'ready' && deepLinkImport.cloning)
-            ) {
-              setDeepLinkImport(null)
-            }
-          }}
-        >
+        <Portal>
+          <div
+            className="modal-backdrop quiz-settings-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="deeplink-share-title"
+            onClick={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                !(deepLinkImport.status === 'ready' && deepLinkImport.cloning)
+              ) {
+                setDeepLinkImport(null)
+              }
+            }}
+          >
           <div
             className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
             style={{ maxWidth: '480px' }}
@@ -1400,7 +1402,8 @@ function App() {
             )}
             </div>
           </div>
-        </div>
+          </div>
+        </Portal>
       )}
 
       <PurinIntroSplash />

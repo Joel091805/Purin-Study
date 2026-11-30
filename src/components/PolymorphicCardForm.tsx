@@ -24,6 +24,7 @@ import {
   type SingleCardClozeOutput,
 } from '../engine/clozeHighlighter'
 import { HighlightNoteEditor } from './HighlightNoteEditor'
+import { MobileSheetPortal } from './Portal'
 
 export interface PolymorphicCardValues {
   coreTerm: string
@@ -376,6 +377,7 @@ export function PolymorphicCardForm({
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const formatMenuRef = useRef<HTMLDivElement | null>(null)
+  const formatMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const initialAutoFocusRef = useRef(autoFocusQuestion)
   const initialFormatRef = useRef(cardFormat)
 
@@ -450,9 +452,10 @@ export function PolymorphicCardForm({
   useEffect(() => {
     if (!formatMenuOpen) return
     const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node
       if (
-        formatMenuRef.current &&
-        !formatMenuRef.current.contains(event.target as Node)
+        !formatMenuRef.current?.contains(target) &&
+        !formatMenuSheetRef.current?.contains(target)
       ) {
         setFormatMenuOpen(false)
       }
@@ -1136,39 +1139,45 @@ export function PolymorphicCardForm({
             <div className="unified-card-section">
               <div className="highlighter-header-row">
                 <div className="highlighter-header-left">
-                  <label
-                    htmlFor="poly-card-answer"
-                    className="unified-card-label"
-                  >
-                    Answer
-                  </label>
-                  <span className="highlighter-icon-pill" aria-hidden="true">
-                    <PurinHighlighterIcon size={15} />
-                  </span>
-                  <span
-                    className="highlighter-header-label"
-                    data-active={qaHighlightedWordCount > 0 ? 'true' : 'false'}
-                  >
-                    {qaHighlightedWordCount > 0 ? (
-                      `${qaHighlightedWordCount} ${
-                        qaHighlightedWordCount === 1 ? 'word' : 'words'
-                      } blanked`
-                    ) : (
-                      <>
-                        <span className="desktop-only-hint">
-                          Drag across words to blank
+                  {idealAnswer.trim().length > 0 && qaHighlightedWordCount > 0 ? (
+                    <>
+                      <label htmlFor="poly-card-answer" className="sr-only">
+                        Answer
+                      </label>
+                      <span
+                        className="highlighter-header-label"
+                        data-active="true"
+                      >
+                        {qaHighlightedWordCount}{' '}
+                        {qaHighlightedWordCount === 1 ? 'word' : 'words'} blanked
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <label
+                        htmlFor="poly-card-answer"
+                        className="unified-card-label"
+                      >
+                        Answer
+                      </label>
+                      {idealAnswer.trim().length > 0 && (
+                        <span
+                          className="highlighter-desktop-hint-group"
+                          aria-hidden="true"
+                        >
+                          <span className="highlighter-icon-pill">
+                            <PurinHighlighterIcon size={15} />
+                          </span>
+                          <span className="highlighter-header-label">
+                            Drag across words to blank
+                          </span>
                         </span>
-                        <span className="touch-only-hint">
-                          {isHighlightingAnswer
-                            ? 'Slide finger across words to blank'
-                            : 'Tap Highlight Words, then slide across words'}
-                        </span>
-                      </>
-                    )}
-                  </span>
+                      )}
+                    </>
+                  )}
                 </div>
-                <div className="highlighter-header-actions">
-                  {idealAnswer.trim().length > 0 && (
+                {idealAnswer.trim().length > 0 && (
+                  <div className="highlighter-header-actions">
                     <button
                       type="button"
                       className={`btn-ghost highlighter-mode-btn${
@@ -1186,17 +1195,17 @@ export function PolymorphicCardForm({
                     >
                       {isHighlightingAnswer ? 'Edit Text' : 'Highlight Words'}
                     </button>
-                  )}
-                  {qaHighlightedWordCount > 0 && (
-                    <button
-                      type="button"
-                      className="btn-ghost highlighter-clear-btn"
-                      onClick={handleClearQaHighlights}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
+                    {qaHighlightedWordCount > 0 && (
+                      <button
+                        type="button"
+                        className="btn-ghost highlighter-clear-btn"
+                        onClick={handleClearQaHighlights}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {isHighlightingAnswer && idealAnswer.trim().length > 0 ? (
@@ -1409,39 +1418,46 @@ export function PolymorphicCardForm({
           <div className="unified-card-section">
             <div className="highlighter-header-row">
               <div className="highlighter-header-left">
-                <label
-                  htmlFor="poly-cloze-passage"
-                  className="unified-card-label"
-                >
-                  Passage
-                </label>
-                <span className="highlighter-icon-pill" aria-hidden="true">
-                  <PurinHighlighterIcon size={15} />
-                </span>
-                <span
-                  className="highlighter-header-label"
-                  data-active={clozeHighlightedWordCount > 0 ? 'true' : 'false'}
-                >
-                  {clozeHighlightedWordCount > 0 ? (
-                    `${clozeHighlightedWordCount} ${
-                      clozeHighlightedWordCount === 1 ? 'word' : 'words'
-                    } blanked`
-                  ) : (
-                    <>
-                      <span className="desktop-only-hint">
-                        Drag across words to blank
+                {clozeRawText.trim().length > 0 && clozeHighlightedWordCount > 0 ? (
+                  <>
+                    <label htmlFor="poly-cloze-passage" className="sr-only">
+                      Passage
+                    </label>
+                    <span
+                      className="highlighter-header-label"
+                      data-active="true"
+                    >
+                      {clozeHighlightedWordCount}{' '}
+                      {clozeHighlightedWordCount === 1 ? 'word' : 'words'}{' '}
+                      blanked
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <label
+                      htmlFor="poly-cloze-passage"
+                      className="unified-card-label"
+                    >
+                      Passage
+                    </label>
+                    {clozeRawText.trim().length > 0 && (
+                      <span
+                        className="highlighter-desktop-hint-group"
+                        aria-hidden="true"
+                      >
+                        <span className="highlighter-icon-pill">
+                          <PurinHighlighterIcon size={15} />
+                        </span>
+                        <span className="highlighter-header-label">
+                          Drag across words to blank
+                        </span>
                       </span>
-                      <span className="touch-only-hint">
-                        {isHighlightingCloze
-                          ? 'Slide finger across words to blank'
-                          : 'Tap Highlight Words, then slide across words'}
-                      </span>
-                    </>
-                  )}
-                </span>
+                    )}
+                  </>
+                )}
               </div>
-              <div className="highlighter-header-actions">
-                {clozeRawText.trim().length > 0 && (
+              {clozeRawText.trim().length > 0 && (
+                <div className="highlighter-header-actions">
                   <button
                     type="button"
                     className={`btn-ghost highlighter-mode-btn${
@@ -1459,17 +1475,17 @@ export function PolymorphicCardForm({
                   >
                     {isHighlightingCloze ? 'Edit Text' : 'Highlight Words'}
                   </button>
-                )}
-                {clozeHighlightedWordCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn-ghost highlighter-clear-btn"
-                    onClick={handleClearClozeHighlights}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
+                  {clozeHighlightedWordCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn-ghost highlighter-clear-btn"
+                      onClick={handleClearClozeHighlights}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {isHighlightingCloze && clozeRawText.trim().length > 0 ? (
@@ -1839,41 +1855,51 @@ export function PolymorphicCardForm({
                 <ChevronDownIcon size={14} />
               </button>
 
-              {formatMenuOpen && (
-                <>
-                  <button
-                    type="button"
-                    className="mode-switcher-backdrop"
-                    aria-label="Close card format menu"
-                    onClick={() => setFormatMenuOpen(false)}
-                  />
-                  <div
-                    className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
-                    role="menu"
-                    aria-label="Select card format"
-                  >
-                    <div className="mode-switcher-sheet-title" aria-hidden="true">
-                      Card Format
-                    </div>
-                    <div className="mode-switcher-list">
-                      {CARD_FORMATS.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={cardFormat === item.id}
-                          className="mode-switcher-item"
-                          data-active={cardFormat === item.id ? 'true' : 'false'}
-                          onClick={() => handleChooseFormat(item.id)}
+              {formatMenuOpen &&
+                (() => {
+                  const formatMenuContent = (
+                    <>
+                      <button
+                        type="button"
+                        className="mode-switcher-backdrop"
+                        aria-label="Close card format menu"
+                        onClick={() => setFormatMenuOpen(false)}
+                      />
+                      <div
+                        ref={formatMenuSheetRef}
+                        className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
+                        role="menu"
+                        aria-label="Select card format"
+                      >
+                        <div
+                          className="mode-switcher-sheet-title"
+                          aria-hidden="true"
                         >
-                          <span>{item.label}</span>
-                          {cardFormat === item.id && <CheckIcon size={14} />}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
+                          Card Format
+                        </div>
+                        <div className="mode-switcher-list">
+                          {CARD_FORMATS.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={cardFormat === item.id}
+                              className="mode-switcher-item"
+                              data-active={cardFormat === item.id ? 'true' : 'false'}
+                              onClick={() => handleChooseFormat(item.id)}
+                            >
+                              <span>{item.label}</span>
+                              {cardFormat === item.id && <CheckIcon size={14} />}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )
+                  return (
+                    <MobileSheetPortal>{formatMenuContent}</MobileSheetPortal>
+                  )
+                })()}
             </div>
 
             <button
