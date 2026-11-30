@@ -704,7 +704,7 @@ export function DeckDetailView({
 
       {/* Deck Summary & Compact Action Toolbar (Study Now + Gizmo Mode Dropdown + Add Cards) */}
       <section
-        className={`surface-panel${modeMenuOpen ? ' dropdown-elevated' : ''}`}
+        className={`surface-panel deck-summary-panel${modeMenuOpen ? ' dropdown-elevated' : ''}`}
         style={{
           padding: 'var(--space-5)',
           display: 'flex',
@@ -919,7 +919,10 @@ export function DeckDetailView({
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>
+                <span
+                  className="deck-mode-prefix"
+                  style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}
+                >
                   Mode:
                 </span>
                 <span>{getShortModeLabel(effectiveSelectedMode)}</span>
@@ -1076,7 +1079,9 @@ export function DeckDetailView({
             onClick={() => handleOpenAddCards('quick')}
           >
             <PlusIcon size={17} />
-            <span>Add Cards</span>
+            <span>
+              Add<span className="deck-add-cards-suffix"> Cards</span>
+            </span>
           </button>
           </div>
         )}
@@ -1334,6 +1339,7 @@ export function DeckDetailView({
 
                 <PolymorphicCardForm
                   initialFormat="qa"
+                  autoFocusQuestion={false}
                   submitLabel="Save Card"
                   submitIcon="plus"
                   resetAfterSubmit
@@ -1479,14 +1485,7 @@ export function DeckDetailView({
                     </div>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-1)',
-                      flexShrink: 0,
-                    }}
-                  >
+                  <div className="card-list-row-actions">
                     <button
                       type="button"
                       className="btn-icon--ghost"

@@ -53,34 +53,92 @@ export function HighlightNoteEditor({
   )
   const [creating, setCreating] = useState(false)
 
-  // Pointer drag-selection state refs for smooth mouse + touch multi-word sweep
+  // Pointer + Touch drag-selection state refs for smooth mouse + touch multi-word sweep
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  const activeTouchIdRef = useRef<number | null>(null)
+  const pointerInitiatedTouchRef = useRef<boolean>(false)
   const dragStartIdxRef = useRef<number | null>(null)
   const dragCurrentIdxRef = useRef<number | null>(null)
   const dragTargetStateRef = useRef<boolean>(true)
   const didDragRangeRef = useRef<boolean>(false)
   const dragBaseSetRef = useRef<Set<number>>(new Set())
   const handledPointerToggleRef = useRef<boolean>(false)
+  const clearClickGuardTimerRef = useRef<number | null>(null)
 
   const tokens = useMemo(() => tokenizeHighlightText(rawText), [rawText])
 
-  // End drag cleanly on global pointerup / pointercancel while keeping didDragRangeRef for that tick
-  useEffect(() => {
-    const endDrag = () => {
-      if (dragStartIdxRef.current === null) return
-      dragStartIdxRef.current = null
-      dragCurrentIdxRef.current = null
-      window.setTimeout(() => {
-        didDragRangeRef.current = false
-        handledPointerToggleRef.current = false
-      }, 0)
+  const finishDrag = () => {
+    const hadActiveDrag =
+      dragStartIdxRef.current !== null || activeTouchIdRef.current !== null
+    if (!hadActiveDrag) return
+    activeTouchIdRef.current = null
+    pointerInitiatedTouchRef.current = false
+    dragStartIdxRef.current = null
+    dragCurrentIdxRef.current = null
+    if (clearClickGuardTimerRef.current !== null) {
+      window.clearTimeout(clearClickGuardTimerRef.current)
     }
-    window.addEventListener('pointerup', endDrag)
-    window.addEventListener('pointercancel', endDrag)
+    clearClickGuardTimerRef.current = window.setTimeout(() => {
+      didDragRangeRef.current = false
+      handledPointerToggleRef.current = false
+      clearClickGuardTimerRef.current = null
+    }, 120)
+  }
+
+  // End drag cleanly on global pointerup / touchend / touchcancel.
+  // Intentionally do NOT abort an active touch sweep on pointercancel (iOS Safari fires it ~10px into a finger slide).
+  useEffect(() => {
+    const handleGlobalPointerUp = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' && activeTouchIdRef.current !== null) {
+        finishDrag()
+        return
+      }
+      if (activeTouchIdRef.current === null) {
+        finishDrag()
+      }
+    }
+
+    const handleGlobalTouchEndOrCancel = (event: TouchEvent) => {
+      const trackedId = activeTouchIdRef.current
+      if (trackedId === null) return
+      for (let i = 0; i < event.changedTouches.length; i++) {
+        if (event.changedTouches[i].identifier === trackedId) {
+          finishDrag()
+          return
+        }
+      }
+    }
+
+    window.addEventListener('pointerup', handleGlobalPointerUp)
+    window.addEventListener('touchend', handleGlobalTouchEndOrCancel)
+    window.addEventListener('touchcancel', handleGlobalTouchEndOrCancel)
     return () => {
-      window.removeEventListener('pointerup', endDrag)
-      window.removeEventListener('pointercancel', endDrag)
+      window.removeEventListener('pointerup', handleGlobalPointerUp)
+      window.removeEventListener('touchend', handleGlobalTouchEndOrCancel)
+      window.removeEventListener('touchcancel', handleGlobalTouchEndOrCancel)
+      if (clearClickGuardTimerRef.current !== null) {
+        window.clearTimeout(clearClickGuardTimerRef.current)
+        clearClickGuardTimerRef.current = null
+      }
     }
   }, [])
+
+  // Belt-and-suspenders non-passive touchmove scroll lock while a finger sweep is active on iOS Safari
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const preventScrollDuringSweep = (event: TouchEvent) => {
+      if (activeTouchIdRef.current !== null && event.cancelable) {
+        event.preventDefault()
+      }
+    }
+    canvas.addEventListener('touchmove', preventScrollDuringSweep, {
+      passive: false,
+    })
+    return () => {
+      canvas.removeEventListener('touchmove', preventScrollDuringSweep)
+    }
+  }, [rawText])
 
   // Compute merged contiguous highlighted phrases
   const highlightedPhrases = useMemo<HighlightedPhrase[]>(
@@ -126,13 +184,75 @@ export function HighlightNoteEditor({
     setHighlightedWords(new Set())
   }
 
-  const handleWordPointerDown = (
-    event: React.PointerEvent<HTMLSpanElement>,
-    wordIndex: number,
-  ) => {
-    if (event.button !== 0 && event.pointerType === 'mouse') return
-    event.preventDefault()
+  const resolveTokenIndexAtPoint = (
+    clientX: number,
+    clientY: number,
+  ): number | null => {
+    const canvas = canvasRef.current
+    if (!canvas) return null
 
+    const el = document.elementFromPoint(clientX, clientY)
+    const directTokenEl = el?.closest('[data-token-idx]')
+    if (directTokenEl && canvas.contains(directTokenEl)) {
+      const attr = directTokenEl.getAttribute('data-token-idx')
+      if (attr !== null) {
+        const idx = Number(attr)
+        if (!Number.isNaN(idx)) return idx
+      }
+    }
+
+    // Fallback when finger/cursor is over inter-word space or line gap:
+    // find nearest [data-token-idx] inside .highlight-token-canvas within ±16px vertical row bounds
+    const tokenNodes = canvas.querySelectorAll<HTMLElement>('[data-token-idx]')
+    let bestInRowIdx: number | null = null
+    let bestInRowHoriz = Number.POSITIVE_INFINITY
+    let bestNearIdx: number | null = null
+    let bestNearVert = Number.POSITIVE_INFINITY
+    let bestNearHoriz = Number.POSITIVE_INFINITY
+
+    for (let i = 0; i < tokenNodes.length; i++) {
+      const node = tokenNodes[i]
+      const rect = node.getBoundingClientRect()
+      if (rect.width === 0 && rect.height === 0) continue
+      if (clientY < rect.top - 16 || clientY > rect.bottom + 16) continue
+
+      const attr = node.getAttribute('data-token-idx')
+      if (attr === null) continue
+      const idx = Number(attr)
+      if (Number.isNaN(idx)) continue
+
+      const vertDist =
+        clientY < rect.top
+          ? rect.top - clientY
+          : clientY > rect.bottom
+            ? clientY - rect.bottom
+            : 0
+      const horizDist =
+        clientX < rect.left
+          ? rect.left - clientX
+          : clientX > rect.right
+            ? clientX - rect.right
+            : 0
+
+      if (vertDist === 0) {
+        if (horizDist < bestInRowHoriz) {
+          bestInRowHoriz = horizDist
+          bestInRowIdx = idx
+        }
+      } else if (
+        vertDist < bestNearVert - 2 ||
+        (Math.abs(vertDist - bestNearVert) <= 2 && horizDist < bestNearHoriz)
+      ) {
+        bestNearVert = vertDist
+        bestNearHoriz = horizDist
+        bestNearIdx = idx
+      }
+    }
+
+    return bestInRowIdx !== null ? bestInRowIdx : bestNearIdx
+  }
+
+  const beginDragAt = (wordIndex: number) => {
     const alreadyHighlighted = highlightedWords.has(wordIndex)
     const targetState = !alreadyHighlighted
 
@@ -152,26 +272,20 @@ export function HighlightNoteEditor({
     setHighlightedWords(next)
   }
 
-  const handleCanvasPointerMove = (
-    event: React.PointerEvent<HTMLDivElement>,
-  ) => {
+  const extendDragToPoint = (clientX: number, clientY: number) => {
     const startIdx = dragStartIdxRef.current
     if (startIdx === null) return
 
-    const el = document.elementFromPoint(event.clientX, event.clientY)
-    const tokenEl = el?.closest('[data-token-idx]')
-    if (!tokenEl) return
-
-    const attr = tokenEl.getAttribute('data-token-idx')
-    if (attr === null) return
-    const hoverIdx = Number(attr)
-    if (Number.isNaN(hoverIdx) || hoverIdx === dragCurrentIdxRef.current) return
+    const resolvedIdx = resolveTokenIndexAtPoint(clientX, clientY)
+    if (resolvedIdx === null || resolvedIdx === dragCurrentIdxRef.current) {
+      return
+    }
 
     didDragRangeRef.current = true
-    dragCurrentIdxRef.current = hoverIdx
+    dragCurrentIdxRef.current = resolvedIdx
 
-    const rangeStart = Math.min(startIdx, hoverIdx)
-    const rangeEnd = Math.max(startIdx, hoverIdx)
+    const rangeStart = Math.min(startIdx, resolvedIdx)
+    const rangeEnd = Math.max(startIdx, resolvedIdx)
     const next = new Set(dragBaseSetRef.current)
     for (let idx = rangeStart; idx <= rangeEnd; idx++) {
       if (dragTargetStateRef.current) {
@@ -181,6 +295,101 @@ export function HighlightNoteEditor({
       }
     }
     setHighlightedWords(next)
+  }
+
+  const handleWordPointerDown = (
+    event: React.PointerEvent<HTMLSpanElement>,
+    wordIndex: number,
+  ) => {
+    // Always release implicit pointer capture so iOS Safari never locks moves onto word #1
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      } catch {
+        // Ignore capture release errors
+      }
+    }
+
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    if (activeTouchIdRef.current !== null) return
+
+    if (event.pointerType !== 'touch') {
+      event.preventDefault()
+    }
+    pointerInitiatedTouchRef.current = event.pointerType === 'touch'
+    beginDragAt(wordIndex)
+  }
+
+  const handleCanvasPointerMove = (
+    event: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (dragStartIdxRef.current === null) return
+    if (event.pointerType === 'touch' && activeTouchIdRef.current !== null) {
+      return
+    }
+    extendDragToPoint(event.clientX, event.clientY)
+  }
+
+  const handleCanvasTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (activeTouchIdRef.current !== null) return
+    const touch = event.changedTouches[0] ?? event.touches[0]
+    if (!touch) return
+
+    // If pointerdown already initiated this touch on the same tick, claim the touch id without double-toggling
+    if (dragStartIdxRef.current !== null && pointerInitiatedTouchRef.current) {
+      activeTouchIdRef.current = touch.identifier
+      pointerInitiatedTouchRef.current = false
+      return
+    }
+
+    const targetEl = (event.target as Element | null)?.closest(
+      '[data-token-idx]',
+    )
+    let startIdx: number | null = null
+    if (targetEl && canvasRef.current?.contains(targetEl)) {
+      const attr = targetEl.getAttribute('data-token-idx')
+      if (attr !== null) {
+        const parsed = Number(attr)
+        if (!Number.isNaN(parsed)) startIdx = parsed
+      }
+    }
+    if (startIdx === null) {
+      startIdx = resolveTokenIndexAtPoint(touch.clientX, touch.clientY)
+    }
+    if (startIdx === null) return
+
+    activeTouchIdRef.current = touch.identifier
+    pointerInitiatedTouchRef.current = false
+    beginDragAt(startIdx)
+  }
+
+  const handleCanvasTouchMove = (event: React.TouchEvent<HTMLDivElement>) => {
+    const trackedId = activeTouchIdRef.current
+    if (trackedId === null || dragStartIdxRef.current === null) return
+
+    let activeTouch: React.Touch | null = null
+    for (let i = 0; i < event.touches.length; i++) {
+      if (event.touches[i].identifier === trackedId) {
+        activeTouch = event.touches[i]
+        break
+      }
+    }
+    if (!activeTouch) return
+
+    extendDragToPoint(activeTouch.clientX, activeTouch.clientY)
+  }
+
+  const handleCanvasTouchEndOrCancel = (
+    event: React.TouchEvent<HTMLDivElement>,
+  ) => {
+    const trackedId = activeTouchIdRef.current
+    if (trackedId === null) return
+    for (let i = 0; i < event.changedTouches.length; i++) {
+      if (event.changedTouches[i].identifier === trackedId) {
+        finishDrag()
+        return
+      }
+    }
   }
 
   const handleWordClick = (wordIndex: number) => {
@@ -365,6 +574,7 @@ export function HighlightNoteEditor({
           )}
 
           <div
+            ref={canvasRef}
             className={`highlight-token-canvas highlight-editor-surface${
               canvasOnly ? ' highlight-token-canvas--inline' : ''
             }`}
@@ -372,6 +582,10 @@ export function HighlightNoteEditor({
             role="region"
             aria-label="Interactive word highlighter"
             onPointerMove={handleCanvasPointerMove}
+            onTouchStart={handleCanvasTouchStart}
+            onTouchMove={handleCanvasTouchMove}
+            onTouchEnd={handleCanvasTouchEndOrCancel}
+            onTouchCancel={handleCanvasTouchEndOrCancel}
             onDoubleClick={
               canvasOnly && onRequestEditText
                 ? () => onRequestEditText()

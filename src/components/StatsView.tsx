@@ -289,7 +289,7 @@ export function StatsView({
               {reviewLogs.length === 0 && (
                 <button
                   type="button"
-                  className="btn-pudding"
+                  className="btn-stationery"
                   style={{ minHeight: '38px', padding: '0 var(--space-3)' }}
                   onClick={onOpenStudy}
                 >

@@ -1575,11 +1575,20 @@ export function FileImportTab({
                                 blankInfo.wordCount > 0 ? 'true' : 'false'
                               }
                             >
-                              {blankInfo.wordCount > 0
-                                ? `${blankInfo.wordCount} ${
-                                    blankInfo.wordCount === 1 ? 'slot' : 'slots'
-                                  } blanked`
-                                : 'Drag or tap words to blank'}
+                              {blankInfo.wordCount > 0 ? (
+                                `${blankInfo.wordCount} ${
+                                  blankInfo.wordCount === 1 ? 'slot' : 'slots'
+                                } blanked`
+                              ) : (
+                                <>
+                                  <span className="desktop-only-hint">
+                                    Drag or tap words to blank
+                                  </span>
+                                  <span className="touch-only-hint">
+                                    Slide finger across words to blank
+                                  </span>
+                                </>
+                              )}
                             </span>
                             {blankInfo.wordCount > 0 && (
                               <button

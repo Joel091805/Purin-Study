@@ -556,7 +556,7 @@ export function SettingsDrawerModal({
 
         {/* Scrollable Body */}
         <div className="modal-body">
-          {/* Quick Preferences Row: Matching Theme & Sound Effects Tiles */}
+          {/* Quick Preferences Row: Balanced 2-Line Theme & Sound Lockups */}
           <div className="settings-quick-prefs" role="group" aria-label="Quick preferences">
             <button
               type="button"
@@ -565,7 +565,7 @@ export function SettingsDrawerModal({
                 triggerHaptic('light')
                 onToggleTheme()
               }}
-              aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
+              aria-label={`Switch to ${theme === 'light' ? 'Night Desk' : 'Day Custard'} theme`}
             >
               <span className="settings-pref-leading">
                 <span className="settings-pref-icon">
@@ -574,15 +574,9 @@ export function SettingsDrawerModal({
                 <span className="settings-pref-text">
                   <span className="settings-pref-label">Theme</span>
                   <span className="settings-pref-value">
-                    {theme === 'light' ? 'Custard' : 'Caramel'}
+                    {theme === 'light' ? 'Day Custard' : 'Night Desk'}
                   </span>
                 </span>
-              </span>
-              <span
-                className="settings-pref-pill"
-                data-on={theme === 'dark' ? 'true' : 'false'}
-              >
-                {theme === 'light' ? 'Day' : 'Night'}
               </span>
             </button>
 
@@ -598,17 +592,11 @@ export function SettingsDrawerModal({
                   {muted ? <VolumeOffIcon size={18} /> : <VolumeOnIcon size={18} />}
                 </span>
                 <span className="settings-pref-text">
-                  <span className="settings-pref-label">Sound Effects</span>
+                  <span className="settings-pref-label">Sound</span>
                   <span className="settings-pref-value">
-                    {muted ? 'Muted' : 'Chimes'}
+                    {muted ? 'Muted' : 'Chimes On'}
                   </span>
                 </span>
-              </span>
-              <span
-                className="settings-pref-pill"
-                data-on={!muted ? 'true' : 'false'}
-              >
-                {muted ? 'Off' : 'On'}
               </span>
             </button>
           </div>
@@ -927,19 +915,7 @@ export function SettingsDrawerModal({
                       gap: 'var(--space-3)',
                     }}
                   >
-                    <div
-                      style={{
-                        padding: 'var(--space-3)',
-                        borderRadius: 'var(--radius-md)',
-                        backgroundColor: 'var(--surface-elevated)',
-                        border: '1.5px solid var(--border-caramel)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
-                        gap: 'var(--space-2)',
-                      }}
-                    >
+                    <div className="settings-account-card">
                       <div
                         style={{
                           display: 'flex',

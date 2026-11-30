@@ -870,14 +870,14 @@
   right: 0;
   width: 100%;
   max-width: 100vw;
-  min-height: calc(64px + env(safe-area-inset-bottom, 0px));
+  min-height: calc(62px + env(safe-area-inset-bottom, 0px));
   background-color: var(--surface-card);
   border-top: 1.5px solid var(--border-caramel);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  gap: var(--space-2);
-  padding: 6px var(--space-3) calc(6px + env(safe-area-inset-bottom, 0px));
+  gap: 12px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
   z-index: var(--z-drawer);
 }
 
@@ -887,15 +887,16 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 48px;
-  padding: 4px 2px;
+  min-height: 46px;
+  padding: 4px 10px;
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 0.7rem;
   color: var(--ink-secondary);
   background: transparent;
   border: 2px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: 14px;
+  box-shadow: none;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -1022,7 +1023,7 @@
 .deck-folder-title {
   margin: 0;
   width: 100%;
-  padding-right: 36px;
+  padding-right: 42px;
   overflow-wrap: break-word;
   font-family: var(--font-display);
   font-weight: 900;
@@ -1715,12 +1716,13 @@
 /* --- Deck Card Quick Delete Action on StudyHub (Tier 3 Ghost) --- */
 .deck-folder-quick-delete {
   position: absolute;
-  top: 34px;
+  top: 32px;
   right: 12px;
+  margin-right: 2px;
   z-index: 4;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
   color: var(--ink-secondary);
   opacity: 0.6;
   transition:
@@ -2446,6 +2448,7 @@
   color: var(--ink-primary);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: none;
   white-space: pre-wrap;
   word-break: break-word;
@@ -2465,6 +2468,7 @@
   border-bottom: 2px solid transparent;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: none;
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23FFF5DC' stroke-width='4.2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M2 22 L4.5 16.2 L7.8 19.5 Z'/%3E%3Cpath d='M5.2 15.6 L14.4 6.4 L17.6 9.6 L8.4 18.8 Z'/%3E%3Cpath d='M13.8 5.8 C15.2 3.2 18.4 3.2 19.6 5.2 C20.8 7.2 19.6 9.6 18.2 10.2 Z'/%3E%3Cline x1='18.6' y1='3.4' x2='20' y2='2'/%3E%3C/g%3E%3Cpath d='M2 22 L4.5 16.2 L7.8 19.5 Z' fill='%23FDECC8' stroke='%235C3A21' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M5.2 15.6 L14.4 6.4 L17.6 9.6 L8.4 18.8 Z' fill='%23F6C445' stroke='%235C3A21' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M13.8 5.8 C15.2 3.2 18.4 3.2 19.6 5.2 C20.8 7.2 19.6 9.6 18.2 10.2 Z' fill='%235C3A21' stroke='%23FFF5DC' stroke-width='0.6' stroke-linejoin='round'/%3E%3Cline x1='18.6' y1='3.4' x2='20' y2='2' stroke='%235C3A21' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 2 22, pointer;
   transition:
@@ -4002,6 +4006,7 @@
   font-size: 0.7rem;
   color: var(--ink-secondary);
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .settings-pref-value {
@@ -4722,26 +4727,32 @@
 
 .stats-deck-row-top {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 4px var(--space-3);
 }
 
 .stats-deck-title-group {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
+  flex: 1 1 200px;
+}
+
+.stats-deck-title-group .deck-folder-dot {
+  margin-top: 5px;
 }
 
 .stats-deck-name {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: var(--text-sm);
+  line-height: var(--leading-snug);
   color: var(--ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .stats-deck-meta-group {
@@ -5478,10 +5489,10 @@
 }
 
 .filter-pill[data-active="true"] {
-  background-color: var(--purin-gold);
+  background-color: var(--custard-tint);
   border: 1.5px solid var(--border-ink-color);
-  color: var(--ink-on-accent);
-  box-shadow: var(--shadow-hard-sm);
+  color: var(--ink-primary);
+  box-shadow: none;
 }
 
 .filter-pill[data-partial="true"] {
@@ -6835,5 +6846,378 @@
     position: absolute;
     top: 8px;
     right: 8px;
+  }
+}
+
+/* ==========================================================================
+   Phase 6.24 — Mobile Multi-Word Touch Highlighter & iPhone 13 (390x844) Overhaul
+   ========================================================================== */
+
+/* 1. Touch-Safe Highlighter Canvas & Prominent Mode A -> Mode B Pill on Touch Devices */
+.highlight-bridge {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .highlighter-header-row .highlighter-mode-btn--promote {
+    min-height: 36px;
+    padding: 0 13px;
+    border-radius: var(--radius-pill);
+    background-color: var(--surface-card);
+    border: 1.5px solid var(--border-caramel);
+    color: var(--ink-primary);
+    font-weight: 800;
+  }
+
+  [data-theme="dark"] .highlighter-header-row .highlighter-mode-btn--promote {
+    background-color: var(--surface-elevated);
+    border: 1.5px solid #574F48;
+    box-shadow: inset 0 1px 0 rgba(255, 244, 224, 0.05);
+    color: var(--ink-primary);
+  }
+}
+
+/* 2. Mobile Bottom Nav Clearance, Redundant Header Dot Removal & 360px Width Guard */
+@media (max-width: 1023px) {
+  .purin-main-canvas {
+    padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .purin-main-canvas > .purin-stage {
+    padding-bottom: var(--space-4);
+  }
+
+  .settings-trigger-btn .settings-status-dot {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .purin-top-chrome--main .settings-trigger-btn {
+    padding: 0;
+  }
+
+  /* Flatten Empty-Deck Outer Shell to Eliminate Double-Nested Card Borders */
+  .deck-empty-quickstart {
+    padding: 16px 12px;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+  }
+
+  [data-theme="dark"] .deck-empty-quickstart {
+    box-shadow: none;
+  }
+
+  .deck-quickcard-panel {
+    border: none;
+    padding: 0;
+    background: transparent;
+  }
+
+  .deck-empty-quickstart .unified-card-section {
+    padding: var(--space-3);
+  }
+
+  .deck-empty-quickstart .unified-card-divider {
+    margin: 0 var(--space-3);
+  }
+
+  .deck-empty-quickstart .unified-card-footer {
+    padding: var(--space-3);
+  }
+}
+
+@media (max-width: 379px) {
+  .purin-top-chrome--main {
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .purin-header-right {
+    gap: 4px;
+  }
+
+  .purin-brand-btn {
+    gap: 6px;
+    padding: 4px 2px;
+  }
+
+  .purin-brand-title {
+    font-size: 1.02rem;
+  }
+}
+
+/* 3. Home Hub Above-the-Fold Rhythm (< 768px & < 480px) */
+@media (max-width: 767px) {
+  .daily-strip-shell--with-perch {
+    margin-top: 44px;
+  }
+
+  .daily-companion-strip {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 479px) {
+  .daily-strip-megaphone-perch .purin-sticker {
+    width: 54px !important;
+    height: 54px !important;
+  }
+}
+
+/* 4. Active Recall: Flush Peeking Purin Paws, Clean Mobile Top Bar & Keyboard Fit */
+.card-stage-wrapper > .peeking-purin-head-layer {
+  top: -46px;
+}
+
+.card-stage-wrapper > .peeking-purin-paws-layer {
+  top: -8px;
+}
+
+@media (max-width: 639px) {
+  .pudding-runner-anchor {
+    display: none;
+  }
+
+  .pudding-meter-bar--with-runner {
+    padding-top: 0;
+  }
+
+  .study-focus-column {
+    gap: 10px;
+  }
+
+  .study-overlay-shell .flip-card,
+  .study-overlay-shell .flip-face,
+  .study-quiz-card {
+    min-height: clamp(180px, 26dvh, 240px);
+  }
+
+  .study-overlay-shell .flip-face,
+  .study-quiz-card {
+    padding: 16px 14px;
+  }
+
+  .study-image-frame,
+  .study-overlay-shell .card-attached-image {
+    max-height: 140px;
+    margin-bottom: 10px;
+  }
+
+  .mcq-option {
+    padding: 10px 14px;
+  }
+}
+
+@media (max-width: 479px) {
+  .study-unified-topbar .study-topbar-util-btn {
+    display: none;
+  }
+
+  .study-focus-column {
+    gap: 10px;
+  }
+
+  .mcq-option {
+    padding: 10px 14px;
+    min-height: 44px;
+  }
+}
+
+/* 5. Deck Detail Toolbar (2 Crisp Rows < 640px) & Safe 40x40px Card-Row Tap Targets */
+.card-list-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.card-list-row-actions .btn-icon--ghost {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+}
+
+@media (max-width: 639px) {
+  .deck-summary-panel {
+    padding: var(--space-4) !important;
+    gap: var(--space-3) !important;
+  }
+
+  .deck-action-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 8px 6px;
+    align-items: center;
+  }
+
+  .deck-study-cta {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .deck-mode-wrap {
+    flex: none;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .deck-mode-prefix {
+    display: none;
+  }
+
+  .deck-toolbar-btn {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 9px;
+    gap: 5px;
+    font-size: 0.78rem;
+  }
+
+  .deck-toolbar-gear {
+    width: 40px;
+    height: 42px;
+    min-width: 40px;
+  }
+}
+
+@media (max-width: 419px) {
+  .deck-add-cards-suffix {
+    display: none;
+  }
+}
+
+/* 6. Add Cards Mobile Sheet Ergonomics (Jump Button, Vertical Match Pairs, Safe Area) */
+.workspace-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.workspace-cards-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: var(--text-xs);
+  color: var(--caramel-accent);
+  flex-shrink: 0;
+}
+
+@media (min-width: 1100px) {
+  .workspace-cards-jump-btn {
+    display: none;
+  }
+}
+
+.workspace-shell {
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 1023px) {
+  .workspace-shell {
+    padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .workspace-card-actions {
+    gap: 8px;
+  }
+
+  .workspace-card-actions .btn-icon--ghost {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+}
+
+@media (max-width: 479px) {
+  .poly-pair-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 10px;
+    border-radius: var(--radius-md);
+    background-color: var(--surface-elevated);
+    border: 1.5px solid var(--border-caramel);
+  }
+
+  .poly-pair-arrow,
+  .poly-pair-spacer {
+    display: none;
+  }
+
+  .poly-pair-remove {
+    justify-self: end;
+  }
+}
+
+/* 7. Settings Drawer Account Surface, Feynman Keyboard Compact & Stats Mobile Wrap */
+.settings-account-card {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--custard-tint);
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+[data-theme="dark"] .settings-pref-tile {
+  background-color: var(--surface-elevated);
+  border: 1.5px solid #574F48;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, 0.05);
+}
+
+@media (max-width: 639px) {
+  .feynman-modal .modal-header {
+    padding: 12px 16px;
+  }
+
+  .feynman-modal .modal-body {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  .feynman-prompt-header {
+    gap: 6px;
+    padding-bottom: 10px;
+  }
+
+  .feynman-prompt-text {
+    font-size: 0.92rem;
+    line-height: 1.38;
+  }
+
+  .feynman-textarea {
+    min-height: 96px;
+  }
+}
+
+@media (max-width: 479px) {
+  .stats-deck-row-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .stats-deck-title-group {
+    flex: 1 1 auto;
+  }
+
+  .stats-deck-meta-group {
+    padding-left: 16px;
   }
 }

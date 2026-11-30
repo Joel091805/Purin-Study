@@ -101,6 +101,7 @@ export function AddCardsWorkspace({
   const [notesClearSignal, setNotesClearSignal] = useState(0)
   const [creatingNotesCards, setCreatingNotesCards] = useState(false)
   const notesTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const deckCardsPanelRef = useRef<HTMLElement | null>(null)
 
   const notesHighlightedPhrases = useMemo(() => {
     if (!notesClozeSentence.trim()) return []
@@ -395,12 +396,27 @@ export function AddCardsWorkspace({
             </h1>
           </div>
 
-          {toastMessage && (
-            <span className="pill-matcha anim-pop-in" role="status">
-              <CheckIcon size={14} />
-              <span>{toastMessage}</span>
-            </span>
-          )}
+          <div className="workspace-header-actions">
+            {toastMessage && (
+              <span className="pill-matcha anim-pop-in" role="status">
+                <CheckIcon size={14} />
+                <span>{toastMessage}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn-ghost workspace-cards-jump-btn"
+              onClick={() => {
+                deckCardsPanelRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                })
+              }}
+            >
+              <span>Cards ({concepts.length})</span>
+              <span aria-hidden="true">↓</span>
+            </button>
+          </div>
         </header>
 
         {/* 4 Mode Tabs aligned cleanly to the same left axis */}
@@ -465,11 +481,22 @@ export function AddCardsWorkspace({
                         className="highlighter-header-label"
                         data-active={notesWordCount > 0 ? 'true' : 'false'}
                       >
-                        {notesWordCount > 0
-                          ? `${notesWordCount} ${
-                              notesWordCount === 1 ? 'word' : 'words'
-                            } blanked`
-                          : 'Drag across words to blank'}
+                        {notesWordCount > 0 ? (
+                          `${notesWordCount} ${
+                            notesWordCount === 1 ? 'word' : 'words'
+                          } blanked`
+                        ) : (
+                          <>
+                            <span className="desktop-only-hint">
+                              Drag across words to blank
+                            </span>
+                            <span className="touch-only-hint">
+                              {isHighlightingNotes
+                                ? 'Slide finger across words to blank'
+                                : 'Tap Highlight Words, then slide across words'}
+                            </span>
+                          </>
+                        )}
                       </span>
                     </div>
 
@@ -486,7 +513,11 @@ export function AddCardsWorkspace({
                       {notesRawText.trim().length > 0 && (
                         <button
                           type="button"
-                          className="btn-ghost highlighter-mode-btn"
+                          className={`btn-ghost highlighter-mode-btn${
+                            !isHighlightingNotes
+                              ? ' highlighter-mode-btn--promote'
+                              : ''
+                          }`}
                           onClick={() => {
                             if (isHighlightingNotes) {
                               handleSwitchNotesToEditText()
@@ -741,6 +772,7 @@ export function AddCardsWorkspace({
 
           {/* Right / Bottom Live Existing Deck Cards Panel */}
           <aside
+            ref={deckCardsPanelRef}
             className="surface-panel workspace-deck-cards-panel"
             aria-label={`Cards in ${deck.title}`}
           >

@@ -2278,7 +2278,7 @@ export function ActiveRecallStage({
 
         <button
           type="button"
-          className="btn-icon--ghost"
+          className="btn-icon--ghost study-topbar-util-btn"
           onClick={onToggleMute}
           aria-label={muted ? 'Unmute study chimes' : 'Mute study chimes'}
           aria-pressed={!muted}
@@ -2289,7 +2289,7 @@ export function ActiveRecallStage({
 
         <button
           type="button"
-          className="btn-icon--ghost"
+          className="btn-icon--ghost study-topbar-util-btn"
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
           title={
@@ -2778,7 +2778,7 @@ export function ActiveRecallStage({
                       <img
                         src={currentConcept.imageDataUrl}
                         alt={currentConcept.questionPrompt}
-                        className="card-attached-image"
+                        className="card-attached-image study-image-frame"
                       />
                     )}
                     <p className="study-prompt-centered">
@@ -2940,7 +2940,7 @@ export function ActiveRecallStage({
                     <img
                       src={currentConcept.imageDataUrl}
                       alt={currentConcept.questionPrompt}
-                      className="card-attached-image"
+                      className="card-attached-image study-image-frame"
                     />
                   )}
                   {!(
@@ -3143,7 +3143,7 @@ export function ActiveRecallStage({
                     <img
                       src={currentConcept.imageDataUrl}
                       alt={currentConcept.questionPrompt}
-                      className="card-attached-image"
+                      className="card-attached-image study-image-frame"
                     />
                   )}
                   <p className="study-prompt-centered study-prompt-centered--mcq">

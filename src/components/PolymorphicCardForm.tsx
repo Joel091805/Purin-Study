@@ -56,6 +56,7 @@ interface PolymorphicCardFormProps {
   initialConcept?: Concept
   initialDraft?: PolymorphicCardDraft
   initialFormat?: CardFormat
+  autoFocusQuestion?: boolean
   spacious?: boolean
   submitLabel: string
   submitIcon?: 'plus' | 'check'
@@ -204,6 +205,7 @@ export function PolymorphicCardForm({
   initialConcept,
   initialDraft,
   initialFormat,
+  autoFocusQuestion = true,
   spacious = false,
   submitLabel,
   submitIcon = 'plus',
@@ -374,6 +376,21 @@ export function PolymorphicCardForm({
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const formatMenuRef = useRef<HTMLDivElement | null>(null)
+  const initialAutoFocusRef = useRef(autoFocusQuestion)
+  const initialFormatRef = useRef(cardFormat)
+
+  // Auto-focus Question/Passage on mount only when autoFocusQuestion is true (default in Studio/Edit; false on Empty Deck)
+  useEffect(() => {
+    if (!initialAutoFocusRef.current) return
+    const frame = requestAnimationFrame(() => {
+      if (initialFormatRef.current === 'cloze') {
+        clozeTextareaRef.current?.focus()
+      } else {
+        questionInputRef.current?.focus()
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   const activeFormatMeta = getCardFormatMeta(cardFormat)
 
@@ -660,13 +677,15 @@ export function PolymorphicCardForm({
     setEnrichedRemediationNote(undefined)
     setEnrichedClozeSentence('')
     setEnrichFeedback(null)
-    requestAnimationFrame(() => {
-      if (cardFormat === 'cloze') {
-        clozeTextareaRef.current?.focus()
-      } else {
-        questionInputRef.current?.focus()
-      }
-    })
+    if (autoFocusQuestion) {
+      requestAnimationFrame(() => {
+        if (cardFormat === 'cloze') {
+          clozeTextareaRef.current?.focus()
+        } else {
+          questionInputRef.current?.focus()
+        }
+      })
+    }
   }
 
   const handleAutoFillDistractors = async () => {
@@ -1130,18 +1149,33 @@ export function PolymorphicCardForm({
                     className="highlighter-header-label"
                     data-active={qaHighlightedWordCount > 0 ? 'true' : 'false'}
                   >
-                    {qaHighlightedWordCount > 0
-                      ? `${qaHighlightedWordCount} ${
-                          qaHighlightedWordCount === 1 ? 'word' : 'words'
-                        } blanked`
-                      : 'Drag across words to blank'}
+                    {qaHighlightedWordCount > 0 ? (
+                      `${qaHighlightedWordCount} ${
+                        qaHighlightedWordCount === 1 ? 'word' : 'words'
+                      } blanked`
+                    ) : (
+                      <>
+                        <span className="desktop-only-hint">
+                          Drag across words to blank
+                        </span>
+                        <span className="touch-only-hint">
+                          {isHighlightingAnswer
+                            ? 'Slide finger across words to blank'
+                            : 'Tap Highlight Words, then slide across words'}
+                        </span>
+                      </>
+                    )}
                   </span>
                 </div>
                 <div className="highlighter-header-actions">
                   {idealAnswer.trim().length > 0 && (
                     <button
                       type="button"
-                      className="btn-ghost highlighter-mode-btn"
+                      className={`btn-ghost highlighter-mode-btn${
+                        !isHighlightingAnswer
+                          ? ' highlighter-mode-btn--promote'
+                          : ''
+                      }`}
                       onClick={() => {
                         if (isHighlightingAnswer) {
                           handleSwitchToEditText()
@@ -1388,18 +1422,33 @@ export function PolymorphicCardForm({
                   className="highlighter-header-label"
                   data-active={clozeHighlightedWordCount > 0 ? 'true' : 'false'}
                 >
-                  {clozeHighlightedWordCount > 0
-                    ? `${clozeHighlightedWordCount} ${
-                        clozeHighlightedWordCount === 1 ? 'word' : 'words'
-                      } blanked`
-                    : 'Drag across words to blank'}
+                  {clozeHighlightedWordCount > 0 ? (
+                    `${clozeHighlightedWordCount} ${
+                      clozeHighlightedWordCount === 1 ? 'word' : 'words'
+                    } blanked`
+                  ) : (
+                    <>
+                      <span className="desktop-only-hint">
+                        Drag across words to blank
+                      </span>
+                      <span className="touch-only-hint">
+                        {isHighlightingCloze
+                          ? 'Slide finger across words to blank'
+                          : 'Tap Highlight Words, then slide across words'}
+                      </span>
+                    </>
+                  )}
                 </span>
               </div>
               <div className="highlighter-header-actions">
                 {clozeRawText.trim().length > 0 && (
                   <button
                     type="button"
-                    className="btn-ghost highlighter-mode-btn"
+                    className={`btn-ghost highlighter-mode-btn${
+                      !isHighlightingCloze
+                        ? ' highlighter-mode-btn--promote'
+                        : ''
+                    }`}
                     onClick={() => {
                       if (isHighlightingCloze) {
                         handleSwitchClozeToEditText()
@@ -1656,6 +1705,7 @@ export function PolymorphicCardForm({
                       aria-label={`Pair ${idx + 1} term`}
                     />
                     <span
+                      className="poly-pair-arrow"
                       aria-hidden="true"
                       style={{
                         fontFamily: 'var(--font-display)',
@@ -1680,7 +1730,7 @@ export function PolymorphicCardForm({
                     {matchPairs.length > 2 ? (
                       <button
                         type="button"
-                        className="btn-icon"
+                        className="btn-icon poly-pair-remove"
                         style={{
                           width: '34px',
                           height: '34px',
@@ -1696,7 +1746,11 @@ export function PolymorphicCardForm({
                         <CloseIcon size={14} />
                       </button>
                     ) : (
-                      <span style={{ width: '34px' }} aria-hidden="true" />
+                      <span
+                        className="poly-pair-spacer"
+                        style={{ width: '34px' }}
+                        aria-hidden="true"
+                      />
                     )}
                   </div>
                 ))}
