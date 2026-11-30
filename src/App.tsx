@@ -34,6 +34,7 @@ import { AddCardsWorkspace, type AddCardTab } from './components/AddCardsWorkspa
 import { DailyReviewModal } from './components/DailyReviewModal'
 import { DeckDetailView } from './components/DeckDetailView'
 import { NewDeckModal } from './components/NewDeckModal'
+import type { PolymorphicCardDraft } from './components/PolymorphicCardForm'
 import { PurinIntroSplash } from './components/PurinIntroSplash'
 import {
   SettingsDrawerModal,
@@ -112,6 +113,7 @@ function App() {
   const [addCardsSession, setAddCardsSession] = useState<{
     deckId: string
     initialTab: AddCardTab
+    initialDraft?: PolymorphicCardDraft
   } | null>(null)
   const [deckTestModes, setDeckTestModes] = useState<Record<string, TestMode>>(
     {},
@@ -798,6 +800,7 @@ function App() {
                 deck={selectedDeck}
                 concepts={selectedDeckConcepts}
                 initialTab={addCardsSession.initialTab}
+                initialDraft={addCardsSession.initialDraft}
                 initialTestMode={
                   deckTestModes[selectedDeck.id] ?? DEFAULT_TEST_MODE
                 }
@@ -837,10 +840,11 @@ function App() {
                     filterTag,
                   )
                 }
-                onOpenAddCards={(tab = 'quick') =>
+                onOpenAddCards={(tab = 'quick', initialDraft) =>
                   setAddCardsSession({
                     deckId: selectedDeck.id,
                     initialTab: tab,
+                    initialDraft,
                   })
                 }
                 onOpenAiSettings={() => setSettingsDrawerTab('ai')}

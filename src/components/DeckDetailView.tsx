@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CardFormat, Concept, Deck, TestMode } from '../db/schema'
 import {
   addConcept,
@@ -59,10 +59,30 @@ import {
 import { type AddCardTab } from './AddCardsWorkspace'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
+import {
+  PolymorphicCardForm,
+  type PolymorphicCardDraft,
+  type PolymorphicCardValues,
+} from './PolymorphicCardForm'
 import { QuizSettingsModal } from './QuizSettingsModal'
 import { ShareDeckModal } from './ShareDeckModal'
 
 type ConfirmDialogAction = 'delete_deck' | 'clear_cards' | 'reset_progress'
+
+function isQuickCardDraftNonEmpty(
+  draft: PolymorphicCardDraft | null | undefined,
+): boolean {
+  if (!draft) return false
+  return Boolean(
+    draft.questionPrompt.trim() ||
+      draft.idealAnswer.trim() ||
+      draft.clozeSentence.trim() ||
+      draft.imageDataUrl ||
+      draft.plausibleDistractors?.some((d) => d.trim()) ||
+      draft.orderedItems?.some((s) => s.trim()) ||
+      draft.matchPairs?.some((p) => p.left.trim() || p.right.trim()),
+  )
+}
 
 function getFormatBadgeLabel(format?: CardFormat): string {
   switch (format) {
@@ -135,7 +155,10 @@ interface DeckDetailViewProps {
     focusConceptId?: string,
     filterTag?: string,
   ) => void
-  onOpenAddCards: (tab?: AddCardTab) => void
+  onOpenAddCards: (
+    tab?: AddCardTab,
+    initialDraft?: PolymorphicCardDraft,
+  ) => void
   onOpenAiSettings?: () => void
   onOpenBackupSync?: () => void
 }
@@ -171,10 +194,8 @@ export function DeckDetailView({
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
 
-  // Inline Quick Card state for Empty Decks
-  const [quickQuestion, setQuickQuestion] = useState('')
-  const [quickAnswer, setQuickAnswer] = useState('')
-  const [savingQuickCard, setSavingQuickCard] = useState(false)
+  // Track in-progress Quick Card draft for lossless handoff to AddCardsWorkspace
+  const quickCardDraftRef = useRef<PolymorphicCardDraft | null>(null)
 
   // Deck Management state
   const [isRenaming, setIsRenaming] = useState(false)
@@ -461,29 +482,37 @@ export function DeckDetailView({
     }
   }
 
-  const handleSaveInlineQuickCard = async () => {
-    const q = quickQuestion.trim()
-    const a = quickAnswer.trim()
-    if (!q || !a || savingQuickCard) return
-    setSavingQuickCard(true)
-    try {
-      await addConcept({
-        deckId: deck.id,
-        coreTerm: q.slice(0, 60),
-        questionPrompt: q,
-        idealAnswer: a,
-        cardFormat: 'qa',
-      })
-      triggerHaptic('medium')
-      setQuickQuestion('')
-      setQuickAnswer('')
-    } finally {
-      setSavingQuickCard(false)
-    }
+  const handleQuickCardDraftChange = useCallback(
+    (draft: PolymorphicCardDraft) => {
+      quickCardDraftRef.current = draft
+    },
+    [],
+  )
+
+  const handleSaveInlineQuickCard = async (values: PolymorphicCardValues) => {
+    await addConcept({
+      deckId: deck.id,
+      coreTerm: values.coreTerm,
+      questionPrompt: values.questionPrompt,
+      idealAnswer: values.idealAnswer,
+      imageDataUrl: values.imageDataUrl,
+      cardFormat: values.cardFormat,
+      clozeSentence: values.clozeSentence,
+      plausibleDistractors: values.plausibleDistractors,
+      orderedItems: values.orderedItems,
+      matchPairs: values.matchPairs,
+      isTrueAnswer: values.isTrueAnswer,
+      remediationNote: values.remediationNote,
+    })
+    quickCardDraftRef.current = null
+    triggerHaptic('medium')
   }
 
   const handleOpenAddCards = (tab: AddCardTab = 'quick') => {
-    onOpenAddCards(tab)
+    const pendingDraft = isQuickCardDraftNonEmpty(quickCardDraftRef.current)
+      ? (quickCardDraftRef.current ?? undefined)
+      : undefined
+    onOpenAddCards(tab, pendingDraft)
   }
 
   const handleConfirmAction = async () => {
@@ -1308,58 +1337,37 @@ export function DeckDetailView({
             </div>
 
             <div className="deck-quickstart-grid">
-              {/* Instant Action 1: Inline Quick Card */}
-              <form
-                className="deck-quickcard-panel"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void handleSaveInlineQuickCard()
-                }}
-                onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                    e.preventDefault()
-                    void handleSaveInlineQuickCard()
-                  }
-                }}
-              >
-                <span className="unified-card-label">Quick Card</span>
-                <input
-                  type="text"
-                  className="input-stationery"
-                  placeholder="Type a question..."
-                  aria-label="First card question"
-                  value={quickQuestion}
-                  onChange={(e) => setQuickQuestion(e.target.value)}
-                  disabled={savingQuickCard}
-                />
-                <input
-                  type="text"
-                  className="input-stationery"
-                  placeholder="Type the answer..."
-                  aria-label="First card answer"
-                  value={quickAnswer}
-                  onChange={(e) => setQuickAnswer(e.target.value)}
-                  disabled={savingQuickCard}
-                />
-                <button
-                  type="submit"
-                  className="btn-pudding"
-                  style={{ minHeight: '44px', marginTop: 'auto' }}
-                  disabled={
-                    !quickQuestion.trim() ||
-                    !quickAnswer.trim() ||
-                    savingQuickCard
-                  }
-                >
-                  <PlusIcon size={17} />
-                  <span>{savingQuickCard ? 'Saving...' : 'Save Card'}</span>
-                </button>
-              </form>
+              {/* Instant Action 1: Unified Quick Card with Answer Highlighter & Live Study Preview */}
+              <div className="deck-quickcard-panel">
+                <div className="deck-quickcard-header">
+                  <span className="unified-card-label">Quick Card</span>
+                  <button
+                    type="button"
+                    className="btn-ghost deck-full-studio-btn"
+                    onClick={() => {
+                      triggerHaptic('light')
+                      handleOpenAddCards('quick')
+                    }}
+                  >
+                    <span>Full Studio</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
 
-              {/* Instant Action 2: Drop a Reviewer / Notes File */}
+                <PolymorphicCardForm
+                  initialFormat="qa"
+                  submitLabel="Save Card"
+                  submitIcon="plus"
+                  resetAfterSubmit
+                  onDraftChange={handleQuickCardDraftChange}
+                  onSubmit={handleSaveInlineQuickCard}
+                />
+              </div>
+
+              {/* Instant Action 2: Tier 2 Drop a Reviewer / Notes File */}
               <button
                 type="button"
-                className="deck-drop-trigger"
+                className="btn-stationery deck-drop-trigger"
                 onClick={() => {
                   triggerHaptic('light')
                   handleOpenAddCards('import')

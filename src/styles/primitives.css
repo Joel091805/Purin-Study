@@ -4757,10 +4757,18 @@
 }
 
 .deck-empty-quickstart {
-  padding: var(--space-5);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .deck-empty-quickstart {
+    padding: var(--space-5);
+    gap: var(--space-5);
+  }
 }
 
 .deck-empty-header {
@@ -4790,27 +4798,55 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   align-items: stretch;
+  min-width: 0;
 }
 
-@media (min-width: 720px) {
+@media (min-width: 900px) {
   .deck-quickstart-grid {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.65fr) minmax(240px, 0.85fr);
   }
 }
 
 .deck-quickcard-panel {
-  padding: var(--space-4);
-  background-color: var(--surface-elevated);
-  border: 1.5px solid var(--border-caramel);
-  border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.deck-quickcard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: 0 var(--space-1);
+}
+
+.deck-full-studio-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--text-xs);
+  color: var(--caramel-accent);
+}
+
+.deck-empty-quickstart .unified-card-box {
+  width: 100%;
+  min-width: 0;
+}
+
+.deck-empty-quickstart .unified-card-section {
+  min-width: 0;
+}
+
+.deck-empty-quickstart .study-preview-strip {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .deck-drop-trigger {
   width: 100%;
-  min-height: 196px;
+  min-height: 156px;
   padding: var(--space-5);
   border: 2px dashed var(--caramel-border);
   border-radius: var(--radius-md);
@@ -4822,6 +4858,7 @@
   justify-content: center;
   gap: var(--space-3);
   text-align: center;
+  white-space: normal;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -4831,15 +4868,22 @@
     transform var(--dur-press) var(--ease-press);
 }
 
+@media (min-width: 900px) {
+  .deck-drop-trigger {
+    min-height: 220px;
+    margin-top: calc(32px + var(--space-2));
+  }
+}
+
 @media (hover: hover) {
-  .deck-drop-trigger:hover {
+  .deck-drop-trigger:hover:not(:disabled) {
     background-color: var(--custard-tint);
     border-color: var(--border-ink-color);
     transform: translateY(-1px);
   }
 }
 
-.deck-drop-trigger:active {
+.deck-drop-trigger:active:not(:disabled) {
   transform: translateY(1px);
 }
 

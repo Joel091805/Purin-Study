@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CardFormat, Concept, Deck, TestMode } from '../db/schema'
 import { addConcept, addConceptsBulk, deleteConcept } from '../db/dexie'
 import { parseBulkPasteText, toConceptDrafts } from '../engine/bulkParser'
@@ -21,6 +21,7 @@ import { HighlightNoteEditor } from './HighlightNoteEditor'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
 import {
   PolymorphicCardForm,
+  type PolymorphicCardDraft,
   type PolymorphicCardValues,
 } from './PolymorphicCardForm'
 import { StationeryBackdrop } from './StationeryBackdrop'
@@ -42,6 +43,7 @@ interface AddCardsWorkspaceProps {
   deck: Deck
   concepts: Concept[]
   initialTab?: AddCardTab
+  initialDraft?: PolymorphicCardDraft
   initialTestMode?: TestMode
   onSelectMode?: (mode: TestMode) => void
   onClose: () => void
@@ -51,11 +53,15 @@ export function AddCardsWorkspace({
   deck,
   concepts,
   initialTab = 'quick',
+  initialDraft,
   initialTestMode = DEFAULT_TEST_MODE,
   onSelectMode,
   onClose,
 }: AddCardsWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AddCardTab>(initialTab)
+  const [quickDraft, setQuickDraft] = useState<PolymorphicCardDraft | undefined>(
+    initialDraft,
+  )
   const [bulkText, setBulkText] = useState('')
   const [savingBulk, setSavingBulk] = useState(false)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
@@ -64,7 +70,12 @@ export function AddCardsWorkspace({
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
 
   const parsedBulkCards = useMemo(() => parseBulkPasteText(bulkText), [bulkText])
-  const initialFormat: CardFormat = testModeToCardFormat(initialTestMode)
+  const initialFormat: CardFormat =
+    quickDraft?.cardFormat ?? testModeToCardFormat(initialTestMode)
+
+  const handleQuickDraftChange = useCallback((draft: PolymorphicCardDraft) => {
+    setQuickDraft(draft)
+  }, [])
 
   const flashToast = (message: string) => {
     setToastMessage(message)
@@ -136,6 +147,7 @@ export function AddCardsWorkspace({
       isTrueAnswer: values.isTrueAnswer,
       remediationNote: values.remediationNote,
     })
+    setQuickDraft(undefined)
     setSessionAddedIds((prev) => [created.id, ...prev])
     flashToast('Saved card to deck!')
   }
@@ -249,11 +261,13 @@ export function AddCardsWorkspace({
           <section className="workspace-editor-col" aria-label="Card editor">
             {activeTab === 'quick' && (
               <PolymorphicCardForm
+                initialDraft={quickDraft}
                 initialFormat={initialFormat}
                 spacious
                 submitLabel="Save Card"
                 submitIcon="plus"
                 resetAfterSubmit
+                onDraftChange={handleQuickDraftChange}
                 onFormatChange={(fmt) =>
                   onSelectMode?.(cardFormatToTestMode(fmt))
                 }

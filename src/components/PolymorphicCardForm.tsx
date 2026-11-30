@@ -37,14 +37,29 @@ export interface PolymorphicCardValues {
   remediationNote?: string
 }
 
+export interface PolymorphicCardDraft {
+  cardFormat: CardFormat
+  questionPrompt: string
+  idealAnswer: string
+  clozeSentence: string
+  imageDataUrl?: string
+  plausibleDistractors?: string[]
+  orderedItems?: string[]
+  matchPairs?: Array<{ left: string; right: string }>
+  isTrueAnswer?: boolean
+  remediationNote?: string
+}
+
 interface PolymorphicCardFormProps {
   initialConcept?: Concept
+  initialDraft?: PolymorphicCardDraft
   initialFormat?: CardFormat
   spacious?: boolean
   submitLabel: string
   submitIcon?: 'plus' | 'check'
   resetAfterSubmit?: boolean
   onSubmit: (values: PolymorphicCardValues) => Promise<void> | void
+  onDraftChange?: (draft: PolymorphicCardDraft) => void
   onFormatChange?: (format: CardFormat) => void
   onCancel?: () => void
 }
@@ -64,27 +79,43 @@ function readImageFileAsDataUrl(file: File): Promise<string> {
   })
 }
 
-function getInitialDistractors(concept?: Concept): string[] {
-  if (concept?.plausibleDistractors && concept.plausibleDistractors.length > 0) {
-    const filled = [...concept.plausibleDistractors]
+type InitialCardSeed = Partial<
+  Pick<
+    PolymorphicCardDraft,
+    | 'cardFormat'
+    | 'questionPrompt'
+    | 'idealAnswer'
+    | 'clozeSentence'
+    | 'imageDataUrl'
+    | 'plausibleDistractors'
+    | 'orderedItems'
+    | 'matchPairs'
+    | 'isTrueAnswer'
+    | 'remediationNote'
+  >
+>
+
+function getInitialDistractors(seed?: InitialCardSeed): string[] {
+  if (seed?.plausibleDistractors && seed.plausibleDistractors.length > 0) {
+    const filled = [...seed.plausibleDistractors]
     while (filled.length < 3) filled.push('')
     return filled
   }
   return ['', '', '']
 }
 
-function getInitialOrderedItems(concept?: Concept): string[] {
-  if (concept?.orderedItems && concept.orderedItems.length >= 2) {
-    return [...concept.orderedItems]
+function getInitialOrderedItems(seed?: InitialCardSeed): string[] {
+  if (seed?.orderedItems && seed.orderedItems.length >= 2) {
+    return [...seed.orderedItems]
   }
   return ['', '', '']
 }
 
 function getInitialMatchPairs(
-  concept?: Concept,
+  seed?: InitialCardSeed,
 ): Array<{ left: string; right: string }> {
-  if (concept?.matchPairs && concept.matchPairs.length >= 2) {
-    return concept.matchPairs.map((p) => ({ left: p.left, right: p.right }))
+  if (seed?.matchPairs && seed.matchPairs.length >= 2) {
+    return seed.matchPairs.map((p) => ({ left: p.left, right: p.right }))
   }
   return [
     { left: '', right: '' },
@@ -95,18 +126,18 @@ function getInitialMatchPairs(
 
 const CLOZE_MARKER_REGEX = /\{\{c\d+::([^}]+)\}\}/g
 
-function getInitialQaAnswerState(concept?: Concept): {
+function getInitialQaAnswerState(seed?: InitialCardSeed): {
   initialText: string
   output: SingleCardClozeOutput
 } {
-  if (!concept) {
+  if (!seed) {
     return {
       initialText: '',
       output: { rawText: '', clozeSentence: '', phrases: [] },
     }
   }
-  const ideal = concept.idealAnswer.trim()
-  const cloze = concept.clozeSentence.trim()
+  const ideal = (seed.idealAnswer ?? '').trim()
+  const cloze = (seed.clozeSentence ?? '').trim()
   if (cloze) {
     const phrases: string[] = []
     for (const match of cloze.matchAll(CLOZE_MARKER_REGEX)) {
@@ -133,17 +164,20 @@ function getInitialQaAnswerState(concept?: Concept): {
 
 export function PolymorphicCardForm({
   initialConcept,
+  initialDraft,
   initialFormat,
   spacious = false,
   submitLabel,
   submitIcon = 'plus',
   resetAfterSubmit = false,
   onSubmit,
+  onDraftChange,
   onFormatChange,
   onCancel,
 }: PolymorphicCardFormProps) {
+  const initialSeed: InitialCardSeed | undefined = initialConcept ?? initialDraft
   const [cardFormat, setCardFormat] = useState<CardFormat>(
-    initialConcept?.cardFormat ?? initialFormat ?? 'qa',
+    initialSeed?.cardFormat ?? initialFormat ?? 'qa',
   )
   const [formatMenuOpen, setFormatMenuOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -156,46 +190,46 @@ export function PolymorphicCardForm({
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
   const [enrichedRemediationNote, setEnrichedRemediationNote] = useState<
     string | undefined
-  >(initialConcept?.remediationNote)
+  >(initialSeed?.remediationNote)
   const [enrichedClozeSentence, setEnrichedClozeSentence] = useState<string>(
-    initialConcept?.clozeSentence ?? '',
+    initialSeed?.clozeSentence ?? '',
   )
 
   // Shared & format-specific fields
   const [questionPrompt, setQuestionPrompt] = useState(
-    initialConcept?.questionPrompt ?? '',
+    initialSeed?.questionPrompt ?? '',
   )
   const [idealAnswer, setIdealAnswer] = useState(
-    initialConcept?.idealAnswer ?? '',
+    initialSeed?.idealAnswer ?? '',
   )
   const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(
-    initialConcept?.imageDataUrl,
+    initialSeed?.imageDataUrl,
   )
   const [distractors, setDistractors] = useState<string[]>(() =>
-    getInitialDistractors(initialConcept),
+    getInitialDistractors(initialSeed),
   )
   const [orderedItems, setOrderedItems] = useState<string[]>(() =>
-    getInitialOrderedItems(initialConcept),
+    getInitialOrderedItems(initialSeed),
   )
   const [matchPairs, setMatchPairs] = useState<
     Array<{ left: string; right: string }>
-  >(() => getInitialMatchPairs(initialConcept))
+  >(() => getInitialMatchPairs(initialSeed))
   const [isTrueAnswer, setIsTrueAnswer] = useState<boolean>(
-    initialConcept?.isTrueAnswer ?? true,
+    initialSeed?.isTrueAnswer ?? true,
   )
   const [clozeEditorKey, setClozeEditorKey] = useState(0)
   const [clozeOutput, setClozeOutput] = useState<SingleCardClozeOutput>({
-    rawText: initialConcept?.clozeSentence || initialConcept?.idealAnswer || '',
-    clozeSentence: initialConcept?.clozeSentence ?? '',
+    rawText: initialSeed?.clozeSentence || initialSeed?.idealAnswer || '',
+    clozeSentence: initialSeed?.clozeSentence ?? '',
     phrases: [],
   })
   const [qaAnswerEditorKey, setQaAnswerEditorKey] = useState(0)
   const [qaClearHighlightsSignal, setQaClearHighlightsSignal] = useState(0)
   const [qaAnswerOutput, setQaAnswerOutput] = useState<SingleCardClozeOutput>(
-    () => getInitialQaAnswerState(initialConcept).output,
+    () => getInitialQaAnswerState(initialSeed).output,
   )
   const [isHighlightingAnswer, setIsHighlightingAnswer] = useState<boolean>(
-    () => getInitialQaAnswerState(initialConcept).output.phrases.length > 0,
+    () => getInitialQaAnswerState(initialSeed).output.phrases.length > 0,
   )
   const answerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
@@ -250,6 +284,54 @@ export function PolymorphicCardForm({
   const formatMenuRef = useRef<HTMLDivElement | null>(null)
 
   const activeFormatMeta = getCardFormatMeta(cardFormat)
+
+  // Notify parent of in-progress draft changes (e.g. lossless Quick Card -> Studio handoff)
+  useEffect(() => {
+    if (!onDraftChange) return
+    const activeClozeSentence =
+      cardFormat === 'qa' || cardFormat === 'image'
+        ? qaAnswerOutput.phrases.length > 0
+          ? qaAnswerOutput.clozeSentence
+          : ''
+        : cardFormat === 'cloze'
+          ? clozeOutput.clozeSentence
+          : cardFormat === 'mcq'
+            ? enrichedClozeSentence
+            : ''
+    const activeIdealAnswer =
+      cardFormat === 'cloze'
+        ? clozeOutput.rawText || idealAnswer
+        : idealAnswer
+
+    onDraftChange({
+      cardFormat,
+      questionPrompt,
+      idealAnswer: activeIdealAnswer,
+      clozeSentence: activeClozeSentence,
+      imageDataUrl,
+      plausibleDistractors: distractors,
+      orderedItems,
+      matchPairs,
+      isTrueAnswer,
+      remediationNote: enrichedRemediationNote,
+    })
+  }, [
+    cardFormat,
+    clozeOutput.clozeSentence,
+    clozeOutput.rawText,
+    distractors,
+    enrichedClozeSentence,
+    enrichedRemediationNote,
+    idealAnswer,
+    imageDataUrl,
+    isTrueAnswer,
+    matchPairs,
+    onDraftChange,
+    orderedItems,
+    qaAnswerOutput.clozeSentence,
+    qaAnswerOutput.phrases.length,
+    questionPrompt,
+  ])
 
   // Close format dropdown on outside click or Escape
   useEffect(() => {
@@ -1121,7 +1203,7 @@ export function PolymorphicCardForm({
               key={clozeEditorKey}
               mode="single_card"
               initialText={
-                initialConcept?.clozeSentence || initialConcept?.idealAnswer || ''
+                initialSeed?.clozeSentence || initialSeed?.idealAnswer || ''
               }
               onClozeChange={handleClozeChange}
             />
