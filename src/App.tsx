@@ -14,7 +14,9 @@ import {
   fetchSharedDeckByCode,
   formatFirebaseSyncError,
   getActiveFirebaseConfigInfo,
+  getCurrentCloudUser,
   getInitialTheme,
+  getLastSyncState,
   isAudioMuted,
   isNativeCapacitorApp,
   loadQuizSettings,
@@ -22,9 +24,12 @@ import {
   requestPersistentStorage,
   saveQuizSettings,
   subscribeFirebaseAuth,
+  subscribeSyncStatus,
   syncLibraryWithFirestore,
   toggleAudioMuted,
   triggerHaptic,
+  type CloudSyncState,
+  type CloudUserSummary,
   type QuizSettings,
   type SharedDeckSnapshot,
   type ThemeMode,
@@ -102,6 +107,23 @@ function renderTabIcon(tab: ActiveTab, size = 18) {
   }
 }
 
+function getAccountFirstName(user: CloudUserSummary): string {
+  const trimmedName = user.displayName?.trim()
+  if (trimmedName) {
+    return trimmedName.split(/\s+/)[0]
+  }
+  const trimmedEmail = user.email?.trim()
+  if (trimmedEmail) {
+    return trimmedEmail.split('@')[0]
+  }
+  return 'Account'
+}
+
+function getAccountInitial(user: CloudUserSummary): string {
+  const source = user.displayName?.trim() || user.email?.trim() || 'P'
+  return source.charAt(0).toUpperCase()
+}
+
 function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme())
   const [muted, setMuted] = useState<boolean>(() => isAudioMuted())
@@ -125,7 +147,18 @@ function App() {
   const [settingsDrawerTab, setSettingsDrawerTab] =
     useState<SettingsDrawerTab | null>(null)
   const [aiKeySaved, setAiKeySaved] = useState<boolean>(() => hasApiKey())
-  const [cloudSignedIn, setCloudSignedIn] = useState(false)
+  const [cloudUser, setCloudUser] = useState<CloudUserSummary | null>(() =>
+    getCurrentCloudUser(),
+  )
+  const [syncState, setSyncState] = useState<CloudSyncState>(() =>
+    getLastSyncState(),
+  )
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  )
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
+  const cloudSignedIn = Boolean(cloudUser)
+  const isNativeApp = isNativeCapacitorApp()
   const [dailyReviewPickerOpen, setDailyReviewPickerOpen] = useState(false)
   const [showNewDeckModal, setShowNewDeckModal] = useState(false)
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
@@ -200,6 +233,22 @@ function App() {
     }
   }, [])
 
+  // Track online/offline connectivity and reactive cloud sync status
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  useEffect(() => {
+    return subscribeSyncStatus(setSyncState)
+  }, [])
+
   // Optional non-blocking Firebase redirect completion + auth listener + boot sync
   useEffect(() => {
     let unsubscribe: (() => void) | undefined
@@ -208,12 +257,16 @@ function App() {
       if (!isNativeCapacitorApp()) {
         void completeFirebaseRedirectSignIn().catch(() => undefined)
       }
-      let didAutoSync = false
+      let lastAutoSyncedUid: string | null = null
       unsubscribe = subscribeFirebaseAuth((user) => {
-        setCloudSignedIn(Boolean(user))
-        if (user && !didAutoSync) {
-          didAutoSync = true
-          void syncLibraryWithFirestore(user.uid).catch(() => undefined)
+        setCloudUser(user)
+        if (user && lastAutoSyncedUid !== user.uid) {
+          lastAutoSyncedUid = user.uid
+          if (typeof navigator === 'undefined' || navigator.onLine) {
+            void syncLibraryWithFirestore(user.uid).catch(() => undefined)
+          }
+        } else if (!user) {
+          lastAutoSyncedUid = null
         }
       })
     } catch (err) {
@@ -227,6 +280,26 @@ function App() {
       }
     }
   }, [])
+
+  // Coalesced background sync on tab resume or returning online when signed in
+  useEffect(() => {
+    if (!cloudUser || isNativeApp) return
+    const activeUid = cloudUser.uid
+    const handleVisibilityResume = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void syncLibraryWithFirestore(activeUid).catch(() => undefined)
+      }
+    }
+    const handleReconnectSync = () => {
+      void syncLibraryWithFirestore(activeUid).catch(() => undefined)
+    }
+    document.addEventListener('visibilitychange', handleVisibilityResume)
+    window.addEventListener('online', handleReconnectSync)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityResume)
+      window.removeEventListener('online', handleReconnectSync)
+    }
+  }, [cloudUser, isNativeApp])
 
   // Detect ?deck=<CODE> deep-link on app load, clean URL via replaceState, and preview shared deck
   useEffect(() => {
@@ -531,7 +604,9 @@ function App() {
             }
             onToggleMute={handleToggleMute}
             onClose={() => setSettingsDrawerTab(null)}
-            onSyncStatusChange={(signedIn) => setCloudSignedIn(signedIn)}
+            onSyncStatusChange={(signedIn) =>
+              setCloudUser(signedIn ? getCurrentCloudUser() : null)
+            }
             onKeyStatusChange={(present) => setAiKeySaved(present)}
             onOpenImportedDeck={(deckId) => {
               setSettingsDrawerTab(null)
@@ -542,6 +617,121 @@ function App() {
           />
         )}
       </div>
+    )
+  }
+
+  const renderAccountSyncPill = (placement: 'sidebar' | 'header') => {
+    if (isNativeApp) {
+      return (
+        <button
+          type="button"
+          className={`btn-stationery account-sync-pill account-sync-pill--${placement}`}
+          onClick={() => {
+            triggerHaptic('light')
+            setSettingsDrawerTab('share')
+          }}
+          aria-label="Open Backup & Share Codes"
+          title="Backup & Share Codes"
+        >
+          <CloudSyncIcon size={16} />
+          <span className="account-pill-text">Backup</span>
+        </button>
+      )
+    }
+
+    if (!cloudUser) {
+      return (
+        <button
+          type="button"
+          className={`btn-stationery account-sync-pill account-sync-pill--${placement}`}
+          onClick={() => {
+            triggerHaptic('light')
+            setSettingsDrawerTab('cloud')
+          }}
+          aria-label="Sign in with Google to sync decks"
+          title="Sign in with Google to sync across devices"
+        >
+          <CloudSyncIcon size={16} />
+          {placement === 'header' ? (
+            <>
+              <span className="account-pill-label-full">Sign in</span>
+              <span className="account-pill-label-compact">Sync</span>
+            </>
+          ) : (
+            <span className="account-pill-text">Sign in</span>
+          )}
+        </button>
+      )
+    }
+
+    const dotStatus: 'offline' | 'syncing' | 'synced' = !isOnline
+      ? 'offline'
+      : syncState.status === 'syncing'
+        ? 'syncing'
+        : 'synced'
+    const statusLabel = !isOnline
+      ? 'Offline'
+      : syncState.status === 'syncing'
+        ? 'Syncing'
+        : 'Synced'
+    const firstName = getAccountFirstName(cloudUser)
+    const avatarInitial = getAccountInitial(cloudUser)
+    const showAvatarImg =
+      Boolean(cloudUser.photoURL) && failedAvatarUrl !== cloudUser.photoURL
+
+    const avatarNode =
+      showAvatarImg && cloudUser.photoURL ? (
+        <img
+          className="account-avatar-img"
+          src={cloudUser.photoURL}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setFailedAvatarUrl(cloudUser.photoURL)}
+        />
+      ) : (
+        <span className="account-avatar-fallback" aria-hidden="true">
+          {avatarInitial}
+        </span>
+      )
+
+    return (
+      <button
+        type="button"
+        className={`btn-stationery account-sync-pill account-sync-pill--${placement} account-sync-pill--signed-in`}
+        onClick={() => {
+          triggerHaptic('light')
+          setSettingsDrawerTab('cloud')
+        }}
+        aria-label={`Account: ${firstName} (${statusLabel}). Open Cloud Sync settings.`}
+        title={`${cloudUser.displayName || cloudUser.email || 'Google Account'} · ${statusLabel}`}
+      >
+        {placement === 'sidebar' ? (
+          <>
+            <span className="account-pill-leading">
+              {avatarNode}
+              <span className="account-pill-name">{firstName}</span>
+            </span>
+            <span className="account-pill-status">
+              <span className="account-pill-status-text">{statusLabel}</span>
+              <span
+                className="account-sync-dot"
+                data-status={dotStatus}
+                aria-hidden="true"
+              />
+            </span>
+          </>
+        ) : (
+          <>
+            {avatarNode}
+            <span className="account-pill-status-text">{statusLabel}</span>
+            <span
+              className="account-sync-dot"
+              data-status={dotStatus}
+              aria-hidden="true"
+            />
+          </>
+        )}
+      </button>
     )
   }
 
@@ -682,46 +872,50 @@ function App() {
 
         {/* Pinned Bottom Utility Rail */}
         <div className="sidebar-footer">
-          <button
-            type="button"
-            className="btn-icon--ghost"
-            onClick={() => {
-              triggerHaptic('light')
-              setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
-            }}
-            aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
-            title={theme === 'light' ? 'Switch to Night Caramel' : 'Switch to Day Custard'}
-          >
-            {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
-          </button>
+          {renderAccountSyncPill('sidebar')}
 
-          <button
-            type="button"
-            className="btn-icon--ghost"
-            onClick={handleToggleMute}
-            aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
-            aria-pressed={!muted}
-            title={muted ? 'Sound Muted' : 'Sound On'}
-          >
-            {muted ? <VolumeOffIcon size={17} /> : <VolumeOnIcon size={17} />}
-          </button>
+          <div className="sidebar-footer-utils">
+            <button
+              type="button"
+              className="btn-icon--ghost"
+              onClick={() => {
+                triggerHaptic('light')
+                setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+              }}
+              aria-label={`Switch to ${theme === 'light' ? 'Night Roasted Caramel' : 'Day Custard'} theme`}
+              title={theme === 'light' ? 'Switch to Night Caramel' : 'Switch to Day Custard'}
+            >
+              {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
+            </button>
 
-          <button
-            type="button"
-            className="btn-ghost sidebar-settings-btn"
-            onClick={() => {
-              triggerHaptic('light')
-              setSettingsDrawerTab('share')
-            }}
-            aria-label="Open Settings and Account"
-            title={settingsTooltip}
-          >
-            <SettingsIcon size={17} />
-            <span>Settings</span>
-            {hasAccountStatus && (
-              <span className="sidebar-settings-dot" aria-hidden="true" />
-            )}
-          </button>
+            <button
+              type="button"
+              className="btn-icon--ghost"
+              onClick={handleToggleMute}
+              aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+              aria-pressed={!muted}
+              title={muted ? 'Sound Muted' : 'Sound On'}
+            >
+              {muted ? <VolumeOffIcon size={17} /> : <VolumeOnIcon size={17} />}
+            </button>
+
+            <button
+              type="button"
+              className="btn-ghost sidebar-settings-btn"
+              onClick={() => {
+                triggerHaptic('light')
+                setSettingsDrawerTab('share')
+              }}
+              aria-label="Open Settings and Account"
+              title={settingsTooltip}
+            >
+              <SettingsIcon size={17} />
+              <span>Settings</span>
+              {hasAccountStatus && (
+                <span className="sidebar-settings-dot" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -758,8 +952,10 @@ function App() {
           ))}
         </nav>
 
-        {/* Right: Single Ghost Settings / Account Trigger */}
+        {/* Right: Platform-Aware Account/Sync Pill + Ghost Settings Trigger */}
         <div className="purin-header-right">
+          {renderAccountSyncPill('header')}
+
           <button
             type="button"
             className="settings-trigger-btn"
@@ -863,6 +1059,8 @@ function App() {
               decks={decks}
               allConcepts={allConcepts}
               reviewLogs={reviewLogs}
+              isCloudSignedIn={cloudSignedIn}
+              onOpenCloudSync={() => setSettingsDrawerTab('cloud')}
               onOpenDeck={(deckId) => {
                 setAddCardsSession(null)
                 setSelectedDeckId(deckId)
@@ -940,7 +1138,9 @@ function App() {
           }
           onToggleMute={handleToggleMute}
           onClose={() => setSettingsDrawerTab(null)}
-          onSyncStatusChange={(signedIn) => setCloudSignedIn(signedIn)}
+          onSyncStatusChange={(signedIn) =>
+            setCloudUser(signedIn ? getCurrentCloudUser() : null)
+          }
           onKeyStatusChange={(present) => setAiKeySaved(present)}
           onOpenImportedDeck={(deckId) => {
             setSettingsDrawerTab(null)

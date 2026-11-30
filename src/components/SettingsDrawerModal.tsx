@@ -16,6 +16,7 @@ import {
   formatFirebaseSyncError,
   getActiveFirebaseConfigInfo,
   getLastRedirectAuthError,
+  getLastSyncState,
   getLastSyncTimestamp,
   importLibraryFromJson,
   importSharedDeckByCode,
@@ -24,11 +25,13 @@ import {
   readStoredFirebaseConfig,
   savePastedFirebaseConfig,
   signInWithGoogle,
-  signOutFromFirebase,
+  signOutCloudUser,
   subscribeFirebaseAuth,
   subscribeRedirectAuthError,
+  subscribeSyncStatus,
   syncLibraryWithFirestore,
   triggerHaptic,
+  type CloudSyncState,
   type CloudSyncSummary,
   type CloudUserSummary,
   type FirebaseConfigSummary,
@@ -108,8 +111,11 @@ export function SettingsDrawerModal({
     getActiveFirebaseConfigInfo(),
   )
   const [cloudUser, setCloudUser] = useState<CloudUserSummary | null>(null)
-  const [lastSyncAt, setLastSyncAt] = useState<number | null>(() =>
-    getLastSyncTimestamp(),
+  const [syncState, setSyncState] = useState<CloudSyncState>(() =>
+    getLastSyncState(),
+  )
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(
+    () => getLastSyncState().lastSyncedAt ?? getLastSyncTimestamp(),
   )
 
   // Share & Backup state
@@ -170,6 +176,15 @@ export function SettingsDrawerModal({
   }, [onClose])
 
   useEffect(() => {
+    return subscribeSyncStatus((nextState) => {
+      setSyncState(nextState)
+      if (nextState.lastSyncedAt) {
+        setLastSyncAt(nextState.lastSyncedAt)
+      }
+    })
+  }, [])
+
+  useEffect(() => {
     return subscribeRedirectAuthError((errorMessage) => {
       if (errorMessage) {
         setCloudBanner({ tone: 'apricot', message: errorMessage })
@@ -195,6 +210,7 @@ export function SettingsDrawerModal({
   ])
 
   const activeCloudUser = configInfo.configured ? cloudUser : null
+  const isSyncing = syncing || syncState.status === 'syncing'
 
   const handleSelectTab = (tab: SettingsDrawerTab) => {
     triggerHaptic('light')
@@ -304,7 +320,7 @@ export function SettingsDrawerModal({
     setCloudBanner(null)
     try {
       if (cloudUser) {
-        await signOutFromFirebase()
+        await signOutCloudUser()
       }
       const next = await clearPastedFirebaseConfig()
       setConfigInfo(next)
@@ -396,7 +412,7 @@ export function SettingsDrawerModal({
     setAuthBusy(true)
     setCloudBanner(null)
     try {
-      await signOutFromFirebase()
+      await signOutCloudUser()
       setCloudUser(null)
       onSyncStatusChange?.(false)
       setCloudBanner({
@@ -943,7 +959,7 @@ export function SettingsDrawerModal({
                         type="button"
                         className="btn-stationery"
                         style={{ minHeight: '44px', padding: '0 var(--space-3)' }}
-                        disabled={authBusy || syncing}
+                        disabled={authBusy || isSyncing}
                         onClick={() => void handleSignOut()}
                       >
                         <span>Sign Out</span>
@@ -953,11 +969,11 @@ export function SettingsDrawerModal({
                         type="button"
                         className="btn-pudding"
                         style={{ flex: '1 1 180px', minHeight: '44px' }}
-                        disabled={syncing || authBusy}
+                        disabled={isSyncing || authBusy}
                         onClick={() => void runSync(activeCloudUser.uid)}
                       >
                         <ResetIcon size={16} />
-                        <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
+                        <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
                       </button>
                     </div>
                   </div>

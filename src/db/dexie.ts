@@ -296,7 +296,7 @@ export async function deleteDeckCascade(deckId: string): Promise<void> {
     deckId === LEGACY_SAMPLE_DECK_ID ||
     existing?.title.trim().toLowerCase() === SAMPLE_DECK_TITLE.toLowerCase()
   ) {
-    markSampleDeckSeededFlag()
+    markSampleDeckSeeded()
   }
   addDeletedDeckTombstone(deckId)
   await db.transaction('rw', db.decks, db.concepts, db.reviewLogs, async () => {
@@ -376,7 +376,7 @@ function hasSampleDeckSeededFlag(): boolean {
   }
 }
 
-function markSampleDeckSeededFlag(): void {
+export function markSampleDeckSeeded(): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return
     window.localStorage.setItem(SAMPLE_DECK_SEEDED_KEY, '1')
@@ -410,7 +410,7 @@ export interface SampleDeckDedupResult {
 export async function seedSampleDeckIfEmpty(): Promise<string> {
   const existingDecks = await db.decks.toArray()
   if (existingDecks.length > 0) {
-    markSampleDeckSeededFlag()
+    markSampleDeckSeeded()
     const firstDeck = await db.decks.orderBy('updatedAt').reverse().first()
     return firstDeck?.id ?? existingDecks[0].id
   }
@@ -573,7 +573,7 @@ export async function seedSampleDeckIfEmpty(): Promise<string> {
     await db.concepts.bulkPut(concepts)
   })
 
-  markSampleDeckSeededFlag()
+  markSampleDeckSeeded()
   return SAMPLE_DECK_ID
 }
 
@@ -594,7 +594,7 @@ export async function deduplicateSampleDeckIfNeeded(): Promise<SampleDeckDedupRe
     const sampleDecks = allDecks.filter(isSampleDeckRecord)
     if (sampleDecks.length === 0) return
 
-    markSampleDeckSeededFlag()
+    markSampleDeckSeeded()
 
     const sampleDeckIds = sampleDecks.map((d) => d.id)
     const sampleConcepts = await db.concepts

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Concept, Deck, ReviewLog } from '../db/schema'
-import { deleteDeckCascade } from '../db/dexie'
+import { deleteDeckCascade, SAMPLE_DECK_ID } from '../db/dexie'
 import { computeDeckMasteryStats } from '../engine/testModes'
-import { triggerHaptic } from '../platform'
+import { isNativeCapacitorApp, triggerHaptic } from '../platform'
 import {
+  CloseIcon,
+  CloudSyncIcon,
   PlusIcon,
   PuddingMeterTrack,
   PurinPawBadge,
@@ -13,10 +15,23 @@ import {
   TrashIcon,
 } from '../assets/purin'
 
+const SYNC_NUDGE_DISMISSED_KEY = 'purin_sync_nudge_dismissed_v1'
+
+function isSyncNudgeDismissed(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false
+    return window.localStorage.getItem(SYNC_NUDGE_DISMISSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 interface StudyHubProps {
   decks: Deck[]
   allConcepts: Concept[]
   reviewLogs: ReviewLog[]
+  isCloudSignedIn: boolean
+  onOpenCloudSync: () => void
   onOpenDeck: (deckId: string) => void
   onReviewDueCards: (subjectFilter?: string) => void
   onOpenNewDeck: () => void
@@ -66,6 +81,8 @@ export function StudyHub({
   decks,
   allConcepts,
   reviewLogs,
+  isCloudSignedIn,
+  onOpenCloudSync,
   onOpenDeck,
   onReviewDueCards,
   onOpenNewDeck,
@@ -74,6 +91,29 @@ export function StudyHub({
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [deckToDelete, setDeckToDelete] = useState<Deck | null>(null)
   const [deletingDeck, setDeletingDeck] = useState(false)
+  const [nudgeDismissed, setNudgeDismissed] = useState<boolean>(() =>
+    isSyncNudgeDismissed(),
+  )
+
+  const handleDismissSyncNudge = () => {
+    triggerHaptic('light')
+    setNudgeDismissed(true)
+    try {
+      window.localStorage.setItem(SYNC_NUDGE_DISMISSED_KEY, '1')
+    } catch {
+      // Ignore storage quota or privacy restrictions
+    }
+  }
+
+  const hasRealDeck = useMemo(
+    () => decks.some((d) => d.id !== SAMPLE_DECK_ID),
+    [decks],
+  )
+  const showSyncNudge =
+    !isCloudSignedIn &&
+    !isNativeCapacitorApp() &&
+    hasRealDeck &&
+    !nudgeDismissed
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -355,6 +395,46 @@ export function StudyHub({
           )}
         </section>
       </div>
+
+      {/* Contextual Post-Value Sync Nudge (only when signed out on web + >= 1 real deck + undismissed) */}
+      {showSyncNudge && (
+        <aside
+          className="surface-panel sync-nudge-banner anim-pop-in"
+          aria-label="Cloud backup suggestion"
+        >
+          <div className="sync-nudge-body">
+            <span className="sync-nudge-icon" aria-hidden="true">
+              <CloudSyncIcon size={17} />
+            </span>
+            <p className="sync-nudge-copy">
+              Keep your decks safe across devices — connect Google to sync
+              automatically.
+            </p>
+          </div>
+          <div className="sync-nudge-actions">
+            <button
+              type="button"
+              className="btn-stationery sync-nudge-cta"
+              onClick={() => {
+                triggerHaptic('light')
+                onOpenCloudSync()
+              }}
+            >
+              <CloudSyncIcon size={15} />
+              <span>Sign in to Sync</span>
+            </button>
+            <button
+              type="button"
+              className="btn-icon--ghost sync-nudge-dismiss"
+              aria-label="Dismiss cloud sync suggestion"
+              title="Dismiss"
+              onClick={handleDismissSyncNudge}
+            >
+              <CloseIcon size={16} />
+            </button>
+          </div>
+        </aside>
+      )}
 
       {/* Your Decks — Immediately Above the Fold */}
       <section

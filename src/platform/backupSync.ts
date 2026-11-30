@@ -39,6 +39,7 @@ import {
   exportFullLibraryToJson,
   getDeletedDeckTombstones,
   importLibraryFromJson,
+  markSampleDeckSeeded,
   removeDeletedDeckTombstone,
   type CloneSharedDeckResult,
   type ExportJsonResult,
@@ -104,6 +105,14 @@ export type GoogleSignInResult =
       fallbackReason?: 'popup-blocked' | 'unsupported-environment'
     }
   | { status: 'cancelled' }
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error'
+
+export interface CloudSyncState {
+  status: CloudSyncStatus
+  lastSyncedAt: number | null
+  error: string | null
+}
 
 export interface CloudSyncSummary {
   pushedDecks: number
@@ -265,8 +274,44 @@ export function getActiveFirebaseConfigInfo(): FirebaseConfigSummary {
 let cachedApp: FirebaseApp | null = null
 let cachedConfigFingerprint = ''
 let pendingRedirectCheck: Promise<CloudUserSummary | null> | null = null
+let activeSyncPromise: Promise<CloudSyncSummary> | null = null
 let lastRedirectAuthError: string | null = null
 const redirectErrorListeners = new Set<(message: string | null) => void>()
+let lastSyncState: CloudSyncState = {
+  status: 'idle',
+  lastSyncedAt: getLastSyncTimestamp(),
+  error: null,
+}
+const syncStatusListeners = new Set<(state: CloudSyncState) => void>()
+
+function emitSyncState(next: CloudSyncState): void {
+  lastSyncState = next
+  for (const listener of syncStatusListeners) {
+    try {
+      listener(next)
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
+export function getLastSyncState(): CloudSyncState {
+  return lastSyncState
+}
+
+export function subscribeSyncStatus(
+  listener: (state: CloudSyncState) => void,
+): () => void {
+  syncStatusListeners.add(listener)
+  try {
+    listener(lastSyncState)
+  } catch {
+    // Ignore listener errors
+  }
+  return () => {
+    syncStatusListeners.delete(listener)
+  }
+}
 
 function setLastRedirectAuthError(message: string | null): void {
   lastRedirectAuthError = message
@@ -298,7 +343,13 @@ export function subscribeRedirectAuthError(
 
 async function resetFirebaseInstance(): Promise<void> {
   pendingRedirectCheck = null
+  activeSyncPromise = null
   setLastRedirectAuthError(null)
+  emitSyncState({
+    status: 'idle',
+    lastSyncedAt: getLastSyncTimestamp(),
+    error: null,
+  })
   if (cachedApp) {
     try {
       await deleteApp(cachedApp)
@@ -576,12 +627,23 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   }
 }
 
+/**
+ * Signs out of Firebase Auth cleanly without deleting or modifying any local
+ * Dexie decks, concepts, or review logs.
+ */
 export async function signOutFromFirebase(): Promise<void> {
   setLastRedirectAuthError(null)
+  emitSyncState({
+    status: 'idle',
+    lastSyncedAt: lastSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
+    error: null,
+  })
   const services = ensureFirebaseServices()
   if (!services) return
   await signOut(services.auth)
 }
+
+export const signOutCloudUser = signOutFromFirebase
 
 /* ==========================================================================
    Non-Blocking Firestore Background Sync (updatedAt Last-Write-Wins)
@@ -821,29 +883,23 @@ export async function deleteDeckFromCloud(
  * and Firestore `users/{uid}/decks` + `users/{uid}/concepts` using `updatedAt`
  * last-write-wins semantics. Images > 500 KB are kept local-only so documents
  * stay safely below Firestore's 1 MB document limit.
+ *
+ * Protected by a module-level single-flight mutex (`activeSyncPromise`) so
+ * overlapping triggers (initial sign-in, boot sync, `visibilitychange` resume,
+ * and manual Sync Now clicks) coalesce onto the active sync without racing.
  */
-export async function syncLibraryWithFirestore(
-  uid?: string,
+async function executeSyncLibraryWithFirestore(
+  firestore: Firestore,
+  activeUid: string,
 ): Promise<CloudSyncSummary> {
-  const services = ensureFirebaseServices()
-  if (!services) {
-    throw new Error('Firebase is not configured yet.')
-  }
-
-  const activeUid = uid ?? services.auth.currentUser?.uid
-  if (!activeUid) {
-    throw new Error('Sign in with Google first to sync your decks to the cloud.')
-  }
+  // Mark sample deck seeded BEFORE pulling remote decks so a returning user on
+  // a brand-new device never triggers duplicate sample-deck creation mid-merge.
+  markSampleDeckSeeded()
 
   const preDedup = await deduplicateSampleDeckIfNeeded()
 
-  const decksCol = collection(services.firestore, 'users', activeUid, 'decks')
-  const conceptsCol = collection(
-    services.firestore,
-    'users',
-    activeUid,
-    'concepts',
-  )
+  const decksCol = collection(firestore, 'users', activeUid, 'decks')
+  const conceptsCol = collection(firestore, 'users', activeUid, 'concepts')
 
   const [localDecks, localConcepts, remoteDecksSnap, remoteConceptsSnap] =
     await Promise.all([
@@ -923,7 +979,11 @@ export async function syncLibraryWithFirestore(
   for (const id of allConceptIds) {
     const local = localConceptMap.get(id)
     const remote = remoteConceptMap.get(id)
-    if (remote && !local && tombstonedDeckIds.has(remote.deckId)) {
+    if (
+      remote &&
+      tombstonedDeckIds.has(remote.deckId) &&
+      !localDeckMap.has(remote.deckId)
+    ) {
       tombstoneDeletePaths.push(['users', activeUid, 'concepts', remote.id])
       continue
     }
@@ -947,7 +1007,7 @@ export async function syncLibraryWithFirestore(
 
   // Apply remote pushes & local Dexie pulls
   if (writeOps.length > 0) {
-    await commitBatchedWrites(services.firestore, writeOps)
+    await commitBatchedWrites(firestore, writeOps)
   }
 
   if (decksToPull.length > 0 || conceptsToPull.length > 0) {
@@ -961,8 +1021,8 @@ export async function syncLibraryWithFirestore(
     })
   }
 
-  // Deduplicate sample deck copies after pulling from Firestore and clean up
-  // any stale duplicate docs remotely so they never re-sync on other devices.
+  // Deduplicate sample deck copies immediately after merge completion and
+  // clean up any tombstoned or stale duplicate docs remotely.
   const postDedup = await deduplicateSampleDeckIfNeeded()
   const staleConceptIds = new Set<string>([
     ...preDedup.removedConceptIds,
@@ -1001,7 +1061,7 @@ export async function syncLibraryWithFirestore(
   }
   const deletePaths = Array.from(deletePathMap.values())
   if (deletePaths.length > 0) {
-    await commitBatchedDeletes(services.firestore, deletePaths)
+    await commitBatchedDeletes(firestore, deletePaths)
   }
 
   const syncedAt = Date.now()
@@ -1015,6 +1075,61 @@ export async function syncLibraryWithFirestore(
     omittedLargeImages,
     syncedAt,
   }
+}
+
+export function syncLibraryWithFirestore(
+  uid?: string,
+): Promise<CloudSyncSummary> {
+  if (activeSyncPromise) {
+    return activeSyncPromise
+  }
+
+  const services = ensureFirebaseServices()
+  if (!services) {
+    return Promise.reject(new Error('Firebase is not configured yet.'))
+  }
+
+  const activeUid = uid ?? services.auth.currentUser?.uid
+  if (!activeUid) {
+    return Promise.reject(
+      new Error('Sign in with Google first to sync your decks to the cloud.'),
+    )
+  }
+
+  emitSyncState({
+    status: 'syncing',
+    lastSyncedAt: lastSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
+    error: null,
+  })
+
+  const runPromise = executeSyncLibraryWithFirestore(
+    services.firestore,
+    activeUid,
+  )
+    .then((summary) => {
+      emitSyncState({
+        status: 'synced',
+        lastSyncedAt: summary.syncedAt,
+        error: null,
+      })
+      return summary
+    })
+    .catch((err: unknown) => {
+      emitSyncState({
+        status: 'error',
+        lastSyncedAt: lastSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
+        error: formatFirebaseSyncError(err),
+      })
+      throw err
+    })
+    .finally(() => {
+      if (activeSyncPromise === runPromise) {
+        activeSyncPromise = null
+      }
+    })
+
+  activeSyncPromise = runPromise
+  return runPromise
 }
 
 export function formatFirebaseSyncError(err: unknown): string {

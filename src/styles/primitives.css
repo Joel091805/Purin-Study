@@ -5024,10 +5024,16 @@
 .sidebar-footer {
   flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  gap: 8px;
   padding-top: 10px;
   border-top: 1.5px solid var(--border-caramel);
+}
+
+.sidebar-footer-utils {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .sidebar-settings-btn {
@@ -6559,4 +6565,275 @@
   box-shadow:
     0 10px 28px rgba(0, 0, 0, 0.34),
     inset 0 1px 0 rgba(255, 244, 224, 0.06);
+}
+
+/* ==========================================================================
+   Phase 6.22 — Zero-Interruption Account / Sync Pill & Contextual Backup Nudge
+   ========================================================================== */
+
+.account-sync-pill {
+  position: relative;
+  min-width: 0;
+  gap: 7px;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.account-sync-pill--sidebar {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  justify-content: center;
+}
+
+.account-sync-pill--sidebar.account-sync-pill--signed-in {
+  justify-content: space-between;
+  padding: 0 10px;
+}
+
+.account-sync-pill--header {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+}
+
+.account-sync-pill--header.account-sync-pill--signed-in {
+  padding: 0 10px 0 8px;
+}
+
+.account-pill-label-full {
+  display: inline;
+}
+
+.account-pill-label-compact {
+  display: none;
+}
+
+@media (max-width: 379px) {
+  .account-sync-pill--header {
+    padding: 0 10px;
+    gap: 5px;
+  }
+
+  .account-sync-pill--header.account-sync-pill--signed-in {
+    padding: 0 8px 0 6px;
+  }
+
+  .account-pill-label-full {
+    display: none;
+  }
+
+  .account-pill-label-compact {
+    display: inline;
+  }
+}
+
+@media (max-width: 1023px) {
+  .purin-top-chrome--main .settings-trigger-btn {
+    min-height: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+}
+
+.account-pill-leading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.account-pill-text,
+.account-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-pill-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.account-pill-status-text {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.account-avatar-img,
+.account-avatar-fallback {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.account-avatar-img {
+  display: block;
+  object-fit: cover;
+  border: 1.5px solid var(--border-caramel);
+  background-color: var(--surface-elevated);
+}
+
+.account-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 0.75rem;
+  line-height: 1;
+  background-color: var(--custard-tint);
+  border: 1.5px solid var(--caramel-border);
+  color: var(--ink-primary);
+}
+
+[data-theme="dark"] .account-avatar-fallback {
+  background-color: rgba(224, 172, 70, 0.22);
+  border-color: #E0AC46;
+  color: #F3D692;
+}
+
+.account-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--matcha-ink);
+}
+
+.account-sync-dot[data-status="synced"] {
+  background-color: var(--matcha-ink);
+}
+
+.account-sync-dot[data-status="syncing"] {
+  background-color: var(--accent-purin);
+  animation: account-sync-pulse 1.2s var(--ease-smooth) infinite;
+}
+
+.account-sync-dot[data-status="offline"] {
+  background-color: var(--ink-muted);
+}
+
+@keyframes account-sync-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.84);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-sync-dot[data-status="syncing"] {
+    animation: none;
+  }
+}
+
+/* Contextual Post-Value Sync Nudge Banner (StudyHub) */
+.sync-nudge-banner {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.sync-nudge-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sync-nudge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: var(--radius-sm);
+  background-color: var(--custard-tint);
+  border: 1.5px solid var(--caramel-border);
+  color: var(--caramel-accent);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .sync-nudge-icon {
+  background-color: rgba(224, 172, 70, 0.14);
+  border-color: rgba(224, 172, 70, 0.34);
+  color: #E0AC46;
+}
+
+.sync-nudge-copy {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  min-width: 0;
+}
+
+.sync-nudge-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.sync-nudge-cta {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.sync-nudge-dismiss {
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .sync-nudge-banner {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+    padding: 12px 14px;
+  }
+
+  .sync-nudge-body {
+    padding-right: 34px;
+  }
+
+  .sync-nudge-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .sync-nudge-cta {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .sync-nudge-dismiss {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
 }
