@@ -19,7 +19,7 @@ import {
   cardFormatToTestMode,
   DEFAULT_TEST_MODE,
   filterCleanStudyTags,
-  getCardFormatMeta,
+  getConceptMasteryStatus,
   testModeToCardFormat,
 } from '../engine/testModes'
 import {
@@ -804,40 +804,39 @@ export function AddCardsWorkspace({
                 </div>
               ) : (
                 filteredDeckCards.map((card) => {
-                  const showFormatBadge = Boolean(
-                    card.cardFormat && card.cardFormat !== 'qa',
-                  )
-                  const fmtMeta = showFormatBadge
-                    ? getCardFormatMeta(card.cardFormat)
-                    : null
+                  const masteryStatus = getConceptMasteryStatus(card)
                   const primaryTopicTag = filterCleanStudyTags(card.tags)[0] ?? null
-                  const isNew = sessionIdSet.has(card.id)
-                  const hasBadgeRow = Boolean(
-                    fmtMeta || primaryTopicTag || isNew,
-                  )
+                  const isSessionAdded = sessionIdSet.has(card.id)
                   return (
                     <article
                       key={card.id}
-                      className={`card-list-row workspace-deck-card-row${isNew ? ' workspace-deck-card-row--new anim-pop-in' : ''}`}
+                      className={`card-list-row workspace-deck-card-row${isSessionAdded ? ' workspace-deck-card-row--new anim-pop-in' : ''}`}
                     >
                       <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                        {hasBadgeRow && (
-                          <div className="workspace-card-badges">
-                            {fmtMeta && (
-                              <span className="card-format-badge">
-                                {fmtMeta.shortLabel}
-                              </span>
+                        <div className="workspace-card-badges">
+                          <span
+                            className={`mastery-pill mastery-pill--compact mastery-pill--${masteryStatus}`}
+                          >
+                            {masteryStatus === 'mastered' && (
+                              <CheckIcon size={11} />
                             )}
-                            {primaryTopicTag && (
-                              <span className="card-tag-micro">
-                                {primaryTopicTag}
-                              </span>
-                            )}
-                            {isNew && (
-                              <span className="card-new-badge">New</span>
-                            )}
-                          </div>
-                        )}
+                            <span>
+                              {masteryStatus === 'mastered'
+                                ? 'Mastered'
+                                : masteryStatus === 'learning'
+                                  ? 'Learning'
+                                  : 'New'}
+                            </span>
+                          </span>
+                          {primaryTopicTag && (
+                            <span className="card-tag-micro">
+                              {primaryTopicTag}
+                            </span>
+                          )}
+                          {isSessionAdded && (
+                            <span className="card-new-badge">Just added</span>
+                          )}
+                        </div>
                         <div className="workspace-card-question">
                           {card.questionPrompt}
                         </div>

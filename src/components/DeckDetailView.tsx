@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CardFormat, Concept, Deck, TestMode } from '../db/schema'
+import type { Concept, Deck, TestMode } from '../db/schema'
 import {
   addConcept,
   deleteAllConceptsInDeck,
@@ -15,18 +15,18 @@ import {
   type BatchDistractorProgress,
 } from '../ai'
 import {
+  computeDeckMasteryStats,
   DEFAULT_TEST_MODE,
   filterCleanStudyTags,
   filterImageConcepts,
   filterOrderConcepts,
+  getConceptMasteryStatus,
   getTestModeMeta,
   isBooleanConcept,
   isExamFormatNoiseTag,
-  MASTERY_STABILITY_DAYS,
   TEST_MODES,
 } from '../engine/testModes'
 import {
-  BeretStamp,
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
@@ -83,26 +83,6 @@ function isQuickCardDraftNonEmpty(
       draft.orderedItems?.some((s) => s.trim()) ||
       draft.matchPairs?.some((p) => p.left.trim() || p.right.trim()),
   )
-}
-
-function getFormatBadgeLabel(format?: CardFormat): string {
-  switch (format) {
-    case 'mcq':
-      return 'MCQ'
-    case 'true_false':
-      return 'True/False'
-    case 'cloze':
-      return 'Cloze'
-    case 'match':
-      return 'Match'
-    case 'order':
-      return 'Order'
-    case 'image':
-      return 'Image'
-    case 'qa':
-    default:
-      return 'Q&A'
-  }
 }
 
 function getShortModeLabel(mode: TestMode): string {
@@ -259,28 +239,21 @@ export function DeckDetailView({
   }, [confirmAction, deck.title, deckMenuOpen, isRenaming, modeMenuOpen])
 
   const stats = useMemo(() => {
-    const totalCount = concepts.length
+    const mastery = computeDeckMasteryStats(concepts)
     let dueCount = 0
-    let masteredCount = 0
-    let stabilitySum = 0
 
     for (const c of concepts) {
       if (c.due <= nowMs) dueCount++
-      if (c.stability >= MASTERY_STABILITY_DAYS) masteredCount++
-      stabilitySum += c.stability
     }
 
-    const avgStability = totalCount > 0 ? stabilitySum / totalCount : 0
-    const masteryPct = Math.min(
-      100,
-      Math.round((avgStability / MASTERY_STABILITY_DAYS) * 100),
-    )
-
     return {
-      totalCount,
+      totalCount: mastery.total,
       dueCount,
-      masteredCount,
-      masteryPct,
+      newCount: mastery.newCount,
+      learningCount: mastery.learningCount,
+      masteredCount: mastery.masteredCount,
+      masteryPct: mastery.masteryPct,
+      isDeckMastered: mastery.isDeckMastered,
       imageCount: filterImageConcepts(concepts).length,
       orderCount: filterOrderConcepts(concepts).length,
     }
@@ -836,27 +809,23 @@ export function DeckDetailView({
             )}
           </div>
 
-          {(stats.masteredCount > 0 ||
-            (stats.totalCount >= 1 && stats.masteryPct === 100)) && (
+          {stats.isDeckMastered && (
             <div className="deck-mastered-celebration">
-              {stats.totalCount >= 1 && stats.masteryPct === 100 && (
-                <div title="Deck 100% mastered!">
-                  <PurinSticker
-                    name="graduate"
-                    size={48}
-                    animation="graduate"
-                    alt="Pompompurin celebrating 100% deck mastery"
-                  />
-                </div>
-              )}
-              {stats.masteredCount > 0 && (
-                <div
-                  style={{ flexShrink: 0 }}
-                  title={`${stats.masteredCount} mastered concepts`}
-                >
-                  <BeretStamp size={46} />
-                </div>
-              )}
+              <div title="Deck 100% mastered!">
+                <PurinSticker
+                  name="graduate"
+                  size={48}
+                  animation="graduate"
+                  alt="Pompompurin celebrating 100% deck mastery"
+                />
+              </div>
+              <span
+                className="deck-mastered-check deck-mastered-check--pill"
+                title="All cards in this deck are mastered"
+              >
+                <CheckIcon size={14} />
+                <span>Mastered</span>
+              </span>
             </div>
           )}
         </div>
@@ -895,7 +864,7 @@ export function DeckDetailView({
           >
             <div
               className="stability-fill"
-              data-mastered={stats.masteryPct >= 100 ? 'true' : 'false'}
+              data-mastered={stats.isDeckMastered ? 'true' : 'false'}
               style={{
                 width: `${stats.totalCount > 0 && stats.masteryPct > 0 ? Math.max(4, stats.masteryPct) : 0}%`,
               }}
@@ -1460,13 +1429,7 @@ export function DeckDetailView({
             }}
           >
             {filteredConcepts.map((concept) => {
-              const isMastered = concept.stability >= MASTERY_STABILITY_DAYS
-              const showFormatBadge = Boolean(
-                concept.cardFormat && concept.cardFormat !== 'qa',
-              )
-              const formatBadge = showFormatBadge
-                ? getFormatBadgeLabel(concept.cardFormat)
-                : null
+              const masteryStatus = getConceptMasteryStatus(concept)
               const primaryTopicTag = filterCleanStudyTags(concept.tags)[0] ?? null
 
               return (
@@ -1480,28 +1443,35 @@ export function DeckDetailView({
                   )}
 
                   <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                    {(formatBadge || primaryTopicTag) && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: '6px',
-                          marginBottom: '4px',
-                        }}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '6px',
+                        marginBottom: '4px',
+                      }}
+                    >
+                      <span
+                        className={`mastery-pill mastery-pill--compact mastery-pill--${masteryStatus}`}
                       >
-                        {formatBadge && (
-                          <span className="card-format-badge">
-                            {formatBadge}
-                          </span>
+                        {masteryStatus === 'mastered' && (
+                          <CheckIcon size={11} />
                         )}
-                        {primaryTopicTag && (
-                          <span className="card-tag-micro">
-                            {primaryTopicTag}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                        <span>
+                          {masteryStatus === 'mastered'
+                            ? 'Mastered'
+                            : masteryStatus === 'learning'
+                              ? 'Learning'
+                              : 'New'}
+                        </span>
+                      </span>
+                      {primaryTopicTag && (
+                        <span className="card-tag-micro">
+                          {primaryTopicTag}
+                        </span>
+                      )}
+                    </div>
                     <div
                       style={{
                         fontWeight: 700,
@@ -1525,7 +1495,6 @@ export function DeckDetailView({
                       flexShrink: 0,
                     }}
                   >
-                    {isMastered && <BeretStamp size={32} />}
                     <button
                       type="button"
                       className="btn-icon--ghost"

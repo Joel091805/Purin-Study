@@ -1,7 +1,78 @@
-import type { CardFormat, Concept, TestMode } from '../db/schema'
+import { State as FSRSState } from 'ts-fsrs'
+import type { CardFormat, Concept, MasteryStatus, TestMode } from '../db/schema'
 import type { QuestionStylePreference } from '../platform'
 
 export const MASTERY_STABILITY_DAYS = 21
+
+export interface DeckMasteryStats {
+  total: number
+  newCount: number
+  learningCount: number
+  masteredCount: number
+  masteryPct: number
+  isDeckMastered: boolean
+}
+
+/**
+ * Resolves a concept's Gizmo-style 3-stage mastery status (`new`, `learning`, `mastered`),
+ * falling back cleanly from legacy FSRS fields when `masteryStatus` is absent.
+ */
+export function getConceptMasteryStatus(concept: Concept): MasteryStatus {
+  if (
+    concept.masteryStatus === 'new' ||
+    concept.masteryStatus === 'learning' ||
+    concept.masteryStatus === 'mastered'
+  ) {
+    return concept.masteryStatus
+  }
+
+  if (concept.reps === 0 && concept.state === FSRSState.New) {
+    return 'new'
+  }
+  if (
+    concept.state === FSRSState.Relearning ||
+    (concept.lapses > 0 && concept.stability < 2)
+  ) {
+    return 'learning'
+  }
+  if (concept.reps > 0 && concept.state === FSRSState.Review) {
+    return 'mastered'
+  }
+  return 'learning'
+}
+
+/**
+ * Computes unified deck mastery metrics shared across StudyHub, DeckDetailView, and StatsView.
+ */
+export function computeDeckMasteryStats(concepts: Concept[]): DeckMasteryStats {
+  const total = concepts.length
+  let newCount = 0
+  let learningCount = 0
+  let masteredCount = 0
+
+  for (const concept of concepts) {
+    const status = getConceptMasteryStatus(concept)
+    if (status === 'new') {
+      newCount++
+    } else if (status === 'mastered') {
+      masteredCount++
+    } else {
+      learningCount++
+    }
+  }
+
+  const masteryPct = total === 0 ? 0 : Math.round((masteredCount / total) * 100)
+  const isDeckMastered = total > 0 && masteredCount === total
+
+  return {
+    total,
+    newCount,
+    learningCount,
+    masteredCount,
+    masteryPct,
+    isDeckMastered,
+  }
+}
 
 export const DEFAULT_TEST_MODE: TestMode = 'qa'
 

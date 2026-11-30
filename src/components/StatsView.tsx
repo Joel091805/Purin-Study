@@ -1,8 +1,12 @@
 import { useMemo } from 'react'
 import type { Concept, Deck, ReviewLog } from '../db/schema'
-import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
+import {
+  computeDeckMasteryStats,
+  getConceptMasteryStatus,
+} from '../engine/testModes'
 import {
   BeretStamp,
+  CheckIcon,
   PeekingPurinHead,
   PeekingPurinPaws,
   PuddingMeter,
@@ -69,21 +73,26 @@ export function StatsView({
         : 0
     const dailyStreak = computeDailyStreak(reviewLogs)
 
+    let newCount = 0
     let learningCount = 0
-    let familiarCount = 0
     let mastered = 0
     let hasSyncedProgress = false
 
     for (const c of allConcepts) {
-      if (c.reps > 0 || c.stability > 0) {
+      if (
+        c.reps > 0 ||
+        c.stability > 0 ||
+        (c.masteryStatus && c.masteryStatus !== 'new')
+      ) {
         hasSyncedProgress = true
       }
-      if (c.stability >= MASTERY_STABILITY_DAYS) {
+      const status = getConceptMasteryStatus(c)
+      if (status === 'mastered') {
         mastered++
-      } else if (c.stability >= 2) {
-        familiarCount++
-      } else {
+      } else if (status === 'learning') {
         learningCount++
+      } else {
+        newCount++
       }
     }
 
@@ -91,8 +100,8 @@ export function StatsView({
       reviewedToday,
       accuracyPct,
       dailyStreak,
+      newCount,
       learningCount,
-      familiarCount,
       mastered,
       hasSyncedProgress,
     }
@@ -150,7 +159,7 @@ export function StatsView({
             <div className="stat-kpi-value stat-kpi-value--matcha">
               {summary.mastered}
             </div>
-            <div className="stat-kpi-label">Mastered (21d+)</div>
+            <div className="stat-kpi-label">Mastered</div>
           </div>
         </div>
       </section>
@@ -188,14 +197,14 @@ export function StatsView({
               {(
                 [
                   {
-                    label: 'New & Learning',
-                    count: summary.learningCount,
-                    tier: 'learning',
+                    label: 'New',
+                    count: summary.newCount,
+                    tier: 'new',
                   },
                   {
-                    label: 'Familiar',
-                    count: summary.familiarCount,
-                    tier: 'familiar',
+                    label: 'Learning',
+                    count: summary.learningCount,
+                    tier: 'learning',
                   },
                   {
                     label: 'Mastered',
@@ -293,20 +302,13 @@ export function StatsView({
             <div className="stats-deck-list">
               {decks.map((deck) => {
                 const deckCards = allConcepts.filter((c) => c.deckId === deck.id)
-                const avg =
-                  deckCards.length > 0
-                    ? deckCards.reduce((sum, c) => sum + c.stability, 0) /
-                      deckCards.length
-                    : 0
-                const pct = Math.min(
-                  100,
-                  Math.round((avg / MASTERY_STABILITY_DAYS) * 100),
-                )
-                const masteredInDeck = deckCards.filter(
-                  (c) => c.stability >= MASTERY_STABILITY_DAYS,
-                ).length
-                const tier =
-                  pct >= 80 ? 'mastered' : pct >= 30 ? 'familiar' : 'learning'
+                const deckStats = computeDeckMasteryStats(deckCards)
+                const pct = deckStats.masteryPct
+                const tier = deckStats.isDeckMastered
+                  ? 'mastered'
+                  : deckStats.masteredCount > 0 || deckStats.learningCount > 0
+                    ? 'learning'
+                    : 'new'
 
                 const rowContent = (
                   <>
@@ -321,19 +323,27 @@ export function StatsView({
                       </div>
                       <div className="stats-deck-meta-group">
                         <span className="stats-mono-metric">
-                          {deckCards.length}{' '}
-                          {deckCards.length === 1 ? 'card' : 'cards'} · {pct}%
+                          {deckStats.total}{' '}
+                          {deckStats.total === 1 ? 'card' : 'cards'} · {pct}%
                         </span>
-                        {masteredInDeck > 0 && <BeretStamp size={26} />}
+                        {deckStats.isDeckMastered && (
+                          <span
+                            className="deck-mastered-check deck-mastered-check--sm"
+                            title="Deck 100% mastered"
+                            aria-label="Deck 100% mastered"
+                          >
+                            <CheckIcon size={13} />
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="stability-track stability-track--stats">
                       <div
                         className="stability-fill"
                         data-tier={tier}
-                        data-mastered={tier === 'mastered' ? 'true' : 'false'}
+                        data-mastered={deckStats.isDeckMastered ? 'true' : 'false'}
                         style={{
-                          width: `${deckCards.length > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
+                          width: `${deckStats.total > 0 && pct > 0 ? Math.max(4, pct) : 0}%`,
                         }}
                       />
                     </div>

@@ -9,6 +9,8 @@ export type ExtractionLens =
 
 export type ReviewRating = 1 | 2 | 3 | 4
 
+export type MasteryStatus = 'new' | 'learning' | 'mastered'
+
 export type TestMode =
   | 'qa'
   | 'mcq'
@@ -69,6 +71,10 @@ export interface Concept {
   lapses: number
   state: FSRSState // 0: New, 1: Learning, 2: Review, 3: Relearning
   last_review?: number
+
+  // Gizmo-Style Card Mastery State (Phase 6.18)
+  masteryStatus?: MasteryStatus
+  lastMissedAt?: number
 
   createdAt: number
   updatedAt: number

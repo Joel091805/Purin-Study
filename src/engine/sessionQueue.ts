@@ -1,10 +1,13 @@
-import type { Concept, ReviewRating } from '../db/schema'
+import type { Concept, MasteryStatus, ReviewRating } from '../db/schema'
 import type { CardScope } from '../platform'
+import { getConceptMasteryStatus } from './testModes'
 
 export interface QueueItem {
   /** Unique key per occurrence in the session queue */
   entryId: string
   conceptId: string
+  /** 1 on initial pass; > 1 on in-session Retry passes */
+  attemptCount: number
   sessionLapses: number
   needsCleanRecall: boolean
   isRemediationPass: boolean
@@ -16,6 +19,8 @@ export interface SessionState {
   currentIndex: number
   /** Distinct concept IDs that have achieved clean recall in this session */
   clearedConceptIds: string[]
+  /** Distinct concept IDs missed (rating === 1) at least once in this session */
+  missedConceptIds: string[]
   /** Distinct concept IDs originally queued in this session */
   initialConceptCount: number
   streak: number
@@ -26,6 +31,43 @@ export interface SessionState {
 }
 
 const REINSERT_SLOTS_AHEAD = 3
+
+const MASTERY_PRIORITY_RANK: Record<MasteryStatus, number> = {
+  learning: 0,
+  new: 1,
+  mastered: 2,
+}
+
+function compareConceptsByLearningPriority(
+  a: Concept,
+  b: Concept,
+  now: number,
+): number {
+  const statusA = getConceptMasteryStatus(a)
+  const statusB = getConceptMasteryStatus(b)
+  const rankDiff =
+    MASTERY_PRIORITY_RANK[statusA] - MASTERY_PRIORITY_RANK[statusB]
+  if (rankDiff !== 0) return rankDiff
+
+  if (statusA === 'learning') {
+    const missedDiff = (b.lastMissedAt ?? 0) - (a.lastMissedAt ?? 0)
+    if (missedDiff !== 0) return missedDiff
+    if (b.lapses !== a.lapses) return b.lapses - a.lapses
+    if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
+    return a.createdAt - b.createdAt
+  }
+
+  if (statusA === 'new') {
+    return a.createdAt - b.createdAt
+  }
+
+  // 'mastered': due cards before not-yet-due cards, then earliest due ascending
+  const aDueRank = a.due <= now ? 0 : 1
+  const bDueRank = b.due <= now ? 0 : 1
+  if (aDueRank !== bDueRank) return aDueRank - bDueRank
+  if (a.due !== b.due) return a.due - b.due
+  return a.createdAt - b.createdAt
+}
 
 function shuffleArray<T>(items: readonly T[]): T[] {
   const result = [...items]
@@ -48,17 +90,15 @@ export function createSessionState(
   let ordered: Concept[]
 
   if (scope === 'all') {
-    ordered = [...concepts].sort((a, b) => a.createdAt - b.createdAt)
+    ordered = [...concepts].sort((a, b) =>
+      compareConceptsByLearningPriority(a, b, now),
+    )
   } else if (scope === 'shuffle_all') {
     ordered = shuffleArray(concepts)
   } else if (scope === 'due') {
     ordered = concepts
       .filter((c) => c.due <= now)
-      .sort((a, b) => {
-        if (a.due !== b.due) return a.due - b.due
-        if (a.lapses !== b.lapses) return b.lapses - a.lapses
-        return a.createdAt - b.createdAt
-      })
+      .sort((a, b) => compareConceptsByLearningPriority(a, b, now))
   } else {
     const dueConcepts = concepts.filter((c) => c.due <= now)
     const selected =
@@ -68,17 +108,15 @@ export function createSessionState(
           ? concepts
           : []
 
-    // Sort: overdue/due earlier first, then higher lapses, then newest created
-    ordered = [...selected].sort((a, b) => {
-      if (a.due !== b.due) return a.due - b.due
-      if (a.lapses !== b.lapses) return b.lapses - a.lapses
-      return a.createdAt - b.createdAt
-    })
+    ordered = [...selected].sort((a, b) =>
+      compareConceptsByLearningPriority(a, b, now),
+    )
   }
 
   const items: QueueItem[] = ordered.map((concept, idx) => ({
     entryId: `${concept.id}_init_${idx}`,
     conceptId: concept.id,
+    attemptCount: 1,
     sessionLapses: 0,
     needsCleanRecall: false,
     isRemediationPass: false,
@@ -89,6 +127,7 @@ export function createSessionState(
     items,
     currentIndex: 0,
     clearedConceptIds: [],
+    missedConceptIds: [],
     initialConceptCount: ordered.length,
     streak: 0,
     totalReviews: 0,
@@ -147,6 +186,7 @@ export function applyReviewToSession(
     const remediationItem: QueueItem = {
       entryId: `${current.conceptId}_rem_${nextLapses}_${state.totalReviews + 1}`,
       conceptId: current.conceptId,
+      attemptCount: current.attemptCount + 1,
       sessionLapses: nextLapses,
       needsCleanRecall: true,
       isRemediationPass: true,
@@ -158,6 +198,9 @@ export function applyReviewToSession(
     const clearedConceptIds = state.clearedConceptIds.filter(
       (id) => id !== current.conceptId,
     )
+    const missedConceptIds = state.missedConceptIds.includes(current.conceptId)
+      ? state.missedConceptIds
+      : [...state.missedConceptIds, current.conceptId]
 
     return {
       enteredPuddingBreak: true,
@@ -166,6 +209,7 @@ export function applyReviewToSession(
         ...state,
         items: nextItems,
         clearedConceptIds,
+        missedConceptIds,
         streak: 0,
         totalReviews: state.totalReviews + 1,
         puddingBreakActive: true,

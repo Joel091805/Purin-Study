@@ -1,12 +1,14 @@
-import { createEmptyCard, fsrs, Rating, State } from 'ts-fsrs'
+import { createEmptyCard, fsrs, generatorParameters, Rating, State } from 'ts-fsrs'
 import type { Card, Grade } from 'ts-fsrs'
 import type { Concept, ReviewRating } from '../db/schema'
 
-const scheduler = fsrs({
-  request_retention: 0.9,
-  enable_fuzz: false,
-  enable_short_term: true,
-})
+const scheduler = fsrs(
+  generatorParameters({
+    request_retention: 0.9,
+    enable_fuzz: false,
+    enable_short_term: false,
+  }),
+)
 
 export const RATING_META = {
   1: { key: 'again', label: 'Again', grade: Rating.Again as Grade, shortcut: '1' },
@@ -95,7 +97,7 @@ export function getRatingPreviews(
   return ratings.map((rating) => {
     const meta = RATING_META[rating]
     const item = recordLog[meta.grade]
-    const nextDue = item.card.due.getTime()
+    const nextDue = rating === 1 ? nowMs : item.card.due.getTime()
     return {
       rating,
       key: meta.key,
@@ -122,7 +124,7 @@ export function scheduleConceptReview(
     : 0
 
   return {
-    due: nextCard.due.getTime(),
+    due: rating === 1 ? nowMs : nextCard.due.getTime(),
     stability: nextCard.stability,
     difficulty: nextCard.difficulty,
     elapsed_days: elapsedDays,

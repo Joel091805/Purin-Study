@@ -99,6 +99,8 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
     reps: 0,
     lapses: 0,
     state: State.New,
+    masteryStatus: 'new',
+    lastMissedAt: undefined,
     createdAt: now,
     updatedAt: now,
   }
@@ -279,6 +281,8 @@ export async function resetDeckProgress(deckId: string): Promise<void> {
         lapses: 0,
         state: State.New,
         last_review: undefined,
+        masteryStatus: 'new',
+        lastMissedAt: undefined,
         updatedAt: now,
       })
     await db.decks.update(deckId, { updatedAt: now })
@@ -315,6 +319,7 @@ export async function persistReviewOutcome(params: {
   renderMode: RenderMode
   responseTimeMs: number
   schedulingPatch: Partial<Concept>
+  wasMissedInSession?: boolean
 }): Promise<ReviewLog> {
   const now = Date.now()
   const log: ReviewLog = {
@@ -327,8 +332,19 @@ export async function persistReviewOutcome(params: {
     reviewedAt: now,
   }
 
+  const masteryPatch: Partial<Concept> =
+    params.rating === 1
+      ? { masteryStatus: 'learning', lastMissedAt: now }
+      : params.rating === 2 || params.wasMissedInSession
+        ? { masteryStatus: 'learning' }
+        : { masteryStatus: 'mastered' }
+
   await db.transaction('rw', db.concepts, db.reviewLogs, db.decks, async () => {
-    await db.concepts.update(params.conceptId, params.schedulingPatch)
+    await db.concepts.update(params.conceptId, {
+      ...params.schedulingPatch,
+      ...masteryPatch,
+      updatedAt: now,
+    })
     await db.reviewLogs.add(log)
     await db.decks.update(params.deckId, { updatedAt: now })
   })
@@ -740,6 +756,8 @@ const backupConceptSchema = z.object({
   lapses: z.number().int().min(0).default(0),
   state: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).default(0),
   last_review: z.number().finite().optional(),
+  masteryStatus: z.enum(['new', 'learning', 'mastered']).optional(),
+  lastMissedAt: z.number().finite().optional(),
   createdAt: z.number().finite().default(() => Date.now()),
   updatedAt: z.number().finite().default(() => Date.now()),
 })
@@ -909,6 +927,8 @@ export async function importLibraryFromJson(
       lapses: concept.lapses,
       state: concept.state,
       last_review: concept.last_review,
+      masteryStatus: concept.masteryStatus,
+      lastMissedAt: concept.lastMissedAt,
       createdAt: concept.createdAt,
       updatedAt: now,
     })
@@ -977,8 +997,8 @@ export async function cloneSharedDeckToDexie(
     .filter(
       (c) => c.questionPrompt.trim().length > 0 && c.idealAnswer.trim().length > 0,
     )
-    .map((c, idx) =>
-      buildNewConcept(
+    .map((c, idx) => ({
+      ...buildNewConcept(
         {
           deckId: newDeck.id,
           coreTerm: c.coreTerm,
@@ -997,7 +1017,9 @@ export async function cloneSharedDeckToDexie(
         },
         now + idx,
       ),
-    )
+      masteryStatus: 'new' as const,
+      lastMissedAt: undefined,
+    }))
 
   await db.transaction('rw', db.decks, db.concepts, async () => {
     await db.decks.add(newDeck)

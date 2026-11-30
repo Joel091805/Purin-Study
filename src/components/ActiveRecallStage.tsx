@@ -27,8 +27,8 @@ import {
   filterMatchPairsEligibleConcepts,
   filterOrderConcepts,
   formatSlotHintMask,
+  getConceptMasteryStatus,
   getTestModeMeta,
-  MASTERY_STABILITY_DAYS,
   matchProgressiveInput,
   resolveEffectiveTestMode,
   sanitizeTestMode,
@@ -46,7 +46,6 @@ import {
   type ThemeMode,
 } from '../platform'
 import {
-  BeretStamp,
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
@@ -955,6 +954,7 @@ export function ActiveRecallStage({
         renderMode: renderedMode,
         responseTimeMs,
         schedulingPatch,
+        wasMissedInSession: session.missedConceptIds.includes(concept.id),
       })
 
       if (turnGenRef.current !== turnGen) {
@@ -1019,6 +1019,7 @@ export function ActiveRecallStage({
       clearCardDraftState,
       clearJoyfulReaction,
       renderedMode,
+      session.missedConceptIds,
       session.streak,
       triggerJoyfulReaction,
     ],
@@ -1778,6 +1779,9 @@ export function ActiveRecallStage({
           renderMode: 'match_pairs',
           responseTimeMs: perCardMs,
           schedulingPatch,
+          wasMissedInSession:
+            session.missedConceptIds.includes(concept.id) ||
+            missedSet.has(concept.id),
         })
       }
 
@@ -1785,6 +1789,8 @@ export function ActiveRecallStage({
         setSession((prev) => {
           const clearedSet = new Set(prev.clearedConceptIds)
           for (const c of batch) clearedSet.add(c.id)
+          const nextMissedSet = new Set(prev.missedConceptIds)
+          for (const id of missedIds) nextMissedSet.add(id)
           return {
             ...prev,
             currentIndex: Math.min(
@@ -1792,6 +1798,7 @@ export function ActiveRecallStage({
               prev.currentIndex + batch.length,
             ),
             clearedConceptIds: Array.from(clearedSet),
+            missedConceptIds: Array.from(nextMissedSet),
             streak: missedIds.length === 0 ? prev.streak + batch.length : 0,
             totalReviews: prev.totalReviews + batch.length,
             puddingBreakActive: false,
@@ -1804,7 +1811,7 @@ export function ActiveRecallStage({
         setWrongMatchPair(null)
       }, 650)
     },
-    [],
+    [session.missedConceptIds],
   )
 
   const evaluateMatchSelection = useCallback(
@@ -2524,10 +2531,29 @@ export function ActiveRecallStage({
     )
   }
 
-  const isMastered =
-    currentConcept !== null &&
-    currentConcept.stability >= MASTERY_STABILITY_DAYS
   const reinsertOffset = session.lastReinsertOffset ?? 3
+
+  const renderCardStatusPill = () => {
+    if (!currentConcept) return null
+    if ((currentQueueItem?.attemptCount ?? 1) > 1) {
+      return <span className="mastery-pill mastery-pill--retry">Retry</span>
+    }
+    const status = getConceptMasteryStatus(currentConcept)
+    if (status === 'mastered') {
+      return (
+        <span className="mastery-pill mastery-pill--mastered">
+          <CheckIcon size={12} />
+          <span>Mastered</span>
+        </span>
+      )
+    }
+    if (status === 'learning') {
+      return (
+        <span className="mastery-pill mastery-pill--learning">Learning</span>
+      )
+    }
+    return <span className="mastery-pill mastery-pill--new">New</span>
+  }
 
   return (
     <>
@@ -2579,9 +2605,7 @@ export function ActiveRecallStage({
                       <span className="pill-caramel">
                         {effectiveModeMeta.shortLabel}
                       </span>
-                      {currentQueueItem?.isRemediationPass && (
-                        <span className="pill-apricot">Pudding Retry</span>
-                      )}
+                      {renderCardStatusPill()}
                     </div>
 
                     <div
@@ -2591,7 +2615,6 @@ export function ActiveRecallStage({
                         gap: 'var(--space-2)',
                       }}
                     >
-                      {isMastered && <BeretStamp size={42} />}
                       <button
                         type="button"
                         className="btn-icon--ghost"
@@ -2638,7 +2661,17 @@ export function ActiveRecallStage({
                       marginBottom: 'var(--space-3)',
                     }}
                   >
-                    <span className="pill-matcha">Answer</span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)',
+                      }}
+                    >
+                      <span className="pill-matcha">Answer</span>
+                      {renderCardStatusPill()}
+                    </div>
                     <div
                       style={{
                         display: 'flex',
@@ -2646,7 +2679,6 @@ export function ActiveRecallStage({
                         gap: 'var(--space-2)',
                       }}
                     >
-                      {isMastered && <BeretStamp size={38} />}
                       <button
                         type="button"
                         className="btn-icon--ghost"
@@ -2737,9 +2769,7 @@ export function ActiveRecallStage({
                   <span className="pill-sky">
                     {effectiveModeMeta.shortLabel}
                   </span>
-                  {currentQueueItem?.isRemediationPass && !isBatchMatch && (
-                    <span className="pill-apricot">Pudding Retry</span>
-                  )}
+                  {!isBatchMatch && renderCardStatusPill()}
                 </div>
 
                 {currentConcept && !isBatchMatch && (
@@ -2750,7 +2780,6 @@ export function ActiveRecallStage({
                       gap: 'var(--space-2)',
                     }}
                   >
-                    {isMastered && <BeretStamp size={38} />}
                     <button
                       type="button"
                       className="btn-icon--ghost"

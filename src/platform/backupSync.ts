@@ -738,6 +738,14 @@ function parseRemoteConcept(
     state: safeState,
     last_review:
       typeof data.last_review === 'number' ? data.last_review : undefined,
+    masteryStatus:
+      data.masteryStatus === 'new' ||
+      data.masteryStatus === 'learning' ||
+      data.masteryStatus === 'mastered'
+        ? data.masteryStatus
+        : undefined,
+    lastMissedAt:
+      typeof data.lastMissedAt === 'number' ? data.lastMissedAt : undefined,
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : now,
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : now,
   }

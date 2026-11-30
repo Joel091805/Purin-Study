@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Concept, Deck, ReviewLog } from '../db/schema'
 import { deleteDeckCascade } from '../db/dexie'
-import { MASTERY_STABILITY_DAYS } from '../engine/testModes'
+import { computeDeckMasteryStats } from '../engine/testModes'
 import { triggerHaptic } from '../platform'
 import {
-  BeretStamp,
+  CheckIcon,
   PlusIcon,
   PuddingMeterTrack,
   PurinPawBadge,
@@ -28,6 +28,7 @@ interface DeckStats {
   dueCount: number
   masteredCount: number
   masteryPct: number
+  isDeckMastered: boolean
 }
 
 function getStartOfTodayMs(): number {
@@ -126,29 +127,21 @@ export function StudyHub({
 
     for (const deck of decks) {
       const list = byDeck.get(deck.id) ?? []
-      const totalCount = list.length
+      const mastery = computeDeckMasteryStats(list)
       let dueCount = 0
-      let masteredCount = 0
-      let stabilitySum = 0
 
       for (const c of list) {
         if (c.due <= now) dueCount++
-        if (c.stability >= MASTERY_STABILITY_DAYS) masteredCount++
-        stabilitySum += c.stability
       }
 
       dueSum += dueCount
-      const avgStability = totalCount > 0 ? stabilitySum / totalCount : 0
-      const masteryPct = Math.min(
-        100,
-        Math.round((avgStability / MASTERY_STABILITY_DAYS) * 100),
-      )
 
       map.set(deck.id, {
-        totalCount,
+        totalCount: mastery.total,
         dueCount,
-        masteredCount,
-        masteryPct,
+        masteredCount: mastery.masteredCount,
+        masteryPct: mastery.masteryPct,
+        isDeckMastered: mastery.isDeckMastered,
       })
     }
 
@@ -452,9 +445,9 @@ export function StudyHub({
                 dueCount: 0,
                 masteredCount: 0,
                 masteryPct: 0,
+                isDeckMastered: false,
               }
-              const isDeckMastered =
-                stats.totalCount > 0 && stats.masteryPct >= 100
+              const isDeckMastered = stats.isDeckMastered
 
               return (
                 <article
@@ -540,13 +533,14 @@ export function StudyHub({
                         </div>
                       </div>
 
-                      {stats.masteredCount > 0 && (
-                        <div
-                          style={{ flexShrink: 0 }}
-                          title={`${stats.masteredCount} mastered concepts`}
+                      {isDeckMastered && (
+                        <span
+                          className="deck-mastered-check"
+                          title="Deck 100% mastered"
+                          aria-label="Deck 100% mastered"
                         >
-                          <BeretStamp size={40} />
-                        </div>
+                          <CheckIcon size={15} />
+                        </span>
                       )}
                     </div>
 
