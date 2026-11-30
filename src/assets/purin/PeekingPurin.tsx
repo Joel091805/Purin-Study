@@ -119,7 +119,7 @@ export function PeekingPurinHead({
   const svgMarkup = (
     <svg
       key={`${activeExpression}-${boopTick}-${reactionKey}`}
-      className={svgClass}
+      className={`peeking-purin-head ${svgClass}`}
       width="160"
       height="66"
       viewBox="0 0 160 66"
@@ -514,6 +514,7 @@ export function PeekingPurinHead({
 export function PeekingPurinPaws() {
   return (
     <svg
+      className="peeking-purin-paws"
       width="160"
       height="24"
       viewBox="0 0 160 24"

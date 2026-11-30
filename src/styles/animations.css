@@ -517,8 +517,8 @@
 [data-theme="dark"] .purin-intro-halo {
   background: radial-gradient(
     circle,
-    rgba(246, 196, 69, 0.22) 0%,
-    rgba(232, 141, 103, 0.1) 44%,
+    rgba(224, 172, 70, 0.16) 0%,
+    rgba(200, 138, 82, 0.07) 44%,
     transparent 74%
   );
 }
@@ -766,9 +766,17 @@
   background: linear-gradient(
     90deg,
     var(--border-ink-color) 0%,
-    #F6C445 50%,
+    var(--accent-purin) 50%,
     var(--border-ink-color) 100%
   );
+}
+
+[data-theme="dark"] .purin-intro-ripple {
+  border-color: var(--accent-purin);
+}
+
+[data-theme="dark"] .purin-intro-sparkle-star {
+  filter: brightness(0.90) saturate(0.92);
 }
 
 /* Reduced-motion calm 1.2s crest dissolve */

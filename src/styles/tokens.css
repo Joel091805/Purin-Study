@@ -71,42 +71,47 @@
 }
 
 /* ==========================================================================
-   Night Theme: Roasted Caramel (Low-Blue-Light Late-Night Study)
+   Night Theme: Midnight Study Desk (Low-Glare Espresso Charcoal & Toasted Honey)
    ========================================================================== */
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* --- Palette: Surfaces --- */
-  --bg-canvas: #221812;          /* Dark Espresso Desk */
-  --surface-card: #2E2119;       /* Roasted Caramel Cardstock */
-  --surface-elevated: #3A2A20;   /* Lifted Folder / Hover State */
-  --surface-code: #3C2B20;       /* Code & Formula Block Surface */
-  --surface-cloze: #4C3625;      /* Cloze Blank Highlight Pill */
-  --surface-overlay: rgba(15, 9, 6, 0.65);
+  /* --- Palette: 4-Step Tonal Elevation Surfaces --- */
+  --bg-canvas: #191716;          /* Step 0: Neutral-warm Espresso Charcoal Desk */
+  --bg-sidebar: #221F1D;         /* Step 1: Navigation / Rail Surface */
+  --surface-panel-subtle: #221F1D;
+  --surface-card: #2B2724;       /* Step 2: Primary Card Surface */
+  --bg-card: #2B2724;
+  --surface-elevated: #35302C;   /* Step 3: Inputs, Blank Slots, Tier 2 Controls */
+  --surface-input: #35302C;
+  --surface-code: #322D29;       /* Code & Formula Block Surface */
+  --surface-cloze: rgba(224, 172, 70, 0.22); /* Low-Glare Toasted Honey Cloze */
+  --surface-overlay: rgba(12, 10, 9, 0.72);
 
-  /* --- Palette: Ink & Borders --- */
-  --ink-primary: #F4E8D1;        /* Warm Whipped Cream Text */
-  --ink-secondary: #D4BFA7;      /* Soft Oat Milk */
-  --ink-muted: #BFA893;          /* High-Contrast Warm Cocoa Placeholder Ink */
-  --ink-on-accent: #3B2314;      /* Deep Beret Ink on Gold Buttons */
-  --border-ink-color: #6D4E3A;   /* Warm Toasted Caramel Outline */
-  --border-subtle: #4A3528;      /* Subtle Divider */
+  /* --- Palette: Anti-Halation Oat Cream Ink & Warm-Taupe Borders --- */
+  --ink-primary: #ECE4D7;        /* Warm Oat Cream (WCAG AAA, anti-halation) */
+  --ink-secondary: #C2B7A8;      /* Almond Cream (answers, subtitles, metadata) */
+  --ink-muted: #968B7E;          /* Warm Taupe (readable placeholders) */
+  --ink-on-accent: #1E1915;      /* Deep Espresso Ink on Toasted Honey Buttons */
+  --border-caramel: #4A433D;     /* Warm-Taupe Container Border */
+  --border-ink-color: #574F48;   /* Crisp Warm-Taupe Interactive Outline */
+  --border-subtle: #3B3631;      /* Subtle Divider */
 
-  /* --- Palette: Brand Accents --- */
-  --purin-gold: #F6C445;         /* Signature Gold in Night Mode */
-  --custard-tint: #3C2B1F;       /* Warm Roasted Custard Active Row Tint */
-  --caramel-accent: #F6C445;     /* Warm Gold-Caramel Pill Ink */
-  --caramel-soft: #3D2C20;       /* Roasted Honey Pill Fill */
-  --caramel-border: #6D4E3A;     /* Toasted Caramel Pill Border */
-  --matcha-soft: #223629;        /* Cozy Dark Matcha Fill */
-  --matcha-ink: #8AD19C;         /* Soft Luminous Matcha Ink */
-  --apricot-soft: #3D2616;       /* Warm Roasted Apricot Fill */
-  --apricot-ink: #F09C56;        /* Soft Apricot Blush Ink */
+  /* --- Palette: Low-Glare Toasted Honey & Muted Sage Accents --- */
+  --purin-gold: #E0AC46;         /* Toasted Honey (replaces glaring yellow) */
+  --custard-tint: rgba(224, 172, 70, 0.14);
+  --caramel-accent: #C88A52;     /* Warm Roasted Caramel Ink */
+  --caramel-soft: rgba(200, 138, 82, 0.14);
+  --caramel-border: #5C4B3E;     /* Muted Caramel Pill Border */
+  --matcha-soft: rgba(127, 176, 138, 0.12); /* Muted Sage Fill */
+  --matcha-ink: #7FB08A;         /* Muted Sage Ink */
+  --apricot-soft: rgba(226, 142, 107, 0.14); /* Muted Apricot Fill */
+  --apricot-ink: #E28E6B;        /* Warm Soft Apricot Ink */
 
-  --accent-purin: #F6C445;       /* Purin Gold retains warmth in dark mode */
-  --accent-purin-hover: #FFD05B;
-  --accent-chestnut: #140D09;    /* Deep Espresso Hard Shadow */
-  --accent-blush: #E08B75;
+  --accent-purin: #E0AC46;       /* Toasted Honey Primary CTA */
+  --accent-purin-hover: #E9BA5C;
+  --accent-chestnut: #110F0E;    /* Subtle Espresso Charcoal Depth Shadow */
+  --accent-blush: #D98E79;
 
   /* --- Palette: Semantic Study States --- */
   --state-matcha: var(--matcha-ink);
@@ -116,27 +121,28 @@
   --state-sky: var(--caramel-accent);
   --state-sky-bg: var(--caramel-soft);
 
-  /* --- Tactile Borders & Hard-Offset Shadows --- */
+  /* --- Tactile Borders, Depth Shadows & Desk-Lamp Rim Light --- */
   --border-ink: 2px solid var(--border-ink-color);
   --border-hairline: 1.5px solid var(--border-subtle);
-  --shadow-hard-sm: 0 2px 0 var(--accent-chestnut);
-  --shadow-hard-md: 0 4px 0 var(--accent-chestnut);
-  --shadow-hard-lg: 0 6px 0 var(--accent-chestnut);
-  --shadow-hard-pressed: 0 1px 0 var(--accent-chestnut);
-  --shadow-matcha: 0 4px 0 #162B1D;
-  --shadow-apricot: 0 4px 0 #29170A;
+  --shadow-hard: 0 3px 0 #110F0E, inset 0 1px 0 rgba(255, 244, 224, 0.06);
+  --shadow-hard-sm: 0 2px 0 #110F0E, inset 0 1px 0 rgba(255, 244, 224, 0.06);
+  --shadow-hard-md: 0 3px 0 #110F0E, inset 0 1px 0 rgba(255, 244, 224, 0.06);
+  --shadow-hard-lg: 0 4px 0 #110F0E, inset 0 1px 0 rgba(255, 244, 224, 0.06);
+  --shadow-hard-pressed: 0 1px 0 #110F0E, inset 0 1px 0 rgba(255, 244, 224, 0.04);
+  --shadow-matcha: 0 3px 0 #131F17;
+  --shadow-apricot: 0 3px 0 #261611;
 
-  /* --- Living Stationery Canvas Texture --- */
-  --grain-opacity: 0.04;
-  --dot-grid-color: rgba(246, 196, 69, 0.06);
+  /* --- Living Stationery Canvas Texture (Subtle Night Dot-Grid) --- */
+  --grain-opacity: 0.032;
+  --dot-grid-color: rgba(236, 228, 215, 0.045);
   --canvas-vignette: radial-gradient(
     ellipse at 50% 28%,
-    rgba(246, 196, 69, 0.03) 0%,
-    transparent 54%,
-    rgba(10, 6, 4, 0.3) 100%
+    rgba(224, 172, 70, 0.025) 0%,
+    transparent 56%,
+    rgba(10, 9, 8, 0.32) 100%
   );
-  --backdrop-motif-color: #F6C445;
-  --backdrop-motif-opacity: 0.045;
+  --backdrop-motif-color: #ECE4D7;
+  --backdrop-motif-opacity: 0.035;
 }
 
 /* ==========================================================================

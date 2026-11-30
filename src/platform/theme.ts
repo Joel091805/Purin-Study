@@ -4,7 +4,7 @@ const THEME_STORAGE_KEY = 'purinstudy.theme'
 
 const THEME_META_COLOR: Record<ThemeMode, string> = {
   light: '#FFF9E6',
-  dark: '#221812',
+  dark: '#191716',
 }
 
 export function getInitialTheme(): ThemeMode {

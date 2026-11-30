@@ -9,7 +9,7 @@
 }
 
 [data-theme="dark"] {
-  --border-caramel: #543D2E;
+  --border-caramel: #4A433D;
 }
 
 /* Passive Layout Containers (Airy Stationery Hierarchy: no drop shadow) */
@@ -252,28 +252,16 @@
 }
 
 [data-theme="dark"] .btn-pudding:disabled,
-[data-theme="dark"] button.btn-pudding:disabled {
-  background-color: #3A291F;
-  color: #8C7260;
-  border-color: #543D2E;
-  box-shadow: 0 2px 0 #140D09;
-  opacity: 1;
-}
-
+[data-theme="dark"] button.btn-pudding:disabled,
 [data-theme="dark"] .btn-stationery:disabled,
-[data-theme="dark"] .btn-icon:disabled {
-  background-color: #3A291F;
-  color: #8C7260;
-  border-color: #543D2E;
+[data-theme="dark"] .btn-icon:disabled,
+[data-theme="dark"] .btn-rating:disabled,
+[data-theme="dark"] .mode-switcher-pill:disabled,
+[data-theme="dark"] .input-stationery:disabled {
+  background-color: #23201E;
+  color: #6E655C;
+  border: 1px dashed #3B3631;
   box-shadow: none;
-  opacity: 0.85;
-}
-
-[data-theme="dark"] .btn-rating:disabled {
-  background-color: #3A291F;
-  color: #8C7260;
-  border-color: #543D2E;
-  box-shadow: 0 2px 0 #140D09;
   opacity: 1;
 }
 
@@ -950,6 +938,8 @@
 /* --- Tabbed Custard Folder Deck Cards (Study Hub — Tactile Hero Hierarchy) --- */
 .deck-folder-wrapper {
   position: relative;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -992,6 +982,9 @@
 .deck-folder-card {
   position: relative;
   z-index: 1;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
   background-color: var(--surface-card);
   color: var(--ink-primary);
   border: var(--border-ink);
@@ -1010,6 +1003,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  justify-content: space-between;
   text-align: left;
   font: inherit;
   cursor: pointer;
@@ -1029,6 +1023,7 @@
   margin: 0;
   width: 100%;
   padding-right: 36px;
+  overflow-wrap: break-word;
   font-family: var(--font-display);
   font-weight: 900;
   font-size: var(--text-lg);
@@ -1190,16 +1185,16 @@
 }
 
 [data-theme="dark"] .mcq-option--eliminated {
-  opacity: 0.46;
-  background-color: #281C15;
-  border-color: #4A3528;
-  color: #8C7260;
+  opacity: 0.56;
+  background-color: #23201E;
+  border-color: #3B3631;
+  color: #6E655C;
 }
 
 [data-theme="dark"] .mcq-option--eliminated .mcq-index-badge {
-  border-color: #4A3528;
-  color: #8C7260;
-  background-color: #221812;
+  border-color: #3B3631;
+  color: #6E655C;
+  background-color: #191716;
 }
 
 .mcq-index-badge {
@@ -1274,10 +1269,11 @@
   z-index: var(--z-card);
 }
 
-/* Responsive Deck Folder Grid */
+/* Responsive Equal-Width Deck Folder Grid */
 .deck-folder-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-items: stretch;
   gap: var(--space-4);
 }
 
@@ -1313,15 +1309,9 @@
   outline-offset: 2px;
 }
 
-/* Desktop Wide Grid (720px+ 2-col tablet, 900px–1024px+ cohesive 1080px max-width):
+/* Desktop Wide Grid (900px–1024px+ cohesive 1080px max-width):
    ActiveRecallStage stays centered at 720px (.study-overlay-shell),
    while StudyHub, DeckDetailView, and StatsView stay balanced inside min(1080px, 94vw) */
-@media (min-width: 720px) {
-  .deck-folder-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (min-width: 900px) {
   .purin-top-chrome {
     width: min(1080px, 94vw);
@@ -1343,10 +1333,6 @@
   .purin-stage--wide {
     width: min(1080px, 94vw);
     max-width: 1080px;
-  }
-
-  .deck-folder-grid {
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   }
 }
 
@@ -2506,15 +2492,15 @@
 [data-theme="dark"] .highlight-token[data-highlighted="true"],
 [data-theme="dark"] .highlight-word--active,
 [data-theme="dark"] .highlight-token--highlighted {
-  background-color: #FDECC8;
-  border-bottom: 2px solid #F6C445;
-  color: #5C3A21;
+  background-color: rgba(224, 172, 70, 0.22);
+  border: 1.5px solid #E0AC46;
+  color: #F3D692;
 }
 
 [data-theme="dark"] .pill-cloze {
-  background-color: #FDECC8;
-  color: #5C3A21;
-  border-bottom-color: #F6C445;
+  background-color: rgba(224, 172, 70, 0.22);
+  border: 1.5px solid #E0AC46;
+  color: #F3D692;
 }
 
 .highlight-bridge {
@@ -2530,9 +2516,10 @@
 }
 
 [data-theme="dark"] .highlight-bridge[data-highlighted="true"] {
-  background-color: #FDECC8;
-  border-bottom: 2px solid #F6C445;
-  color: #5C3A21;
+  background-color: rgba(224, 172, 70, 0.22);
+  border-top: 1.5px solid #E0AC46;
+  border-bottom: 1.5px solid #E0AC46;
+  color: #F3D692;
 }
 
 /* ==========================================================================
@@ -4822,7 +4809,8 @@
   }
 
   .purin-shell--workspace .deck-folder-grid {
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    align-items: stretch;
   }
 }
 
@@ -5109,8 +5097,8 @@
 [data-theme="dark"] .deck-empty-mascot-halo {
   background: radial-gradient(
     circle,
-    rgba(246, 196, 69, 0.22) 0%,
-    rgba(232, 141, 103, 0.08) 50%,
+    rgba(224, 172, 70, 0.16) 0%,
+    rgba(200, 138, 82, 0.06) 50%,
     transparent 74%
   );
 }
@@ -6006,10 +5994,11 @@
 }
 
 [data-theme="dark"] .study-helper-pill:disabled {
-  background-color: #3A291F;
-  color: #8C7260;
-  border-color: #543D2E;
-  opacity: 0.78;
+  background-color: #23201E;
+  color: #6E655C;
+  border: 1px dashed #3B3631;
+  box-shadow: none;
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -6306,8 +6295,10 @@
   pointer-events: none;
 }
 
-[data-theme="dark"] .purin-sticker {
-  filter: drop-shadow(0 0 5px rgba(255, 245, 220, 0.22));
+[data-theme="dark"] .purin-sticker,
+[data-theme="dark"] .peeking-purin-head,
+[data-theme="dark"] .peeking-purin-paws {
+  filter: brightness(0.90) saturate(0.94);
 }
 
 /* Circular Custard Brand Emblem (PurinBrandMark — 34px header & 136px hero splash) */
@@ -6343,18 +6334,18 @@
 [data-theme="dark"] .purin-brand-badge {
   background: radial-gradient(
     circle at 50% 42%,
-    #4A3526 0%,
-    #3A281C 72%,
-    #2E2119 100%
+    #3D3732 0%,
+    #2F2A26 72%,
+    #26221F 100%
   );
 }
 
 [data-theme="dark"] .purin-brand-badge--hero {
   background: radial-gradient(
     circle at 50% 40%,
-    #523A28 0%,
-    #3D2A1E 68%,
-    #2E2119 100%
+    #453E38 0%,
+    #332E2A 68%,
+    #26221F 100%
   );
 }
 
@@ -6454,8 +6445,118 @@
   flex-shrink: 0;
 }
 
-[data-theme="dark"] .deck-mastered-pill {
-  background-color: rgba(107, 158, 120, 0.18);
-  border-color: #6B9E78;
+/* ==========================================================================
+   Phase 6.21 — "Midnight Study Desk" Low-Glare Dark Mode Refinements
+   ========================================================================== */
+
+/* Step 1 Navigation / Rail Elevation & Warm Desk-Lamp Rim Light on Cards */
+[data-theme="dark"] .purin-shell--workspace > .purin-sidebar,
+[data-theme="dark"] .purin-mobile-nav {
+  background-color: var(--bg-sidebar);
+}
+
+[data-theme="dark"] .surface-panel,
+[data-theme="dark"] .card-list-row {
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, 0.05);
+}
+
+/* Subordinate ✓ Mastered Badges (Muted Sage — never overpowers #ECE4D7 prompts) */
+[data-theme="dark"] .mastery-pill--mastered,
+[data-theme="dark"] .deck-mastered-pill,
+[data-theme="dark"] .pill-matcha,
+[data-theme="dark"] .deck-mastered-check {
   color: var(--matcha-ink);
+  background-color: var(--matcha-soft);
+  border: 1px solid rgba(127, 176, 138, 0.28);
+}
+
+/* Tactile Elevated Interactive Controls & Blank Slots (Step 3 Surface #35302C) */
+[data-theme="dark"] .btn-stationery,
+[data-theme="dark"] .btn-icon,
+[data-theme="dark"] .mode-switcher-pill,
+[data-theme="dark"] .study-helper-pill,
+[data-theme="dark"] .input-stationery,
+[data-theme="dark"] .textarea-stationery,
+[data-theme="dark"] .stationery-textarea,
+[data-theme="dark"] .study-inline-input-wrap,
+[data-theme="dark"] .study-slot-pill--blank {
+  background-color: var(--surface-elevated);
+  border: 1.5px solid #574F48;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, 0.05);
+}
+
+[data-theme="dark"] .study-slot-pill--blank {
+  border-bottom: 2px solid var(--caramel-accent);
+  color: var(--ink-secondary);
+}
+
+[data-theme="dark"] .study-inline-input-wrap:focus-within {
+  border-color: var(--accent-purin);
+  box-shadow:
+    0 2px 0 #110F0E,
+    0 0 0 3px rgba(224, 172, 70, 0.22);
+}
+
+[data-theme="dark"] .study-inline-input-wrap[data-error="true"] {
+  border-color: var(--apricot-ink);
+  background-color: var(--apricot-soft);
+  box-shadow: 0 2px 0 #261611;
+}
+
+[data-theme="dark"] .input-stationery:focus,
+[data-theme="dark"] .textarea-stationery:focus,
+[data-theme="dark"] .stationery-textarea:focus {
+  border-color: var(--accent-purin);
+  box-shadow: 0 0 0 3px rgba(224, 172, 70, 0.22);
+}
+
+@media (hover: hover) {
+  [data-theme="dark"] .btn-stationery:hover:not(:disabled),
+  [data-theme="dark"] .btn-icon:hover:not(:disabled),
+  [data-theme="dark"] .mode-switcher-pill:hover:not(:disabled),
+  [data-theme="dark"] .study-helper-pill:hover:not(:disabled) {
+    background-color: #3E3833;
+    border-color: #6B6259;
+  }
+
+  [data-theme="dark"] .highlight-word:hover,
+  [data-theme="dark"] .highlight-token:hover,
+  [data-theme="dark"] .highlight-token-canvas[data-mode="answer"] .highlight-word[data-highlighted="false"]:hover,
+  [data-theme="dark"] .highlight-editor-surface[data-mode="answer"] .highlight-token[data-highlighted="false"]:hover,
+  [data-theme="dark"] .highlight-token-canvas--inline .highlight-word[data-highlighted="false"]:hover,
+  [data-theme="dark"] .highlight-token-canvas--inline .highlight-token[data-highlighted="false"]:hover {
+    background-color: rgba(224, 172, 70, 0.18);
+    border-bottom-color: #E0AC46;
+  }
+}
+
+[data-theme="dark"] .study-helper-pill[data-active="true"] {
+  background-color: rgba(224, 172, 70, 0.18);
+  border-color: #E0AC46;
+  color: #F3D692;
+}
+
+/* Genuine :disabled controls stay unmistakably recessed & distinct */
+[data-theme="dark"] .btn-stationery:disabled,
+[data-theme="dark"] .btn-icon:disabled,
+[data-theme="dark"] .mode-switcher-pill:disabled,
+[data-theme="dark"] .study-helper-pill:disabled,
+[data-theme="dark"] .input-stationery:disabled,
+[data-theme="dark"] .textarea-stationery:disabled,
+[data-theme="dark"] .stationery-textarea:disabled {
+  background-color: #23201E;
+  color: #6E655C;
+  border: 1px dashed #3B3631;
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* Active Flashcard & Quiz Stage Elevation */
+[data-theme="dark"] .flip-face,
+[data-theme="dark"] .study-quiz-card {
+  background-color: var(--surface-card);
+  border: 2px solid #574F48;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 244, 224, 0.06);
 }
