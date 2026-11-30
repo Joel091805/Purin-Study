@@ -16,9 +16,11 @@ import {
   SparklesIcon,
   TrashIcon,
 } from '../assets/purin'
-import { AiSettingsModal } from './AiSettingsModal'
 import {
   applyTextareaRangeToCloze,
+  buildHighlightedPhrases,
+  parseInitialCloze,
+  tokenizeHighlightText,
   type SingleCardClozeOutput,
 } from '../engine/clozeHighlighter'
 import { HighlightNoteEditor } from './HighlightNoteEditor'
@@ -61,6 +63,7 @@ interface PolymorphicCardFormProps {
   onSubmit: (values: PolymorphicCardValues) => Promise<void> | void
   onDraftChange?: (draft: PolymorphicCardDraft) => void
   onFormatChange?: (format: CardFormat) => void
+  onOpenAiSettings?: () => void
   onCancel?: () => void
 }
 
@@ -162,6 +165,41 @@ function getInitialQaAnswerState(seed?: InitialCardSeed): {
   }
 }
 
+function getInitialClozeState(seed?: InitialCardSeed): {
+  rawText: string
+  output: SingleCardClozeOutput
+} {
+  if (!seed) {
+    return {
+      rawText: '',
+      output: { rawText: '', clozeSentence: '', phrases: [], wordCount: 0 },
+    }
+  }
+  const source = (seed.clozeSentence || seed.idealAnswer || '').trim()
+  if (!source) {
+    return {
+      rawText: '',
+      output: { rawText: '', clozeSentence: '', phrases: [], wordCount: 0 },
+    }
+  }
+  const parsed = parseInitialCloze(source)
+  const tokens = tokenizeHighlightText(parsed.rawText)
+  const phrases = buildHighlightedPhrases(
+    parsed.rawText,
+    tokens,
+    parsed.highlightedWordIndices,
+  )
+  return {
+    rawText: parsed.rawText,
+    output: {
+      rawText: parsed.rawText.trim(),
+      clozeSentence: phrases.length > 0 ? source : '',
+      phrases: phrases.map((p) => p.phrase),
+      wordCount: parsed.highlightedWordIndices.size,
+    },
+  }
+}
+
 export function PolymorphicCardForm({
   initialConcept,
   initialDraft,
@@ -173,6 +211,7 @@ export function PolymorphicCardForm({
   onSubmit,
   onDraftChange,
   onFormatChange,
+  onOpenAiSettings,
   onCancel,
 }: PolymorphicCardFormProps) {
   const initialSeed: InitialCardSeed | undefined = initialConcept ?? initialDraft
@@ -187,7 +226,6 @@ export function PolymorphicCardForm({
     tone: 'matcha' | 'apricot'
     message: string
   } | null>(null)
-  const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
   const [enrichedRemediationNote, setEnrichedRemediationNote] = useState<
     string | undefined
   >(initialSeed?.remediationNote)
@@ -217,12 +255,20 @@ export function PolymorphicCardForm({
   const [isTrueAnswer, setIsTrueAnswer] = useState<boolean>(
     initialSeed?.isTrueAnswer ?? true,
   )
+  const [clozeRawText, setClozeRawText] = useState<string>(
+    () => getInitialClozeState(initialSeed).rawText,
+  )
   const [clozeEditorKey, setClozeEditorKey] = useState(0)
-  const [clozeOutput, setClozeOutput] = useState<SingleCardClozeOutput>({
-    rawText: initialSeed?.clozeSentence || initialSeed?.idealAnswer || '',
-    clozeSentence: initialSeed?.clozeSentence ?? '',
-    phrases: [],
-  })
+  const [clozeClearHighlightsSignal, setClozeClearHighlightsSignal] =
+    useState(0)
+  const [clozeOutput, setClozeOutput] = useState<SingleCardClozeOutput>(
+    () => getInitialClozeState(initialSeed).output,
+  )
+  const [isHighlightingCloze, setIsHighlightingCloze] = useState<boolean>(
+    () => getInitialClozeState(initialSeed).output.phrases.length > 0,
+  )
+  const clozeTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+
   const [qaAnswerEditorKey, setQaAnswerEditorKey] = useState(0)
   const [qaClearHighlightsSignal, setQaClearHighlightsSignal] = useState(0)
   const [qaAnswerOutput, setQaAnswerOutput] = useState<SingleCardClozeOutput>(
@@ -232,6 +278,52 @@ export function PolymorphicCardForm({
     () => getInitialQaAnswerState(initialSeed).output.phrases.length > 0,
   )
   const answerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const clozeHighlightedWordCount = useMemo(() => {
+    if (typeof clozeOutput.wordCount === 'number') {
+      return clozeOutput.wordCount
+    }
+    return clozeOutput.phrases.reduce(
+      (sum, phrase) => sum + phrase.trim().split(/\s+/).filter(Boolean).length,
+      0,
+    )
+  }, [clozeOutput.phrases, clozeOutput.wordCount])
+
+  const clozeStudyPreviewPlan = useMemo(() => {
+    if (
+      clozeHighlightedWordCount === 0 ||
+      !clozeOutput.clozeSentence.trim()
+    ) {
+      return { enabled: false, tokens: [] }
+    }
+    const previewStub = {
+      id: 'preview_cloze',
+      deckId: 'preview',
+      coreTerm: '',
+      questionPrompt: '',
+      idealAnswer: clozeOutput.rawText,
+      clozeSentence: clozeOutput.clozeSentence,
+      plausibleDistractors: [],
+      remediationNote: '',
+      cognitiveLevel: 'recall',
+      tags: [],
+      due: 0,
+      stability: 0,
+      difficulty: 0,
+      elapsed_days: 0,
+      scheduled_days: 0,
+      reps: 0,
+      lapses: 0,
+      state: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    } as Concept
+    return buildProgressiveAnswerPlan(previewStub)
+  }, [
+    clozeHighlightedWordCount,
+    clozeOutput.clozeSentence,
+    clozeOutput.rawText,
+  ])
 
   const qaHighlightedWordCount = useMemo(() => {
     if (typeof qaAnswerOutput.wordCount === 'number') {
@@ -294,13 +386,15 @@ export function PolymorphicCardForm({
           ? qaAnswerOutput.clozeSentence
           : ''
         : cardFormat === 'cloze'
-          ? clozeOutput.clozeSentence
+          ? clozeOutput.phrases.length > 0
+            ? clozeOutput.clozeSentence
+            : ''
           : cardFormat === 'mcq'
             ? enrichedClozeSentence
             : ''
     const activeIdealAnswer =
       cardFormat === 'cloze'
-        ? clozeOutput.rawText || idealAnswer
+        ? clozeRawText || clozeOutput.rawText || idealAnswer
         : idealAnswer
 
     onDraftChange({
@@ -318,7 +412,9 @@ export function PolymorphicCardForm({
   }, [
     cardFormat,
     clozeOutput.clozeSentence,
+    clozeOutput.phrases.length,
     clozeOutput.rawText,
+    clozeRawText,
     distractors,
     enrichedClozeSentence,
     enrichedRemediationNote,
@@ -360,11 +456,73 @@ export function PolymorphicCardForm({
 
   const handleClozeChange = useCallback((output: SingleCardClozeOutput) => {
     setClozeOutput(output)
+    setClozeRawText((prev) =>
+      prev.trim() === output.rawText ? prev : output.rawText,
+    )
   }, [])
+
+  const handleClozeTextareaChange = (nextValue: string) => {
+    setClozeRawText(nextValue)
+    setClozeOutput({
+      rawText: nextValue.trim(),
+      clozeSentence: '',
+      phrases: [],
+      wordCount: 0,
+    })
+  }
+
+  const handleClozeTextareaDragSelect = () => {
+    const el = clozeTextareaRef.current
+    if (!el) return
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? 0
+    if (end <= start) return
+    if (!clozeRawText.slice(start, end).trim()) return
+
+    const result = applyTextareaRangeToCloze(
+      clozeRawText,
+      clozeOutput.clozeSentence,
+      start,
+      end,
+    )
+    if (!result) return
+
+    try {
+      const collapsePos = Math.min(end, el.value.length)
+      el.setSelectionRange(collapsePos, collapsePos)
+    } catch {
+      // Ignore selection collapse restrictions
+    }
+    window.getSelection?.()?.removeAllRanges()
+
+    setClozeOutput(result)
+    setIsHighlightingCloze(true)
+  }
+
+  const handleSwitchClozeToEditText = () => {
+    setIsHighlightingCloze(false)
+    requestAnimationFrame(() => {
+      clozeTextareaRef.current?.focus()
+    })
+  }
+
+  const handleClearClozeHighlights = () => {
+    if (isHighlightingCloze) {
+      setClozeClearHighlightsSignal((s) => s + 1)
+    }
+    setClozeOutput((prev) => ({
+      rawText: prev.rawText || clozeRawText.trim(),
+      clozeSentence: '',
+      phrases: [],
+      wordCount: 0,
+    }))
+  }
 
   const handleQaAnswerChange = useCallback((output: SingleCardClozeOutput) => {
     setQaAnswerOutput(output)
-    setIdealAnswer(output.rawText)
+    setIdealAnswer((prev) =>
+      prev.trim() === output.rawText ? prev : output.rawText,
+    )
   }, [])
 
   const handleQaTextareaChange = (nextValue: string) => {
@@ -492,7 +650,9 @@ export function PolymorphicCardForm({
       { left: '', right: '' },
     ])
     setIsTrueAnswer(true)
-    setClozeOutput({ rawText: '', clozeSentence: '', phrases: [] })
+    setClozeRawText('')
+    setClozeOutput({ rawText: '', clozeSentence: '', phrases: [], wordCount: 0 })
+    setIsHighlightingCloze(false)
     setClozeEditorKey((k) => k + 1)
     setQaAnswerOutput({ rawText: '', clozeSentence: '', phrases: [], wordCount: 0 })
     setIsHighlightingAnswer(false)
@@ -501,7 +661,11 @@ export function PolymorphicCardForm({
     setEnrichedClozeSentence('')
     setEnrichFeedback(null)
     requestAnimationFrame(() => {
-      questionInputRef.current?.focus()
+      if (cardFormat === 'cloze') {
+        clozeTextareaRef.current?.focus()
+      } else {
+        questionInputRef.current?.focus()
+      }
     })
   }
 
@@ -515,7 +679,14 @@ export function PolymorphicCardForm({
       return
     }
     if (!hasApiKey()) {
-      setAiSettingsOpen(true)
+      if (onOpenAiSettings) {
+        onOpenAiSettings()
+      } else {
+        setEnrichFeedback({
+          tone: 'apricot',
+          message: 'Add a free Gemini AI key in Settings → AI Key first.',
+        })
+      }
       return
     }
 
@@ -551,6 +722,7 @@ export function PolymorphicCardForm({
       distractors.some((d) => d.trim()) ||
       orderedItems.some((s) => s.trim()) ||
       matchPairs.some((p) => p.left.trim() || p.right.trim()) ||
+      clozeRawText.trim() ||
       clozeOutput.rawText.trim(),
   )
 
@@ -563,7 +735,8 @@ export function PolymorphicCardForm({
         return Boolean(questionPrompt.trim() && idealAnswer.trim())
       case 'cloze':
         return Boolean(
-          clozeOutput.rawText.trim() && clozeOutput.phrases.length > 0,
+          (clozeRawText.trim() || clozeOutput.rawText.trim()) &&
+            clozeOutput.phrases.length > 0,
         )
       case 'order': {
         const filledSteps = orderedItems.filter((s) => s.trim().length > 0)
@@ -624,7 +797,7 @@ export function PolymorphicCardForm({
       case 'cloze': {
         const derivedPrompt = clozeOutput.clozeSentence.replace(
           /\{\{c\d+::([^}]+)\}\}/g,
-          '______',
+          '___',
         )
         const derivedAnswer = clozeOutput.phrases.join(', ')
         return {
@@ -638,6 +811,7 @@ export function PolymorphicCardForm({
           orderedItems: undefined,
           matchPairs: undefined,
           isTrueAnswer: undefined,
+          remediationNote: initialConcept?.remediationNote,
         }
       }
       case 'order': {
@@ -1196,17 +1370,110 @@ export function PolymorphicCardForm({
           </>
         )}
 
-        {/* FORMAT: FILL THE BLANKS (Embeds HighlightNoteEditor) */}
+        {/* FORMAT: FILL THE BLANKS (Single-Box Unified Mode A / Mode B Highlighter) */}
         {cardFormat === 'cloze' && (
           <div className="unified-card-section">
-            <HighlightNoteEditor
-              key={clozeEditorKey}
-              mode="single_card"
-              initialText={
-                initialSeed?.clozeSentence || initialSeed?.idealAnswer || ''
-              }
-              onClozeChange={handleClozeChange}
-            />
+            <div className="highlighter-header-row">
+              <div className="highlighter-header-left">
+                <label
+                  htmlFor="poly-cloze-passage"
+                  className="unified-card-label"
+                >
+                  Passage
+                </label>
+                <span className="highlighter-icon-pill" aria-hidden="true">
+                  <PurinHighlighterIcon size={15} />
+                </span>
+                <span
+                  className="highlighter-header-label"
+                  data-active={clozeHighlightedWordCount > 0 ? 'true' : 'false'}
+                >
+                  {clozeHighlightedWordCount > 0
+                    ? `${clozeHighlightedWordCount} ${
+                        clozeHighlightedWordCount === 1 ? 'word' : 'words'
+                      } blanked`
+                    : 'Drag across words to blank'}
+                </span>
+              </div>
+              <div className="highlighter-header-actions">
+                {clozeRawText.trim().length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost highlighter-mode-btn"
+                    onClick={() => {
+                      if (isHighlightingCloze) {
+                        handleSwitchClozeToEditText()
+                      } else {
+                        setIsHighlightingCloze(true)
+                      }
+                    }}
+                  >
+                    {isHighlightingCloze ? 'Edit Text' : 'Highlight Words'}
+                  </button>
+                )}
+                {clozeHighlightedWordCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost highlighter-clear-btn"
+                    onClick={handleClearClozeHighlights}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isHighlightingCloze && clozeRawText.trim().length > 0 ? (
+              <HighlightNoteEditor
+                key={clozeEditorKey}
+                mode="single_card"
+                externalAnswerHeader
+                canvasOnly
+                clearHighlightsSignal={clozeClearHighlightsSignal}
+                initialText={clozeOutput.clozeSentence || clozeRawText}
+                onRequestEditText={handleSwitchClozeToEditText}
+                onClozeChange={handleClozeChange}
+              />
+            ) : (
+              <textarea
+                ref={clozeTextareaRef}
+                id="poly-cloze-passage"
+                className={`unified-card-textarea${
+                  clozeRawText.trim().length > 0
+                    ? ' unified-card-textarea--highlighter'
+                    : ''
+                }`}
+                style={{ minHeight: '110px' }}
+                value={clozeRawText}
+                onChange={(e) => handleClozeTextareaChange(e.target.value)}
+                onMouseUp={handleClozeTextareaDragSelect}
+                onTouchEnd={handleClozeTextareaDragSelect}
+                placeholder="Type or paste a sentence or passage, then drag across words to blank them out..."
+              />
+            )}
+
+            {clozeHighlightedWordCount > 0 && clozeStudyPreviewPlan.enabled && (
+              <div className="study-preview-strip" aria-label="Study preview">
+                <span className="study-preview-label">Study preview</span>
+                <div className="study-slot-row study-slot-row--compact">
+                  {clozeStudyPreviewPlan.tokens.map((tok) =>
+                    tok.isBlankable ? (
+                      <span
+                        key={tok.id}
+                        className="study-slot-pill study-slot-pill--blank"
+                        aria-label="Blank slot"
+                      >
+                        _
+                      </span>
+                    ) : (
+                      <span key={tok.id} className="study-slot-context">
+                        {tok.text}
+                      </span>
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1595,10 +1862,6 @@ export function PolymorphicCardForm({
           </div>
         </div>
       </div>
-
-      {aiSettingsOpen && (
-        <AiSettingsModal onClose={() => setAiSettingsOpen(false)} />
-      )}
     </div>
   )
 }

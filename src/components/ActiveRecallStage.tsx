@@ -25,6 +25,7 @@ import {
   extractQaTargetPhrases,
   filterImageConcepts,
   filterMatchPairsEligibleConcepts,
+  filterOrderConcepts,
   formatSlotHintMask,
   getTestModeMeta,
   MASTERY_STABILITY_DAYS,
@@ -210,9 +211,11 @@ export function ActiveRecallStage({
     () =>
       testMode === 'image_question'
         ? filterImageConcepts(concepts)
-        : testMode === 'match_pairs'
-          ? filterMatchPairsEligibleConcepts(concepts)
-          : concepts,
+        : testMode === 'order_items'
+          ? filterOrderConcepts(concepts)
+          : testMode === 'match_pairs'
+            ? filterMatchPairsEligibleConcepts(concepts)
+            : concepts,
     [concepts, testMode],
   )
 
@@ -227,9 +230,11 @@ export function ActiveRecallStage({
       deck.id,
       safeInitialMode === 'image_question'
         ? filterImageConcepts(concepts)
-        : safeInitialMode === 'match_pairs'
-          ? filterMatchPairsEligibleConcepts(concepts)
-          : concepts,
+        : safeInitialMode === 'order_items'
+          ? filterOrderConcepts(concepts)
+          : safeInitialMode === 'match_pairs'
+            ? filterMatchPairsEligibleConcepts(concepts)
+            : concepts,
       Date.now(),
       false,
       quizSettings.cardScope,
@@ -268,6 +273,8 @@ export function ActiveRecallStage({
   const [explainText, setExplainText] = useState('')
   const [explainError, setExplainError] = useState<string | null>(null)
   const [explainElapsedSec, setExplainElapsedSec] = useState(0)
+  const [pausedAdvanceRating, setPausedAdvanceRating] =
+    useState<ReviewRating | null>(null)
 
   // Match Pairs board state
   const [selectedLeftId, setSelectedLeftId] = useState<string | null>(null)
@@ -281,6 +288,17 @@ export function ActiveRecallStage({
 
   const cardShownAtRef = useRef<number>(0)
   const advanceTimerRef = useRef<number | null>(null)
+  const pendingAutoAdvanceRatingRef = useRef<ReviewRating | null>(null)
+  const lastTurnSyncRef = useRef<{
+    index: number
+    conceptId: string | undefined
+    testMode: TestMode
+    questionStyle: QuizSettings['questionStyle']
+    clozeSentence: string | undefined
+    idealAnswer: string | undefined
+    questionPrompt: string | undefined
+    cardFormat: Concept['cardFormat']
+  } | null>(null)
   const wrongMatchTimerRef = useRef<number | null>(null)
   const joyfulTimerRef = useRef<number | null>(null)
   const inputErrorTimerRef = useRef<number | null>(null)
@@ -305,6 +323,7 @@ export function ActiveRecallStage({
       window.clearTimeout(advanceTimerRef.current)
       advanceTimerRef.current = null
     }
+    pendingAutoAdvanceRatingRef.current = null
     if (wrongMatchTimerRef.current !== null) {
       window.clearTimeout(wrongMatchTimerRef.current)
       wrongMatchTimerRef.current = null
@@ -415,11 +434,39 @@ export function ActiveRecallStage({
     setExplainText('')
     setExplainError(null)
     setExplainElapsedSec(0)
+    setPausedAdvanceRating(null)
+    pendingAutoAdvanceRatingRef.current = null
   }, [abortInFlightExplain])
 
   // Reset all per-card interactive state & response timing on every queue turn
-  // (including retries where currentConcept.id matches the previous turn, e.g. 1-card decks)
+  // AND whenever mid-session card edits (E / InlineCardEditorModal) update the active card's
+  // highlights or answer content (while ignoring review-scheduling / explain-cache updatedAt ticks)
   useEffect(() => {
+    const nextSig = {
+      index: session.currentIndex,
+      conceptId: currentConcept?.id,
+      testMode,
+      questionStyle: quizSettings.questionStyle,
+      clozeSentence: currentConcept?.clozeSentence,
+      idealAnswer: currentConcept?.idealAnswer,
+      questionPrompt: currentConcept?.questionPrompt,
+      cardFormat: currentConcept?.cardFormat,
+    }
+    const prevSig = lastTurnSyncRef.current
+    const shouldReset =
+      !prevSig ||
+      prevSig.index !== nextSig.index ||
+      prevSig.conceptId !== nextSig.conceptId ||
+      prevSig.testMode !== nextSig.testMode ||
+      prevSig.questionStyle !== nextSig.questionStyle ||
+      prevSig.clozeSentence !== nextSig.clozeSentence ||
+      prevSig.idealAnswer !== nextSig.idealAnswer ||
+      prevSig.questionPrompt !== nextSig.questionPrompt ||
+      prevSig.cardFormat !== nextSig.cardFormat
+
+    lastTurnSyncRef.current = nextSig
+    if (!shouldReset) return
+
     cardShownAtRef.current = Date.now()
     let cancelled = false
     queueMicrotask(() => {
@@ -433,6 +480,11 @@ export function ActiveRecallStage({
   }, [
     session.currentIndex,
     currentConcept?.id,
+    currentConcept?.updatedAt,
+    currentConcept?.clozeSentence,
+    currentConcept?.idealAnswer,
+    currentConcept?.questionPrompt,
+    currentConcept?.cardFormat,
     testMode,
     quizSettings.questionStyle,
     clearCardDraftState,
@@ -452,9 +504,11 @@ export function ActiveRecallStage({
       const pool =
         safeMode === 'image_question'
           ? filterImageConcepts(concepts)
-          : safeMode === 'match_pairs'
-            ? filterMatchPairsEligibleConcepts(concepts)
-            : concepts
+          : safeMode === 'order_items'
+            ? filterOrderConcepts(concepts)
+            : safeMode === 'match_pairs'
+              ? filterMatchPairsEligibleConcepts(concepts)
+              : concepts
       setSession(
         createSessionState(
           deck.id,
@@ -498,9 +552,11 @@ export function ActiveRecallStage({
         const pool =
           nextMode === 'image_question'
             ? filterImageConcepts(concepts)
-            : nextMode === 'match_pairs'
-              ? filterMatchPairsEligibleConcepts(concepts)
-              : concepts
+            : nextMode === 'order_items'
+              ? filterOrderConcepts(concepts)
+              : nextMode === 'match_pairs'
+                ? filterMatchPairsEligibleConcepts(concepts)
+                : concepts
         setSession(
           createSessionState(deck.id, pool, Date.now(), false, next.cardScope),
         )
@@ -686,7 +742,9 @@ export function ActiveRecallStage({
     if (!currentConcept || (!isTypedQaMode && !isFillBlanksMode)) {
       return { enabled: false, tokens: [] }
     }
-    return buildProgressiveAnswerPlan(currentConcept)
+    return buildProgressiveAnswerPlan(currentConcept, {
+      forceFillBlanks: isFillBlanksMode,
+    })
   }, [currentConcept, isFillBlanksMode, isTypedQaMode])
 
   const isUnifiedFillBlanks = isFillBlanksMode && progressivePlan.enabled
@@ -781,12 +839,16 @@ export function ActiveRecallStage({
         }
         const delay = options?.autoAdvanceDelayMs ?? 0
         if (delay > 0) {
+          pendingAutoAdvanceRatingRef.current = rating
           advanceTimerRef.current = window.setTimeout(() => {
+            advanceTimerRef.current = null
+            pendingAutoAdvanceRatingRef.current = null
             setSession((prev) => applyReviewToSession(prev, rating).nextState)
             setFlippedEntryId(null)
             clearCardDraftState()
           }, delay)
         } else {
+          pendingAutoAdvanceRatingRef.current = null
           setSession((prev) => applyReviewToSession(prev, rating).nextState)
           setFlippedEntryId(null)
           clearCardDraftState()
@@ -891,7 +953,9 @@ export function ActiveRecallStage({
       return
     }
 
-    // Non-slot fallback for long unhighlighted paragraph answers (> 6 blankable words)
+    // Non-slot fallback for long unhighlighted paragraph answers (> 6 blankable words):
+    // immediately evaluate via evaluateTypedQa() and transition to graded verdict (never shake-loop)
+    setInputErrorFlash(false)
     const isCorrect = evaluateTypedQa(typedQaInput, currentConcept)
     const earnedRating: ReviewRating = isCorrect
       ? usedHint || usedExplain
@@ -1163,6 +1227,18 @@ export function ActiveRecallStage({
       return
     }
 
+    // If an auto-advance timer is pending (e.g. correct MCQ / T-F / Order),
+    // pause it so the user can calmly read the AI explanation and tap "Got It — Next"
+    if (
+      advanceTimerRef.current !== null &&
+      pendingAutoAdvanceRatingRef.current !== null
+    ) {
+      window.clearTimeout(advanceTimerRef.current)
+      advanceTimerRef.current = null
+      setPausedAdvanceRating(pendingAutoAdvanceRatingRef.current)
+      pendingAutoAdvanceRatingRef.current = null
+    }
+
     setExplainOpen(true)
     setUsedExplain(true)
     triggerHaptic('light')
@@ -1190,6 +1266,17 @@ export function ActiveRecallStage({
     explainText,
     handleRunExplain,
   ])
+
+  const handleResumePausedAdvance = useCallback(() => {
+    if (pausedAdvanceRating === null) return
+    const ratingToApply = pausedAdvanceRating
+    playPaperFlip()
+    triggerHaptic('light')
+    setPausedAdvanceRating(null)
+    setSession((prev) => applyReviewToSession(prev, ratingToApply).nextState)
+    setFlippedEntryId(null)
+    clearCardDraftState()
+  }, [clearCardDraftState, pausedAdvanceRating])
 
   const handleAdvanceAfterTypedCorrect = useCallback(() => {
     if (
@@ -1540,6 +1627,8 @@ export function ActiveRecallStage({
         event.preventDefault()
         if (session.puddingBreakActive) {
           handleContinueAfterBreak()
+        } else if (pausedAdvanceRating !== null) {
+          handleResumePausedAdvance()
         } else if (isInlineTypedMode && activeResolution?.isCorrect) {
           handleAdvanceAfterTypedCorrect()
         } else if (isFlipCardMode && !isFlipped && currentConcept) {
@@ -1552,6 +1641,11 @@ export function ActiveRecallStage({
         if (session.puddingBreakActive) {
           event.preventDefault()
           handleContinueAfterBreak()
+          return
+        }
+        if (pausedAdvanceRating !== null) {
+          event.preventDefault()
+          handleResumePausedAdvance()
           return
         }
         if (isInlineTypedMode && activeResolution?.isCorrect) {
@@ -1632,6 +1726,7 @@ export function ActiveRecallStage({
     handleAdvanceAfterTypedCorrect,
     handleBinaryRate,
     handleContinueAfterBreak,
+    handleResumePausedAdvance,
     handleReveal,
     handleSelectMcq,
     handleSelectTrueFalse,
@@ -1641,6 +1736,7 @@ export function ActiveRecallStage({
     isFlipped,
     isInlineTypedMode,
     mcqChoices,
+    pausedAdvanceRating,
     renderedMode,
     session.puddingBreakActive,
     settingsOpen,
@@ -1651,6 +1747,10 @@ export function ActiveRecallStage({
   const effectiveModeMeta = getTestModeMeta(renderedMode)
   const imageConceptCount = useMemo(
     () => filterImageConcepts(concepts).length,
+    [concepts],
+  )
+  const orderConceptCount = useMemo(
+    () => filterOrderConcepts(concepts).length,
     [concepts],
   )
   const dueConceptCount = useMemo(
@@ -1696,7 +1796,8 @@ export function ActiveRecallStage({
             <div className="mode-switcher-list">
               {TEST_MODES.map((mode) => {
                 const isDisabled =
-                  mode.id === 'image_question' && imageConceptCount === 0
+                  (mode.id === 'image_question' && imageConceptCount === 0) ||
+                  (mode.id === 'order_items' && orderConceptCount === 0)
                 const isSelected = testMode === mode.id
                 return (
                   <button
@@ -1720,15 +1821,53 @@ export function ActiveRecallStage({
                       <span className="mode-switcher-icon">
                         {renderTestModeIcon(mode.id, 16)}
                       </span>
-                      <span>{mode.label}</span>
-                      {mode.id === 'image_question' && (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: '1px',
+                          minWidth: 0,
+                        }}
+                      >
                         <span
-                          className="pill-caramel"
-                          style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
                         >
-                          {imageConceptCount} img
+                          <span>{mode.label}</span>
+                          {mode.id === 'image_question' && (
+                            <span
+                              className="pill-caramel"
+                              style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                            >
+                              {imageConceptCount} img
+                            </span>
+                          )}
+                          {mode.id === 'order_items' && orderConceptCount > 0 && (
+                            <span
+                              className="pill-caramel"
+                              style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+                            >
+                              {orderConceptCount} seq
+                            </span>
+                          )}
                         </span>
-                      )}
+                        {mode.id === 'order_items' && orderConceptCount === 0 && (
+                          <span
+                            style={{
+                              fontFamily: 'var(--font-body)',
+                              fontWeight: 500,
+                              fontSize: '0.68rem',
+                              opacity: 0.72,
+                            }}
+                          >
+                            No sequence cards
+                          </span>
+                        )}
+                      </span>
                     </span>
                     {isSelected && <CheckIcon size={14} />}
                   </button>
@@ -1838,11 +1977,13 @@ export function ActiveRecallStage({
     </header>
   )
 
-  // Empty Deck, No Image Cards, or No Due Cards (when scope === 'due') State
+  // Empty Deck, No Image Cards, No Sequence Cards, or No Due Cards (when scope === 'due') State
   if (effectiveConcepts.length === 0 || session.initialConceptCount === 0) {
     const isImageEmpty = testMode === 'image_question' && concepts.length > 0
+    const isOrderEmpty = testMode === 'order_items' && concepts.length > 0
     const isDueEmpty =
       !isImageEmpty &&
+      !isOrderEmpty &&
       effectiveConcepts.length > 0 &&
       quizSettings.cardScope === 'due'
     return (
@@ -1880,9 +2021,11 @@ export function ActiveRecallStage({
             >
               {isImageEmpty
                 ? 'No Image Cards Yet'
-                : isDueEmpty
-                  ? 'All Due Cards Caught Up!'
-                  : deck.title}
+                : isOrderEmpty
+                  ? 'No Sequence Cards Yet'
+                  : isDueEmpty
+                    ? 'All Due Cards Caught Up!'
+                    : deck.title}
             </h2>
             <p
               style={{
@@ -1894,9 +2037,11 @@ export function ActiveRecallStage({
             >
               {isImageEmpty
                 ? 'Attach an image when adding or editing a card to practice in Image question mode.'
-                : isDueEmpty
-                  ? 'Nap time! None of these cards are due right now. Switch to All cards or Shuffle to keep practicing.'
-                  : 'Purin & Muffin are waiting! Drop your notes to cook up a study deck.'}
+                : isOrderEmpty
+                  ? 'Add an Order Items card to practice sequencing steps in this deck.'
+                  : isDueEmpty
+                    ? 'Nap time! None of these cards are due right now. Switch to All cards or Shuffle to keep practicing.'
+                    : 'Purin & Muffin are waiting! Drop your notes to cook up a study deck.'}
             </p>
             <div
               style={{
@@ -1906,7 +2051,7 @@ export function ActiveRecallStage({
                 gap: 'var(--space-3)',
               }}
             >
-              {isImageEmpty && (
+              {(isImageEmpty || isOrderEmpty) && (
                 <button
                   type="button"
                   className="btn-pudding"
@@ -1945,7 +2090,9 @@ export function ActiveRecallStage({
               <button
                 type="button"
                 className={
-                  isImageEmpty || isDueEmpty ? 'btn-stationery' : 'btn-pudding'
+                  isImageEmpty || isOrderEmpty || isDueEmpty
+                    ? 'btn-stationery'
+                    : 'btn-pudding'
                 }
                 onClick={onClose}
               >
@@ -2485,12 +2632,20 @@ export function ActiveRecallStage({
                       >
                         {!activeResolution.skipped &&
                           !progressivePlan.enabled && (
-                            <div>
-                              <span style={{ color: 'var(--ink-secondary)' }}>
-                                Your answer:{' '}
-                              </span>
-                              <strong>{typedQaInput.trim() || '—'}</strong>
-                            </div>
+                            <>
+                              <div>
+                                <span style={{ color: 'var(--ink-secondary)' }}>
+                                  Your answer:{' '}
+                                </span>
+                                <strong>{typedQaInput.trim() || '—'}</strong>
+                              </div>
+                              <div>
+                                <span style={{ color: 'var(--ink-secondary)' }}>
+                                  Expected answer:{' '}
+                                </span>
+                                <strong>{currentConcept.idealAnswer}</strong>
+                              </div>
+                            </>
                           )}
                         <div
                           style={{
@@ -2608,6 +2763,9 @@ export function ActiveRecallStage({
                                     backgroundColor: blankOk
                                       ? 'var(--state-matcha-bg)'
                                       : 'var(--state-apricot-bg)',
+                                    color: blankOk
+                                      ? 'var(--matcha-ink)'
+                                      : 'var(--apricot-ink)',
                                   }
                                 : undefined
                             }
@@ -2982,14 +3140,28 @@ export function ActiveRecallStage({
                 renderedMode !== 'fill_blanks' &&
                 !isTypedQaMode && (
                   <div
-                    className="recall-feedback-banner anim-pop-in"
+                    className="recall-feedback-banner recall-feedback-banner--with-action anim-pop-in"
                     data-verdict="exact"
                     role="status"
-                    style={{ marginBottom: 0, textAlign: 'center' }}
+                    style={{ marginBottom: 0 }}
                   >
                     <strong style={{ fontFamily: 'var(--font-display)' }}>
                       Got It — Next
                     </strong>
+                    {(renderedMode === 'mcq' ||
+                      renderedMode === 'true_false' ||
+                      renderedMode === 'order_items') && (
+                      <button
+                        type="button"
+                        className="study-helper-pill study-helper-pill--compact"
+                        data-active={explainOpen ? 'true' : 'false'}
+                        aria-expanded={explainOpen}
+                        onClick={handleToggleExplain}
+                      >
+                        <ExplainFlameIcon size={14} />
+                        <span>Explain</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -3002,25 +3174,33 @@ export function ActiveRecallStage({
                     className="pudding-break-drawer anim-drawer-unfold"
                     role="status"
                   >
-                    <div
-                      style={{
-                        fontFamily: 'var(--font-display)',
-                        fontWeight: 900,
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--apricot-ink)',
-                        marginBottom:
-                          renderedMode === 'order_items' ||
-                          renderedMode === 'match_pairs' ||
-                          (renderedMode === 'true_false' &&
-                            Boolean(trueFalseChallenge)) ||
-                          currentConcept.remediationNote
-                            ? 'var(--space-1)'
-                            : 0,
-                      }}
-                    >
-                      Pudding break! We&apos;ll try this again in{' '}
-                      {reinsertOffset}{' '}
-                      {reinsertOffset === 1 ? 'card' : 'cards'}.
+                    <div className="pudding-break-drawer-header">
+                      <div
+                        style={{
+                          fontFamily: 'var(--font-display)',
+                          fontWeight: 900,
+                          fontSize: 'var(--text-sm)',
+                          color: 'var(--apricot-ink)',
+                        }}
+                      >
+                        Pudding break! We&apos;ll try this again in{' '}
+                        {reinsertOffset}{' '}
+                        {reinsertOffset === 1 ? 'card' : 'cards'}.
+                      </div>
+                      {(renderedMode === 'mcq' ||
+                        renderedMode === 'true_false' ||
+                        renderedMode === 'order_items') && (
+                        <button
+                          type="button"
+                          className="study-helper-pill study-helper-pill--compact"
+                          data-active={explainOpen ? 'true' : 'false'}
+                          aria-expanded={explainOpen}
+                          onClick={handleToggleExplain}
+                        >
+                          <ExplainFlameIcon size={14} />
+                          <span>Explain</span>
+                        </button>
+                      )}
                     </div>
                     {(renderedMode === 'order_items' ||
                       renderedMode === 'match_pairs' ||
@@ -3031,9 +3211,11 @@ export function ActiveRecallStage({
                           fontSize: 'var(--text-sm)',
                           fontWeight: 700,
                           color: 'var(--ink-primary)',
-                          marginBottom: currentConcept.remediationNote
-                            ? '6px'
-                            : 0,
+                          marginTop: 'var(--space-1)',
+                          marginBottom:
+                            currentConcept.remediationNote && !explainOpen
+                              ? '6px'
+                              : 0,
                         }}
                       >
                         Answer:{' '}
@@ -3042,10 +3224,10 @@ export function ActiveRecallStage({
                           : currentConcept.idealAnswer}
                       </div>
                     )}
-                    {currentConcept.remediationNote && (
+                    {currentConcept.remediationNote && !explainOpen && (
                       <p
                         style={{
-                          margin: 0,
+                          margin: 'var(--space-1) 0 0',
                           fontSize: 'var(--text-xs)',
                           color: 'var(--ink-secondary)',
                           lineHeight: 'var(--leading-relaxed)',
@@ -3060,75 +3242,96 @@ export function ActiveRecallStage({
           )}
         </div>
 
-        {/* Inline Typing Bar, Slim 3-Pill Helper Strip & Collapsible Explain Drawer */}
-        {isInlineTypedMode && currentConcept && (
+        {/* Inline Typing Bar, Helper Strip & Shared Collapsible Explain Drawer */}
+        {currentConcept && (isInlineTypedMode || explainOpen) && (
           <div className="study-typed-controls">
-            {!activeResolution && !session.puddingBreakActive && (
-              <>
-                <form
-                  className={`study-inline-input-wrap${
-                    inputErrorFlash ? ' anim-input-shake' : ''
-                  }`}
-                  data-error={inputErrorFlash ? 'true' : 'false'}
-                  data-shake-seq={inputShakeKey}
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    handleCheckTypedQa()
-                  }}
-                >
-                  <input
-                    ref={typedQaInputRef}
-                    type="text"
-                    className="study-inline-input"
-                    value={typedQaInput}
-                    onChange={(e) => {
-                      setTypedQaInput(e.target.value)
-                      if (inputErrorFlash) setInputErrorFlash(false)
+            {isInlineTypedMode &&
+              !activeResolution &&
+              !session.puddingBreakActive && (
+                <>
+                  <form
+                    className={`study-inline-input-wrap${
+                      inputErrorFlash ? ' anim-input-shake' : ''
+                    }`}
+                    data-error={inputErrorFlash ? 'true' : 'false'}
+                    data-shake-seq={inputShakeKey}
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      handleCheckTypedQa()
                     }}
-                    placeholder="Type your answer..."
-                    aria-label="Type your answer"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    spellCheck={false}
-                  />
-                  <button
-                    type="submit"
-                    className="study-inline-send-btn"
-                    data-ready={typedQaInput.trim().length > 0 ? 'true' : 'false'}
-                    disabled={!typedQaInput.trim()}
-                    aria-label="Submit answer"
-                    title="Submit answer (Enter)"
-                    onMouseDown={(e) => e.preventDefault()}
                   >
-                    <SendArrowIcon size={17} />
-                  </button>
-                </form>
+                    <input
+                      ref={typedQaInputRef}
+                      type="text"
+                      className="study-inline-input"
+                      value={typedQaInput}
+                      onChange={(e) => {
+                        setTypedQaInput(e.target.value)
+                        if (inputErrorFlash) setInputErrorFlash(false)
+                      }}
+                      placeholder="Type your answer..."
+                      aria-label="Type your answer"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                    />
+                    <button
+                      type="submit"
+                      className="study-inline-send-btn"
+                      data-ready={
+                        typedQaInput.trim().length > 0 ? 'true' : 'false'
+                      }
+                      disabled={!typedQaInput.trim()}
+                      aria-label="Submit answer"
+                      title="Submit answer (Enter)"
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
+                      <SendArrowIcon size={17} />
+                    </button>
+                  </form>
 
-                <div
-                  className="study-helper-strip"
-                  role="group"
-                  aria-label="Study helpers"
-                >
-                  <button
-                    type="button"
-                    className="study-helper-pill"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={handleHintTypedQa}
+                  <div
+                    className="study-helper-strip"
+                    role="group"
+                    aria-label="Study helpers"
                   >
-                    <HintKeyIcon size={15} />
-                    <span>Hint</span>
-                  </button>
+                    <button
+                      type="button"
+                      className="study-helper-pill"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleHintTypedQa}
+                    >
+                      <HintKeyIcon size={15} />
+                      <span>Hint</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="study-helper-pill"
+                      onClick={handleRevealTypedQa}
+                    >
+                      <RevealEyeIcon size={15} />
+                      <span>Reveal</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="study-helper-pill"
+                      data-active={explainOpen ? 'true' : 'false'}
+                      aria-expanded={explainOpen}
+                      onClick={handleToggleExplain}
+                    >
+                      <ExplainFlameIcon size={15} />
+                      <span>Explain</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+            {isInlineTypedMode &&
+              (Boolean(activeResolution) || session.puddingBreakActive) && (
+                <div className="study-post-answer-explain-row">
                   <button
                     type="button"
-                    className="study-helper-pill"
-                    onClick={handleRevealTypedQa}
-                  >
-                    <RevealEyeIcon size={15} />
-                    <span>Reveal</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="study-helper-pill"
+                    className="study-helper-pill study-helper-pill--compact"
                     data-active={explainOpen ? 'true' : 'false'}
                     aria-expanded={explainOpen}
                     onClick={handleToggleExplain}
@@ -3137,8 +3340,7 @@ export function ActiveRecallStage({
                     <span>Explain</span>
                   </button>
                 </div>
-              </>
-            )}
+              )}
 
             {explainOpen && (
               <section
@@ -3259,6 +3461,17 @@ export function ActiveRecallStage({
                 <span>Try Again Later</span>
                 <span className="keycap">Space</span>
               </button>
+            ) : pausedAdvanceRating !== null ? (
+              <button
+                type="button"
+                className="btn-pudding"
+                style={{ width: '100%' }}
+                onClick={handleResumePausedAdvance}
+              >
+                <CheckIcon size={18} />
+                <span>Got It — Next</span>
+                <span className="keycap">↵</span>
+              </button>
             ) : isInlineTypedMode ? (
               activeResolution?.isCorrect ? (
                 <button
@@ -3330,6 +3543,7 @@ export function ActiveRecallStage({
       {isEditing && currentConcept && (
         <InlineCardEditorModal
           concept={currentConcept}
+          onOpenAiSettings={onOpenAiSettings}
           onClose={() => setIsEditing(false)}
         />
       )}

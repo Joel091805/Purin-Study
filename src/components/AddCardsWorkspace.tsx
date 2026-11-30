@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CardFormat, Concept, Deck, TestMode } from '../db/schema'
-import { addConcept, addConceptsBulk, deleteConcept } from '../db/dexie'
+import {
+  addConcept,
+  addConceptsBulk,
+  deleteConcept,
+  type NewConceptDraft,
+} from '../db/dexie'
 import { parseBulkPasteText, toConceptDrafts } from '../engine/bulkParser'
 import {
+  applyTextareaRangeToCloze,
+  buildHighlightedPhrases,
+  parseInitialCloze,
+  tokenizeHighlightText,
+  type SingleCardClozeOutput,
+} from '../engine/clozeHighlighter'
+import {
+  buildProgressiveAnswerPlan,
   cardFormatToTestMode,
   DEFAULT_TEST_MODE,
   filterCleanStudyTags,
@@ -12,6 +25,8 @@ import {
 import {
   CheckIcon,
   CloseIcon,
+  PlusIcon,
+  PurinHighlighterIcon,
   SearchIcon,
   StudioIcon,
   TrashIcon,
@@ -35,6 +50,10 @@ const ADD_CARD_TABS: ReadonlyArray<{ id: AddCardTab; label: string }> = [
   { id: 'import', label: 'Import File' },
 ]
 
+const NOTES_EXAMPLE = `Photosynthesis takes place in the chloroplasts of plant cells.
+Chlorophyll absorbs sunlight to convert carbon dioxide and water into glucose and oxygen.
+The light-dependent reactions occur in the thylakoid membranes, while the Calvin cycle takes place in the stroma.`
+
 const BULK_SAMPLE = `Mitochondria :: Organelle that generates most of the cell's supply of ATP
 Q: What is the chemical symbol for gold? A: Au
 Photosynthesis\tProcess by which plants convert light energy into chemical energy`
@@ -45,6 +64,8 @@ interface AddCardsWorkspaceProps {
   initialTab?: AddCardTab
   initialDraft?: PolymorphicCardDraft
   initialTestMode?: TestMode
+  aiKeyConfigured?: boolean
+  onOpenAiSettings?: () => void
   onSelectMode?: (mode: TestMode) => void
   onClose: () => void
 }
@@ -55,6 +76,8 @@ export function AddCardsWorkspace({
   initialTab = 'quick',
   initialDraft,
   initialTestMode = DEFAULT_TEST_MODE,
+  aiKeyConfigured,
+  onOpenAiSettings,
   onSelectMode,
   onClose,
 }: AddCardsWorkspaceProps) {
@@ -68,6 +91,131 @@ export function AddCardsWorkspace({
   const [sessionAddedIds, setSessionAddedIds] = useState<string[]>([])
   const [cardSearch, setCardSearch] = useState('')
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null)
+
+  // Highlight Notes unified Mode A / Mode B state
+  const [notesRawText, setNotesRawText] = useState('')
+  const [notesClozeSentence, setNotesClozeSentence] = useState('')
+  const [notesWordCount, setNotesWordCount] = useState(0)
+  const [isHighlightingNotes, setIsHighlightingNotes] = useState(false)
+  const [notesEditorKey, setNotesEditorKey] = useState(0)
+  const [notesClearSignal, setNotesClearSignal] = useState(0)
+  const [creatingNotesCards, setCreatingNotesCards] = useState(false)
+  const notesTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const notesHighlightedPhrases = useMemo(() => {
+    if (!notesClozeSentence.trim()) return []
+    const parsed = parseInitialCloze(notesClozeSentence)
+    if (parsed.highlightedWordIndices.size === 0) return []
+    const tokens = tokenizeHighlightText(parsed.rawText)
+    return buildHighlightedPhrases(
+      parsed.rawText,
+      tokens,
+      parsed.highlightedWordIndices,
+    )
+  }, [notesClozeSentence])
+
+  const notesStudyPreviewPlan = useMemo(() => {
+    if (notesWordCount === 0 || !notesClozeSentence.trim()) {
+      return { enabled: false, tokens: [] }
+    }
+    const previewStub = {
+      id: 'preview_notes',
+      deckId: deck.id,
+      coreTerm: '',
+      questionPrompt: '',
+      idealAnswer: notesRawText,
+      clozeSentence: notesClozeSentence,
+      plausibleDistractors: [],
+      remediationNote: '',
+      cognitiveLevel: 'recall',
+      tags: [],
+      due: 0,
+      stability: 0,
+      difficulty: 0,
+      elapsed_days: 0,
+      scheduled_days: 0,
+      reps: 0,
+      lapses: 0,
+      state: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    } as Concept
+    return buildProgressiveAnswerPlan(previewStub)
+  }, [deck.id, notesClozeSentence, notesRawText, notesWordCount])
+
+  const handleNotesClozeChange = useCallback((output: SingleCardClozeOutput) => {
+    setNotesClozeSentence(output.phrases.length > 0 ? output.clozeSentence : '')
+    setNotesWordCount(
+      typeof output.wordCount === 'number'
+        ? output.wordCount
+        : output.phrases.reduce(
+            (sum, phrase) =>
+              sum + phrase.trim().split(/\s+/).filter(Boolean).length,
+            0,
+          ),
+    )
+    setNotesRawText((prev) =>
+      prev.trim() === output.rawText ? prev : output.rawText,
+    )
+  }, [])
+
+  const handleNotesTextareaChange = (nextValue: string) => {
+    setNotesRawText(nextValue)
+    setNotesClozeSentence('')
+    setNotesWordCount(0)
+  }
+
+  const handleNotesTextareaDragSelect = () => {
+    const el = notesTextareaRef.current
+    if (!el) return
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? 0
+    if (end <= start) return
+    if (!notesRawText.slice(start, end).trim()) return
+
+    const result = applyTextareaRangeToCloze(
+      notesRawText,
+      notesClozeSentence,
+      start,
+      end,
+    )
+    if (!result) return
+
+    try {
+      const collapsePos = Math.min(end, el.value.length)
+      el.setSelectionRange(collapsePos, collapsePos)
+    } catch {
+      // Ignore selection collapse restrictions
+    }
+    window.getSelection?.()?.removeAllRanges()
+
+    setNotesClozeSentence(result.clozeSentence)
+    setNotesWordCount(result.wordCount ?? 0)
+    setIsHighlightingNotes(true)
+  }
+
+  const handleSwitchNotesToEditText = () => {
+    setIsHighlightingNotes(false)
+    requestAnimationFrame(() => {
+      notesTextareaRef.current?.focus()
+    })
+  }
+
+  const handleClearNotesHighlights = () => {
+    if (isHighlightingNotes) {
+      setNotesClearSignal((s) => s + 1)
+    }
+    setNotesClozeSentence('')
+    setNotesWordCount(0)
+  }
+
+  const handleResetNotesDraft = () => {
+    setNotesRawText('')
+    setNotesClozeSentence('')
+    setNotesWordCount(0)
+    setIsHighlightingNotes(false)
+    setNotesEditorKey((k) => k + 1)
+  }
 
   const parsedBulkCards = useMemo(() => parseBulkPasteText(bulkText), [bulkText])
   const initialFormat: CardFormat =
@@ -159,6 +307,29 @@ export function AddCardsWorkspace({
     flashToast(
       `Created ${created.length} ${created.length === 1 ? 'card' : 'cards'} from highlights!`,
     )
+  }
+
+  const handleCreateNotesCards = async () => {
+    if (notesHighlightedPhrases.length === 0 || creatingNotesCards) return
+    setCreatingNotesCards(true)
+    try {
+      const drafts: NewConceptDraft[] = notesHighlightedPhrases.map((item) => ({
+        deckId: deck.id,
+        coreTerm: item.phrase.slice(0, 60),
+        questionPrompt: item.clozeSentence.replace(
+          /\{\{c\d+::([^}]+)\}\}/g,
+          '___',
+        ),
+        idealAnswer: item.phrase,
+        clozeSentence: item.clozeSentence,
+        cardFormat: 'cloze',
+      }))
+      const created = await addConceptsBulk(drafts)
+      handleClearNotesHighlights()
+      handleHighlightCardsCreated(created)
+    } finally {
+      setCreatingNotesCards(false)
+    }
   }
 
   const handleImportedCardsSaved = (created: Concept[]) => {
@@ -271,20 +442,174 @@ export function AddCardsWorkspace({
                 onFormatChange={(fmt) =>
                   onSelectMode?.(cardFormatToTestMode(fmt))
                 }
+                onOpenAiSettings={onOpenAiSettings}
                 onSubmit={handleSaveQuickCard}
               />
             )}
 
             {activeTab === 'highlight' && (
-              <div
-                className="card-stationery"
-                style={{ padding: 'var(--space-6)' }}
-              >
-                <HighlightNoteEditor
-                  mode="notes"
-                  deckId={deck.id}
-                  onCardsCreated={handleHighlightCardsCreated}
-                />
+              <div className="unified-card-box unified-card-box--spacious">
+                <div className="unified-card-section">
+                  <div className="highlighter-header-row">
+                    <div className="highlighter-header-left">
+                      <label
+                        htmlFor="notes-highlight-textarea"
+                        className="unified-card-label"
+                      >
+                        Study Notes
+                      </label>
+                      <span className="highlighter-icon-pill" aria-hidden="true">
+                        <PurinHighlighterIcon size={15} />
+                      </span>
+                      <span
+                        className="highlighter-header-label"
+                        data-active={notesWordCount > 0 ? 'true' : 'false'}
+                      >
+                        {notesWordCount > 0
+                          ? `${notesWordCount} ${
+                              notesWordCount === 1 ? 'word' : 'words'
+                            } blanked`
+                          : 'Drag across words to blank'}
+                      </span>
+                    </div>
+
+                    <div className="highlighter-header-actions">
+                      {!notesRawText.trim() && (
+                        <button
+                          type="button"
+                          className="btn-ghost highlighter-mode-btn"
+                          onClick={() => handleNotesTextareaChange(NOTES_EXAMPLE)}
+                        >
+                          Load Example
+                        </button>
+                      )}
+                      {notesRawText.trim().length > 0 && (
+                        <button
+                          type="button"
+                          className="btn-ghost highlighter-mode-btn"
+                          onClick={() => {
+                            if (isHighlightingNotes) {
+                              handleSwitchNotesToEditText()
+                            } else {
+                              setIsHighlightingNotes(true)
+                            }
+                          }}
+                        >
+                          {isHighlightingNotes ? 'Edit Text' : 'Highlight Words'}
+                        </button>
+                      )}
+                      {notesWordCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn-ghost highlighter-clear-btn"
+                          onClick={handleClearNotesHighlights}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isHighlightingNotes && notesRawText.trim().length > 0 ? (
+                    <HighlightNoteEditor
+                      key={notesEditorKey}
+                      mode="notes"
+                      deckId={deck.id}
+                      externalAnswerHeader
+                      canvasOnly
+                      clearHighlightsSignal={notesClearSignal}
+                      initialText={notesClozeSentence || notesRawText}
+                      onRequestEditText={handleSwitchNotesToEditText}
+                      onClozeChange={handleNotesClozeChange}
+                    />
+                  ) : (
+                    <textarea
+                      ref={notesTextareaRef}
+                      id="notes-highlight-textarea"
+                      className={`unified-card-textarea${
+                        notesRawText.trim().length > 0
+                          ? ' unified-card-textarea--highlighter'
+                          : ''
+                      }`}
+                      style={{ minHeight: '150px' }}
+                      value={notesRawText}
+                      onChange={(e) => handleNotesTextareaChange(e.target.value)}
+                      onMouseUp={handleNotesTextareaDragSelect}
+                      onTouchEnd={handleNotesTextareaDragSelect}
+                      placeholder="Paste or type study notes, then drag across words to turn them into flashcards..."
+                    />
+                  )}
+
+                  {notesWordCount > 0 && notesStudyPreviewPlan.enabled && (
+                    <div
+                      className="study-preview-strip"
+                      aria-label="Study preview"
+                    >
+                      <span className="study-preview-label">Study preview</span>
+                      <div className="study-slot-row study-slot-row--compact">
+                        {notesStudyPreviewPlan.tokens.map((tok) =>
+                          tok.isBlankable ? (
+                            <span
+                              key={tok.id}
+                              className="study-slot-pill study-slot-pill--blank"
+                              aria-label="Blank slot"
+                            >
+                              _
+                            </span>
+                          ) : (
+                            <span key={tok.id} className="study-slot-context">
+                              {tok.text}
+                            </span>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="unified-card-footer">
+                  <div className="unified-card-footer-left">
+                    <span
+                      style={{
+                        fontSize: 'var(--text-xs)',
+                        color: 'var(--ink-secondary)',
+                      }}
+                    >
+                      Each highlighted phrase creates one Fill-the-Blanks card.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-icon--ghost"
+                      disabled={!notesRawText.trim()}
+                      onClick={handleResetNotesDraft}
+                      aria-label="Clear notes draft"
+                      title="Clear notes"
+                    >
+                      <TrashIcon size={16} />
+                    </button>
+                  </div>
+
+                  <div className="unified-card-footer-right">
+                    <button
+                      type="button"
+                      className="btn-pudding unified-card-save-btn"
+                      disabled={
+                        notesHighlightedPhrases.length === 0 ||
+                        creatingNotesCards
+                      }
+                      onClick={() => void handleCreateNotesCards()}
+                    >
+                      <PlusIcon size={17} />
+                      <span>
+                        Create {notesHighlightedPhrases.length}{' '}
+                        {notesHighlightedPhrases.length === 1
+                          ? 'Card'
+                          : 'Cards'}{' '}
+                        from Highlights
+                      </span>
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -407,6 +732,8 @@ export function AddCardsWorkspace({
             {activeTab === 'import' && (
               <FileImportTab
                 deck={deck}
+                aiKeyConfigured={aiKeyConfigured}
+                onOpenAiSettings={onOpenAiSettings}
                 onCardsSaved={handleImportedCardsSaved}
               />
             )}
@@ -561,6 +888,7 @@ export function AddCardsWorkspace({
       {editingConcept && (
         <InlineCardEditorModal
           concept={editingConcept}
+          onOpenAiSettings={onOpenAiSettings}
           onClose={() => setEditingConcept(null)}
         />
       )}

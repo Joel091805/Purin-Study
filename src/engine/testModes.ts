@@ -2217,6 +2217,14 @@ export function filterImageConcepts(concepts: readonly Concept[]): Concept[] {
   )
 }
 
+export function filterOrderConcepts(concepts: readonly Concept[]): Concept[] {
+  return concepts.filter(
+    (c) =>
+      c.cardFormat === 'order' ||
+      (Array.isArray(c.orderedItems) && c.orderedItems.length >= 2),
+  )
+}
+
 /* ==========================================================================
    Phase 6.10 — Gizmo-Style Progressive Word-by-Word Slot Recall Engine
    ========================================================================== */
@@ -2335,17 +2343,118 @@ function appendTargetPieces(
   }
 }
 
+export interface ProgressivePlanOptions {
+  forceFillBlanks?: boolean
+}
+
+function buildAutoFillBlanksTokens(
+  concept: Concept,
+  pieces: readonly RawWordPiece[],
+  nextId: () => string,
+): AnswerSlotToken[] {
+  interface ScoredPiece {
+    pieceIndex: number
+    word: string
+    normalized: string
+    score: number
+  }
+
+  const allAlnum: ScoredPiece[] = []
+  const contentCandidates: ScoredPiece[] = []
+
+  pieces.forEach((piece, pieceIndex) => {
+    if (!piece.hasAlnum) return
+    const word = piece.text
+    const lower = piece.normalized
+    const isStop =
+      STOP_WORDS.has(lower) || PROGRESSIVE_GLUE_WORDS.has(lower)
+    const hasDigit = /\d/.test(word)
+    const hasUpperInside = /[A-Z]/.test(word.slice(1))
+    const startsUpper = /^[A-Z]/.test(word)
+
+    let score = 0
+    if (!isStop) {
+      score += Math.min(word.length, 14) * 2
+      if (hasDigit) score += 10
+      if (hasUpperInside) score += 7
+      if (startsUpper) score += pieceIndex > 0 ? 6 : 3
+      if (word.length < 4 && !hasDigit && !hasUpperInside) score -= 6
+    }
+
+    const entry: ScoredPiece = {
+      pieceIndex,
+      word,
+      normalized: lower,
+      score,
+    }
+    allAlnum.push(entry)
+    if (!isStop) {
+      contentCandidates.push(entry)
+    }
+  })
+
+  const pool = contentCandidates.length > 0 ? contentCandidates : allAlnum
+  if (pool.length === 0) return []
+
+  const alnumCount = allAlnum.length
+  const desiredBlanks =
+    pool.length <= 1
+      ? 1
+      : alnumCount <= 4
+        ? Math.min(pool.length, Math.max(1, Math.floor(alnumCount / 2)))
+        : alnumCount <= 8
+          ? Math.min(pool.length, 3)
+          : alnumCount <= 16
+            ? Math.min(pool.length, 4)
+            : Math.min(pool.length, 5)
+
+  const ranked = [...pool].sort((a, b) => {
+    const scoreDiff = b.score - a.score
+    if (Math.abs(scoreDiff) >= 3) return scoreDiff
+    const ha = hashString(`force_fill::${concept.id}::${a.pieceIndex}`)
+    const hb = hashString(`force_fill::${concept.id}::${b.pieceIndex}`)
+    return ha - hb
+  })
+
+  const chosenIndices = new Set<number>()
+  const chosenWords = new Set<string>()
+  for (const cand of ranked) {
+    if (chosenIndices.size >= desiredBlanks) break
+    if (chosenWords.has(cand.normalized) && pool.length > desiredBlanks) {
+      continue
+    }
+    chosenIndices.add(cand.pieceIndex)
+    chosenWords.add(cand.normalized)
+  }
+
+  // Ensure at least one blankable token
+  if (chosenIndices.size === 0) {
+    chosenIndices.add(ranked[0].pieceIndex)
+  }
+
+  return pieces.map((piece, idx) => ({
+    id: nextId(),
+    text: piece.text,
+    normalized: piece.normalized,
+    isBlankable: piece.hasAlnum && chosenIndices.has(idx),
+  }))
+}
+
 /**
  * Builds a progressive word-by-word answer slot plan for typed active recall:
  * - If `concept.clozeSentence` contains `{{c1::...}}` markers, parses alternating
  *   visible context tokens (`isBlankable: false`) and highlighted target tokens
  *   (`isBlankable: true`, auto-skipping connector glue words in phrases of >= 3 words).
+ * - If `options?.forceFillBlanks` is true (explicit Fill-the-Blanks mode on unhighlighted
+ *   cards), automatically blanks key content words (nouns, proper terms, numbers; skipping
+ *   glue stopwords) across both short and 7+ word answers while leaving context visible.
  * - Otherwise tokenizes `concept.idealAnswer`; enables progressive slots when the
  *   blankable word count is 1..6, and returns `{ enabled: false, tokens: [] }` for
  *   unhighlighted long paragraph answers (> 6 blankable words).
  */
 export function buildProgressiveAnswerPlan(
   concept: Concept,
+  options?: ProgressivePlanOptions,
 ): ProgressiveAnswerPlan {
   let tokenCounter = 0
   const nextId = () => `slot_${tokenCounter++}`
@@ -2391,8 +2500,18 @@ export function buildProgressiveAnswerPlan(
     return { enabled: false, tokens: [] }
   }
 
-  const tokens: AnswerSlotToken[] = []
   const idealPieces = splitChunkIntoPieces(ideal)
+
+  if (options?.forceFillBlanks) {
+    const autoTokens = buildAutoFillBlanksTokens(concept, idealPieces, nextId)
+    const blankableCount = autoTokens.filter((t) => t.isBlankable).length
+    if (blankableCount > 0) {
+      return { enabled: true, tokens: autoTokens }
+    }
+    return { enabled: false, tokens: [] }
+  }
+
+  const tokens: AnswerSlotToken[] = []
   appendTargetPieces(idealPieces, tokens, nextId, true)
 
   const blankableCount = tokens.filter((t) => t.isBlankable).length

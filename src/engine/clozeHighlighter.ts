@@ -3,6 +3,7 @@ export interface HighlightToken {
   wordIndex: number | null
   text: string
   isWord: boolean
+  isNewline: boolean
   start: number
   end: number
 }
@@ -22,8 +23,8 @@ export interface SingleCardClozeOutput {
   wordCount?: number
 }
 
-const WORD_OR_GAP_REGEX =
-  /([\p{L}\p{N}][\p{L}\p{N}'’/-]*)|([^\p{L}\p{N}]+)/gu
+const WORD_NEWLINE_OR_GAP_REGEX =
+  /([\p{L}\p{N}][\p{L}\p{N}'’/-]*)|(\r?\n)|([^\p{L}\p{N}\r\n]+)/gu
 const CLOZE_PARSE_REGEX = /\{\{c\d+::([^}]+)\}\}/g
 
 export function tokenizeHighlightText(text: string): HighlightToken[] {
@@ -31,15 +32,17 @@ export function tokenizeHighlightText(text: string): HighlightToken[] {
   let wordCounter = 0
   let tokenCounter = 0
 
-  for (const match of text.matchAll(WORD_OR_GAP_REGEX)) {
+  for (const match of text.matchAll(WORD_NEWLINE_OR_GAP_REGEX)) {
     const start = match.index ?? 0
     const value = match[0]
     const isWord = Boolean(match[1])
+    const isNewline = Boolean(match[2])
     tokens.push({
       index: tokenCounter++,
       wordIndex: isWord ? wordCounter++ : null,
       text: value,
       isWord,
+      isNewline,
       start,
       end: start + value.length,
     })

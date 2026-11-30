@@ -11,7 +11,12 @@ import {
 } from '../ai'
 import { addConceptsBulk, createId, type NewConceptDraft } from '../db/dexie'
 import type { Concept, Deck, ExtractionLens } from '../db/schema'
-import { filterCleanStudyTags, isExamFormatNoiseTag } from '../engine/testModes'
+import { parseInitialCloze } from '../engine/clozeHighlighter'
+import {
+  filterCleanStudyTags,
+  isBooleanAnswerText,
+  isExamFormatNoiseTag,
+} from '../engine/testModes'
 import type {
   DocumentSection,
   ParsedDocumentResult,
@@ -20,6 +25,7 @@ import type {
 import {
   CheckIcon,
   CloseIcon,
+  PurinHighlighterIcon,
   PurinSticker,
   QaModeIcon,
   ResetIcon,
@@ -28,7 +34,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from '../assets/purin'
-import { AiSettingsModal } from './AiSettingsModal'
+import { HighlightNoteEditor } from './HighlightNoteEditor'
 
 type ImportMode = 'verbatim' | 'ai'
 
@@ -65,7 +71,32 @@ interface SectionTaskState {
 
 interface FileImportTabProps {
   deck: Deck
+  aiKeyConfigured?: boolean
+  onOpenAiSettings?: () => void
   onCardsSaved: (created: Concept[]) => void
+}
+
+const CLOZE_MARKER_RE = /\{\{c\d+::([^}]+)\}\}/g
+
+function getStagedBlankInfo(card: StagedCard): {
+  initialText: string
+  wordCount: number
+} {
+  const ideal = card.idealAnswer.trim()
+  const cloze = card.clozeSentence.trim()
+  if (cloze && CLOZE_MARKER_RE.test(cloze)) {
+    CLOZE_MARKER_RE.lastIndex = 0
+    const stripped = cloze.replace(CLOZE_MARKER_RE, '$1').trim()
+    if (!ideal || stripped === ideal) {
+      const parsed = parseInitialCloze(cloze)
+      return {
+        initialText: cloze,
+        wordCount: parsed.highlightedWordIndices.size,
+      }
+    }
+  }
+  CLOZE_MARKER_RE.lastIndex = 0
+  return { initialText: card.idealAnswer, wordCount: 0 }
 }
 
 const GENERIC_SECTION_LABEL_RE =
@@ -133,7 +164,12 @@ function buildQueuedTasks(
   }))
 }
 
-export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
+export function FileImportTab({
+  deck,
+  aiKeyConfigured,
+  onOpenAiSettings,
+  onCardsSaved,
+}: FileImportTabProps) {
   const [importMode, setImportMode] = useState<ImportMode>('verbatim')
   const [lens, setLens] = useState<ExtractionLens>('exam_prep')
   const [isDragging, setIsDragging] = useState(false)
@@ -144,13 +180,14 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
   const [tasks, setTasks] = useState<SectionTaskState[]>([])
   const [stagedCards, setStagedCards] = useState<StagedCard[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [blankingId, setBlankingId] = useState<string | null>(null)
+  const [blankClearSignal, setBlankClearSignal] = useState(0)
   const [extracting, setExtracting] = useState(false)
   const [partStartedAt, setPartStartedAt] = useState<number | null>(null)
   const [nowTs, setNowTs] = useState<number>(() => Date.now())
   const [savingAll, setSavingAll] = useState(false)
   const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null)
-  const [keyConfigured, setKeyConfigured] = useState<boolean>(() => hasApiKey())
-  const [aiModalOpen, setAiModalOpen] = useState(false)
+  const keyConfigured = aiKeyConfigured ?? hasApiKey()
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -193,6 +230,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     setParsingFile(true)
     setStagedCards([])
     setEditingId(null)
+    setBlankingId(null)
     setTasks([])
     setVerbatimMatchCount(0)
 
@@ -235,6 +273,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     abortRef.current?.abort()
     setImportMode(nextMode)
     setEditingId(null)
+    setBlankingId(null)
     setRateLimitNotice(null)
     setParseError(null)
 
@@ -291,7 +330,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
   const handleStartExtraction = async () => {
     if (!parsedDoc || extracting) return
     if (!hasApiKey()) {
-      setAiModalOpen(true)
+      onOpenAiSettings?.()
       return
     }
 
@@ -305,6 +344,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     setParseError(null)
     setStagedCards([])
     setEditingId(null)
+    setBlankingId(null)
 
     try {
       const parsers = await loadParsersModule()
@@ -411,7 +451,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     const failed = tasks.filter((t) => t.status === 'error')
     if (failed.length === 0) return
     if (!hasApiKey()) {
-      setAiModalOpen(true)
+      onOpenAiSettings?.()
       return
     }
 
@@ -513,20 +553,33 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     patch: Partial<
       Pick<
         StagedCard,
-        'questionPrompt' | 'idealAnswer' | 'remediationNote' | 'isTrueAnswer'
+        | 'questionPrompt'
+        | 'idealAnswer'
+        | 'clozeSentence'
+        | 'remediationNote'
+        | 'isTrueAnswer'
       >
     >,
   ) => {
-    setStagedCards((prev) =>
-      prev.map((card) =>
-        card.stagingId === stagingId ? { ...card, ...patch } : card,
-      ),
-    )
+    setStagedCards((prev) => {
+      let changed = false
+      const next = prev.map((card) => {
+        if (card.stagingId !== stagingId) return card
+        const hasDiff = (
+          Object.keys(patch) as Array<keyof typeof patch>
+        ).some((key) => card[key] !== patch[key])
+        if (!hasDiff) return card
+        changed = true
+        return { ...card, ...patch }
+      })
+      return changed ? next : prev
+    })
   }
 
   const handleRemoveStagedCard = (stagingId: string) => {
     setStagedCards((prev) => prev.filter((c) => c.stagingId !== stagingId))
     if (editingId === stagingId) setEditingId(null)
+    if (blankingId === stagingId) setBlankingId(null)
   }
 
   const handleSaveApprovedCards = async () => {
@@ -551,6 +604,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
       onCardsSaved(created)
       setStagedCards([])
       setEditingId(null)
+      setBlankingId(null)
     } finally {
       setSavingAll(false)
     }
@@ -563,6 +617,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
     setTasks([])
     setStagedCards([])
     setEditingId(null)
+    setBlankingId(null)
     setParseError(null)
     setRateLimitNotice(null)
     setExtracting(false)
@@ -654,7 +709,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
           type="button"
           className="ai-key-pill"
           data-connected={keyConfigured ? 'true' : 'false'}
-          onClick={() => setAiModalOpen(true)}
+          onClick={() => onOpenAiSettings?.()}
         >
           <SparklesIcon size={14} />
           <span>AI Key</span>
@@ -832,7 +887,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
               fontSize: 'var(--text-xs)',
               flexShrink: 0,
             }}
-            onClick={() => setAiModalOpen(true)}
+            onClick={() => onOpenAiSettings?.()}
           >
             <span>Add AI Key</span>
           </button>
@@ -1289,6 +1344,12 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
             {stagedCards.map((card) => {
               const isEditing = editingId === card.stagingId
               const isTrueFalse = card.cardFormat === 'true_false'
+              const isBooleanCard =
+                isTrueFalse || isBooleanAnswerText(card.idealAnswer)
+              const isBlanking = !isBooleanCard && blankingId === card.stagingId
+              const blankInfo = !isBooleanCard
+                ? getStagedBlankInfo(card)
+                : { initialText: card.idealAnswer, wordCount: 0 }
               return (
                 <article
                   key={card.stagingId}
@@ -1338,20 +1399,61 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                             : card.cognitiveLevel}
                         </span>
                       )}
+                      {!isBooleanCard && blankInfo.wordCount > 0 && (
+                        <span
+                          className="pill-cloze"
+                          style={{
+                            padding: '1px 8px',
+                            fontSize: '0.68rem',
+                            margin: 0,
+                          }}
+                        >
+                          {blankInfo.wordCount}{' '}
+                          {blankInfo.wordCount === 1 ? 'blank' : 'blanks'}
+                        </span>
+                      )}
                     </div>
 
-                    <div style={{ display: 'flex', gap: '4px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {!isBooleanCard && card.idealAnswer.trim().length > 0 && (
+                        <button
+                          type="button"
+                          className="btn-ghost staging-blank-btn"
+                          data-active={isBlanking ? 'true' : 'false'}
+                          onClick={() => {
+                            if (isBlanking) {
+                              setBlankingId(null)
+                            } else {
+                              if (isEditing) setEditingId(null)
+                              setBlankingId(card.stagingId)
+                            }
+                          }}
+                        >
+                          <PurinHighlighterIcon size={13} />
+                          <span>{isBlanking ? 'Done' : 'Blank Words'}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn-icon--ghost"
                         style={{ width: '30px', height: '30px', minWidth: '30px' }}
                         aria-label={isEditing ? 'Done editing card' : 'Edit staged card'}
                         title={isEditing ? 'Done editing' : 'Edit staged card'}
-                        onClick={() =>
+                        onClick={() => {
+                          if (!isEditing && blankingId === card.stagingId) {
+                            setBlankingId(null)
+                          }
                           setEditingId((prev) =>
                             prev === card.stagingId ? null : card.stagingId,
                           )
-                        }
+                        }}
                       >
                         {isEditing ? <CheckIcon size={14} /> : <StudioIcon size={14} />}
                       </button>
@@ -1432,6 +1534,7 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                           onChange={(e) =>
                             handleUpdateStagedCard(card.stagingId, {
                               idealAnswer: e.target.value,
+                              clozeSentence: '',
                             })
                           }
                           aria-label="Answer"
@@ -1463,16 +1566,65 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
                       >
                         {card.questionPrompt}
                       </div>
-                      <div
-                        style={{
-                          marginTop: '4px',
-                          fontSize: 'var(--text-xs)',
-                          color: 'var(--ink-secondary)',
-                          lineHeight: 'var(--leading-snug)',
-                        }}
-                      >
-                        {card.idealAnswer}
-                      </div>
+                      {isBlanking ? (
+                        <div className="staging-blank-editor">
+                          <div className="staging-blank-meta">
+                            <span
+                              className="highlighter-header-label"
+                              data-active={
+                                blankInfo.wordCount > 0 ? 'true' : 'false'
+                              }
+                            >
+                              {blankInfo.wordCount > 0
+                                ? `${blankInfo.wordCount} ${
+                                    blankInfo.wordCount === 1 ? 'slot' : 'slots'
+                                  } blanked`
+                                : 'Drag or tap words to blank'}
+                            </span>
+                            {blankInfo.wordCount > 0 && (
+                              <button
+                                type="button"
+                                className="btn-ghost highlighter-clear-btn"
+                                onClick={() => {
+                                  setBlankClearSignal((s) => s + 1)
+                                  handleUpdateStagedCard(card.stagingId, {
+                                    clozeSentence: '',
+                                  })
+                                }}
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <HighlightNoteEditor
+                            key={`staging_blank_${card.stagingId}`}
+                            mode="answer"
+                            externalAnswerHeader
+                            canvasOnly
+                            clearHighlightsSignal={blankClearSignal}
+                            initialText={blankInfo.initialText}
+                            onClozeChange={(output) =>
+                              handleUpdateStagedCard(card.stagingId, {
+                                clozeSentence:
+                                  output.phrases.length > 0
+                                    ? output.clozeSentence
+                                    : '',
+                              })
+                            }
+                          />
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            marginTop: '4px',
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--ink-secondary)',
+                            lineHeight: 'var(--leading-snug)',
+                          }}
+                        >
+                          {card.idealAnswer}
+                        </div>
+                      )}
                       {card.remediationNote && (
                         <div
                           style={{
@@ -1492,13 +1644,6 @@ export function FileImportTab({ deck, onCardsSaved }: FileImportTabProps) {
             })}
           </div>
         </div>
-      )}
-
-      {aiModalOpen && (
-        <AiSettingsModal
-          onClose={() => setAiModalOpen(false)}
-          onKeyStatusChange={(present) => setKeyConfigured(present)}
-        />
       )}
     </div>
   )

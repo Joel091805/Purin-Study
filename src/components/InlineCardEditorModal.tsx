@@ -9,11 +9,13 @@ import {
 
 interface InlineCardEditorModalProps {
   concept: Concept
+  onOpenAiSettings?: () => void
   onClose: () => void
 }
 
 export function InlineCardEditorModal({
   concept,
+  onOpenAiSettings,
   onClose,
 }: InlineCardEditorModalProps) {
   useEffect(() => {
@@ -89,6 +91,7 @@ export function InlineCardEditorModal({
             initialConcept={concept}
             submitLabel="Save Changes"
             submitIcon="check"
+            onOpenAiSettings={onOpenAiSettings}
             onCancel={onClose}
             onSubmit={handleSave}
           />

@@ -590,6 +590,11 @@ function App() {
             type="button"
             className="sidebar-nav-item"
             disabled={totalDue === 0}
+            title={
+              totalDue === 0
+                ? 'All caught up! No cards due right now.'
+                : `Review ${totalDue} due ${totalDue === 1 ? 'card' : 'cards'}`
+            }
             onClick={() => handleRequestDailyReview()}
           >
             <span className="sidebar-nav-item-label">
@@ -804,6 +809,8 @@ function App() {
                 initialTestMode={
                   deckTestModes[selectedDeck.id] ?? DEFAULT_TEST_MODE
                 }
+                aiKeyConfigured={aiKeySaved}
+                onOpenAiSettings={() => setSettingsDrawerTab('ai')}
                 onSelectMode={(mode) =>
                   setDeckTestModes((prev) => ({
                     ...prev,

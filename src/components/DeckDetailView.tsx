@@ -18,6 +18,7 @@ import {
   DEFAULT_TEST_MODE,
   filterCleanStudyTags,
   filterImageConcepts,
+  filterOrderConcepts,
   getTestModeMeta,
   isBooleanConcept,
   isExamFormatNoiseTag,
@@ -281,11 +282,13 @@ export function DeckDetailView({
       masteredCount,
       masteryPct,
       imageCount: filterImageConcepts(concepts).length,
+      orderCount: filterOrderConcepts(concepts).length,
     }
   }, [concepts, nowMs])
 
   const effectiveSelectedMode: TestMode =
-    selectedMode === 'image_question' && stats.imageCount === 0
+    (selectedMode === 'image_question' && stats.imageCount === 0) ||
+    (selectedMode === 'order_items' && stats.orderCount === 0)
       ? DEFAULT_TEST_MODE
       : selectedMode
   const activeModeMeta = getTestModeMeta(effectiveSelectedMode)
@@ -984,7 +987,8 @@ export function DeckDetailView({
                   <div className="mode-switcher-list">
                     {TEST_MODES.map((mode) => {
                       const isDisabled =
-                        mode.id === 'image_question' && stats.imageCount === 0
+                        (mode.id === 'image_question' && stats.imageCount === 0) ||
+                        (mode.id === 'order_items' && stats.orderCount === 0)
                       const isSelected = effectiveSelectedMode === mode.id
                       return (
                         <button
@@ -1042,6 +1046,17 @@ export function DeckDetailView({
                                     {stats.imageCount} img
                                   </span>
                                 )}
+                                {mode.id === 'order_items' && stats.orderCount > 0 && (
+                                  <span
+                                    className="pill-caramel"
+                                    style={{
+                                      padding: '1px 7px',
+                                      fontSize: '0.68rem',
+                                    }}
+                                  >
+                                    {stats.orderCount} seq
+                                  </span>
+                                )}
                               </span>
                               <span
                                 style={{
@@ -1051,7 +1066,9 @@ export function DeckDetailView({
                                   opacity: isSelected ? 0.9 : 0.72,
                                 }}
                               >
-                                {mode.description}
+                                {mode.id === 'order_items' && stats.orderCount === 0
+                                  ? 'No sequence cards'
+                                  : mode.description}
                               </span>
                             </span>
                           </span>
@@ -1360,6 +1377,7 @@ export function DeckDetailView({
                   submitIcon="plus"
                   resetAfterSubmit
                   onDraftChange={handleQuickCardDraftChange}
+                  onOpenAiSettings={onOpenAiSettings}
                   onSubmit={handleSaveInlineQuickCard}
                 />
               </div>
@@ -1537,6 +1555,7 @@ export function DeckDetailView({
       {editingConcept && (
         <InlineCardEditorModal
           concept={editingConcept}
+          onOpenAiSettings={onOpenAiSettings}
           onClose={() => setEditingConcept(null)}
         />
       )}

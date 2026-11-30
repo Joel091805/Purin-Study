@@ -103,9 +103,9 @@ export function HighlightNoteEditor({
     }
   }, [clearHighlightsSignal])
 
-  // Notify parent in single_card / answer mode
+  // Notify parent whenever highlights or text change
   useEffect(() => {
-    if ((mode !== 'single_card' && mode !== 'answer') || !onClozeChange) return
+    if (!onClozeChange) return
     onClozeChange({
       rawText: rawText.trim(),
       clozeSentence: combinedSingleCloze,
@@ -116,7 +116,6 @@ export function HighlightNoteEditor({
     combinedSingleCloze,
     highlightedPhrases,
     highlightedWords.size,
-    mode,
     onClozeChange,
     rawText,
   ])
@@ -225,7 +224,9 @@ export function HighlightNoteEditor({
 
   const isTokenBridgedHighlight = (tokenIdx: number): boolean => {
     const tok = tokens[tokenIdx]
-    if (!tok || tok.isWord || !canBridgeHighlightTokens(tok.text)) return false
+    if (!tok || tok.isWord || tok.isNewline || !canBridgeHighlightTokens(tok.text)) {
+      return false
+    }
     const prev = tokens[tokenIdx - 1]
     const next = tokens[tokenIdx + 1]
     return Boolean(
@@ -334,7 +335,7 @@ export function HighlightNoteEditor({
             gap: 'var(--space-2)',
           }}
         >
-          {!(mode === 'answer' && externalAnswerHeader) && (
+          {!externalAnswerHeader && (
             <div
               style={{
                 display: 'flex',
@@ -378,6 +379,10 @@ export function HighlightNoteEditor({
             }
           >
             {tokens.map((tok, idx) => {
+              if (tok.isNewline) {
+                return <br key={tok.index} />
+              }
+
               if (!tok.isWord || tok.wordIndex === null) {
                 const bridged = isTokenBridgedHighlight(idx)
                 return (
@@ -400,7 +405,11 @@ export function HighlightNoteEditor({
                   tabIndex={0}
                   data-token-idx={wordIdx}
                   aria-pressed={isHighlighted}
-                  className="highlight-word highlight-token"
+                  className={`highlight-word highlight-token${
+                    isHighlighted
+                      ? ' highlight-word--active highlight-token--highlighted'
+                      : ''
+                  }`}
                   data-highlighted={isHighlighted ? 'true' : 'false'}
                   onPointerDown={(e) => handleWordPointerDown(e, wordIdx)}
                   onClick={() => handleWordClick(wordIdx)}
@@ -422,9 +431,8 @@ export function HighlightNoteEditor({
             })}
           </div>
 
-          {/* Highlighted Phrases Pills (hidden in external-header answer mode where Study Preview renders) */}
-          {highlightedPhrases.length > 0 &&
-            !(mode === 'answer' && externalAnswerHeader) && (
+          {/* Highlighted Phrases Pills (hidden when parent provides external header & live preview) */}
+          {highlightedPhrases.length > 0 && !externalAnswerHeader && (
             <div
               style={{
                 display: 'flex',
@@ -443,8 +451,8 @@ export function HighlightNoteEditor({
         </div>
       )}
 
-      {/* Notes Mode: Live Preview + Create X Cards CTA */}
-      {mode === 'notes' && (
+      {/* Notes Mode: Live Preview + Create X Cards CTA (standalone only, hidden in canvasOnly mode) */}
+      {mode === 'notes' && !canvasOnly && (
         <div
           style={{
             display: 'flex',
