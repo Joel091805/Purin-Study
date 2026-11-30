@@ -274,7 +274,10 @@
 }
 
 /* ==========================================================================
-   Phase 6.1 — Cold-Launch Pompompurin Intro Splash (~2.2s Choreography)
+   Phase 6.20 — 5.0s Wordless Cold-Launch Tactile Stationery Intro
+   Act I   (0.0s – 1.1s): Desk illumination & 136px pudding stamp drop + ripples
+   Act II  (1.1s – 3.7s): Cozy sway, happy bounce + 3 ✦ sparkles, golden shimmer
+   Act III (3.7s – 5.0s): Caramel-custard horizon ribbon draw + notebook page lift
    ========================================================================== */
 .purin-intro-splash {
   position: fixed;
@@ -286,53 +289,236 @@
   justify-content: center;
   padding: var(--space-6);
   background-color: var(--bg-canvas);
-  background-image:
-    radial-gradient(circle, var(--dot-grid-color) 1.25px, transparent 1.25px);
-  background-size: 24px 24px;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   overflow: hidden;
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate3d(0, 0, 0);
+  box-shadow: 0 14px 36px rgba(92, 58, 33, 0.14);
   transition:
-    opacity 450ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 600ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 600ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform, opacity;
 }
 
-.purin-intro-splash[data-phase="curtain"] {
-  opacity: 0;
-  transform: translateY(-18px) scale(1.025);
+.purin-intro-splash[data-phase="lift"] {
+  transform: translate3d(0, -100%, 0);
+  opacity: 0.92;
   pointer-events: none;
 }
 
 .purin-intro-splash[data-phase="skipping"] {
+  transform: translate3d(0, -100%, 0);
   opacity: 0;
-  transform: scale(1.015);
-  transition-duration: 180ms;
+  transition:
+    transform 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 450ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
 
-.purin-intro-glow {
+/* Act I (0.0s - 0.45s): Warm 24px stationery dot-grid expands from center */
+@keyframes purin-intro-dotgrid-reveal {
+  0% {
+    opacity: 0;
+    clip-path: circle(0% at 50% 50%);
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    clip-path: circle(90% at 50% 50%);
+    transform: scale(1);
+  }
+}
+
+.purin-intro-dotgrid {
   position: absolute;
-  width: min(440px, 86vw);
-  height: min(440px, 86vw);
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, var(--dot-grid-color) 1.25px, transparent 1.25px),
+    var(--canvas-vignette);
+  background-size: 24px 24px, 100% 100%;
+  background-position: 0 0, center;
+  animation: purin-intro-dotgrid-reveal 450ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+/* Ambient index-card corner registration ticks */
+@keyframes purin-intro-corner-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0.38;
+    transform: scale(1);
+  }
+}
+
+.purin-intro-corners {
+  position: absolute;
+  inset: clamp(18px, 4vw, 34px);
+  pointer-events: none;
+}
+
+.purin-intro-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: var(--border-caramel);
+  border-style: solid;
+  border-width: 0;
+  border-radius: 3px;
+  animation: purin-intro-corner-in 420ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.purin-intro-corner--tl {
+  top: 0;
+  left: 0;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+
+.purin-intro-corner--tr {
+  top: 0;
+  right: 0;
+  border-top-width: 2px;
+  border-right-width: 2px;
+}
+
+.purin-intro-corner--bl {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+}
+
+.purin-intro-corner--br {
+  bottom: 0;
+  right: 0;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+}
+
+/* Faint drifting cream / custard dust motes */
+@keyframes purin-intro-mote-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.7);
+  }
+  20% {
+    opacity: 0.55;
+  }
+  75% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(10px, -22px, 0) scale(1.1);
+  }
+}
+
+.purin-intro-motes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.purin-intro-mote {
+  position: absolute;
+  border-radius: 50%;
+  background-color: var(--purin-gold);
+  opacity: 0;
+}
+
+.purin-intro-mote--1 {
+  width: 6px;
+  height: 6px;
+  top: 32%;
+  left: 24%;
+  animation: purin-intro-mote-drift 4.2s ease-in-out 120ms both;
+}
+
+.purin-intro-mote--2 {
+  width: 5px;
+  height: 5px;
+  top: 26%;
+  right: 26%;
+  background-color: var(--caramel-border);
+  animation: purin-intro-mote-drift 4.4s ease-in-out 260ms both;
+}
+
+.purin-intro-mote--3 {
+  width: 7px;
+  height: 7px;
+  bottom: 30%;
+  left: 28%;
+  animation: purin-intro-mote-drift 4.0s ease-in-out 340ms both;
+}
+
+.purin-intro-mote--4 {
+  width: 4px;
+  height: 4px;
+  bottom: 28%;
+  right: 24%;
+  background-color: #E88D67;
+  animation: purin-intro-mote-drift 4.3s ease-in-out 180ms both;
+}
+
+.purin-intro-mote--5 {
+  width: 5px;
+  height: 5px;
+  top: 56%;
+  left: 18%;
+  animation: purin-intro-mote-drift 3.9s ease-in-out 420ms both;
+}
+
+/* Warm golden spotlight halo breathing behind emblem */
+@keyframes purin-intro-halo-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes purin-intro-halo-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+.purin-intro-halo {
+  position: absolute;
+  width: min(420px, 84vw);
+  height: min(420px, 84vw);
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(246, 196, 69, 0.24) 0%,
-    rgba(246, 196, 69, 0.08) 48%,
+    rgba(246, 196, 69, 0.28) 0%,
+    rgba(246, 196, 69, 0.1) 46%,
     transparent 72%
   );
   pointer-events: none;
-  animation: purin-intro-glow-in 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation:
+    purin-intro-halo-in 550ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both,
+    purin-intro-halo-breathe 1800ms ease-in-out 1100ms 2;
 }
 
-[data-theme="dark"] .purin-intro-glow {
+[data-theme="dark"] .purin-intro-halo {
   background: radial-gradient(
     circle,
-    rgba(246, 196, 69, 0.16) 0%,
-    rgba(123, 75, 42, 0.12) 48%,
+    rgba(246, 196, 69, 0.22) 0%,
+    rgba(232, 141, 103, 0.1) 44%,
     transparent 74%
   );
 }
@@ -343,82 +529,68 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
+  justify-content: center;
 }
 
-.purin-intro-pudding {
-  position: absolute;
-  top: -12px;
-  right: -34px;
-  pointer-events: none;
-  animation:
-    purin-intro-pudding-in 580ms var(--ease-pudding) 80ms both,
-    purin-intro-pudding-float 2200ms ease-in-out 660ms infinite;
-}
-
-.purin-intro-mascot-wrap {
+.purin-intro-crest-anchor {
   position: relative;
-  line-height: 0;
+  width: 136px;
+  height: 136px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.purin-intro-svg {
-  display: block;
-  overflow: visible;
-}
-
-/* Stage 1 (0ms-650ms): Face bounces in with spring squash-and-stretch */
-@keyframes purin-intro-glow-in {
+/* Act I: Two concentric Custard Gold (#F6C445) wax-seal ripple rings */
+@keyframes purin-intro-ripple-out {
   0% {
     opacity: 0;
-    transform: scale(0.75);
+    transform: scale(0.86);
+  }
+  18% {
+    opacity: 0.78;
   }
   100% {
-    opacity: 1;
-    transform: scale(1);
+    opacity: 0;
+    transform: scale(2.35);
   }
 }
 
-@keyframes purin-intro-pudding-in {
+.purin-intro-ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.5px solid #F6C445;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.purin-intro-ripple--1 {
+  animation: purin-intro-ripple-out 900ms cubic-bezier(0.22, 1, 0.36, 1) 760ms both;
+}
+
+.purin-intro-ripple--2 {
+  border-width: 2px;
+  animation: purin-intro-ripple-out 960ms cubic-bezier(0.22, 1, 0.36, 1) 920ms both;
+}
+
+/* Act I (0.45s - 1.1s): Pudding stamp drop with landing squash-and-stretch */
+@keyframes purin-intro-crest-drop {
   0% {
     opacity: 0;
-    transform: translateY(18px) scale(0.6) rotate(-14deg);
-  }
-  70% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1.06) rotate(5deg);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1) rotate(3deg);
-  }
-}
-
-@keyframes purin-intro-pudding-float {
-  0%,
-  100% {
-    transform: translateY(0) rotate(3deg);
-  }
-  50% {
-    transform: translateY(-7px) rotate(-3deg);
-  }
-}
-
-@keyframes purin-intro-face-in {
-  0% {
-    opacity: 0;
-    transform: translateY(44px) scale(0.62, 0.72);
+    transform: translateY(-56px) scale(0.76, 0.88);
   }
   42% {
     opacity: 1;
-    transform: translateY(-10px) scale(0.94, 1.09);
+    transform: translateY(4px) scale(0.96, 1.06);
   }
-  68% {
+  62% {
     opacity: 1;
-    transform: translateY(4px) scale(1.08, 0.92);
+    transform: translateY(2px) scale(1.08, 0.92);
   }
-  86% {
+  82% {
     opacity: 1;
-    transform: translateY(-2px) scale(0.98, 1.02);
+    transform: translateY(-3px) scale(0.98, 1.03);
   }
   100% {
     opacity: 1;
@@ -426,80 +598,101 @@
   }
 }
 
-.purin-intro-face-group {
-  transform-origin: 90px 136px;
-  animation: purin-intro-face-in 650ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+.purin-intro-crest-drop {
+  transform-origin: 50% 85%;
+  animation: purin-intro-crest-drop 650ms cubic-bezier(0.34, 1.56, 0.64, 1) 450ms both;
 }
 
-/* Stage 2 (650ms-1200ms): Beret drops cleanly + happy ear wiggle + golden sparkles */
-@keyframes purin-intro-beret-drop {
+/* Act II (1.1s - 3.7s): Cozy sway -> Happy pudding bounce -> Satisfied micro-settle */
+@keyframes purin-intro-crest-act2 {
   0% {
-    opacity: 0;
-    transform: translateY(-54px) rotate(-14deg) scale(0.92);
+    transform: translateY(0) rotate(0deg) scale(1, 1);
   }
-  48% {
-    opacity: 1;
-    transform: translateY(4px) rotate(5deg) scale(1.07, 0.9);
+  14% {
+    transform: translateY(0) rotate(-2deg) scale(1, 1);
   }
-  74% {
-    opacity: 1;
-    transform: translateY(-4px) rotate(-3deg) scale(0.98, 1.03);
+  29% {
+    transform: translateY(0) rotate(2deg) scale(1, 1);
+  }
+  42% {
+    transform: translateY(0) rotate(0deg) scale(1, 1);
+  }
+  49% {
+    transform: translateY(3px) rotate(-1deg) scale(1.06, 0.93);
+  }
+  59% {
+    transform: translateY(-9px) rotate(2deg) scale(0.96, 1.06);
+  }
+  69% {
+    transform: translateY(2px) rotate(-0.8deg) scale(1.04, 0.96);
+  }
+  77% {
+    transform: translateY(0) rotate(0deg) scale(1, 1);
+  }
+  88% {
+    transform: translateY(-2px) rotate(0deg) scale(1.015, 0.99);
   }
   100% {
-    opacity: 1;
     transform: translateY(0) rotate(0deg) scale(1, 1);
   }
 }
 
-.purin-intro-beret-group {
-  transform-origin: 90px 51px;
-  animation: purin-intro-beret-drop 520ms cubic-bezier(0.22, 1, 0.36, 1) 650ms both;
+.purin-intro-crest-motion {
+  transform-origin: 50% 80%;
+  animation: purin-intro-crest-act2 2600ms ease-in-out 1100ms both;
 }
 
-@keyframes purin-intro-ear-wiggle-l {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  30% {
-    transform: rotate(18deg);
-  }
-  65% {
-    transform: rotate(-7deg);
-  }
+.purin-intro-crest-shell {
+  position: relative;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: var(--shadow-hard-md);
 }
 
-@keyframes purin-intro-ear-wiggle-r {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  30% {
-    transform: rotate(-18deg);
-  }
-  65% {
-    transform: rotate(7deg);
-  }
-}
-
-.purin-intro-ear-left {
-  transform-origin: 48px 80px;
-  animation: purin-intro-ear-wiggle-l 460ms var(--ease-pudding) 760ms both;
-}
-
-.purin-intro-ear-right {
-  transform-origin: 132px 80px;
-  animation: purin-intro-ear-wiggle-r 460ms var(--ease-pudding) 760ms both;
-}
-
-@keyframes purin-intro-sparkle-pop {
+/* Act II (3.1s - 3.7s): Soft golden shimmer across emblem */
+@keyframes purin-intro-shimmer-sweep {
   0% {
     opacity: 0;
-    transform: scale(0.25) rotate(-25deg);
+    transform: translateX(-140%) rotate(22deg);
   }
-  58% {
+  20% {
+    opacity: 0.72;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(150%) rotate(22deg);
+  }
+}
+
+.purin-intro-crest-shimmer {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(
+    90deg,
+    transparent 20%,
+    rgba(255, 253, 247, 0.68) 48%,
+    rgba(246, 196, 69, 0.45) 58%,
+    transparent 82%
+  );
+  pointer-events: none;
+  opacity: 0;
+  animation: purin-intro-shimmer-sweep 650ms cubic-bezier(0.22, 1, 0.36, 1) 3100ms both;
+}
+
+/* Act II (2.2s - 3.1s): Three sequential 4-point sparkles around upper-right rim */
+@keyframes purin-intro-sparkle-star-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(-24deg);
+  }
+  62% {
     opacity: 1;
-    transform: scale(1.18) rotate(8deg);
+    transform: scale(1.15) rotate(8deg);
   }
   100% {
     opacity: 1;
@@ -507,76 +700,85 @@
   }
 }
 
-.purin-intro-sparkle {
-  transform-box: fill-box;
-  transform-origin: center;
+.purin-intro-sparkle-star {
+  position: absolute;
+  pointer-events: none;
   opacity: 0;
+  transform-origin: center;
 }
 
-.purin-intro-sparkle--1 {
-  animation: purin-intro-sparkle-pop 400ms var(--ease-pudding) 760ms both;
+.purin-intro-sparkle-star--1 {
+  top: -10px;
+  right: -4px;
+  animation: purin-intro-sparkle-star-pop 460ms cubic-bezier(0.34, 1.56, 0.64, 1) 2250ms both;
 }
 
-.purin-intro-sparkle--2 {
-  animation: purin-intro-sparkle-pop 400ms var(--ease-pudding) 840ms both;
+.purin-intro-sparkle-star--2 {
+  top: 14px;
+  right: -22px;
+  animation: purin-intro-sparkle-star-pop 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 2460ms both;
 }
 
-.purin-intro-sparkle--3 {
-  animation: purin-intro-sparkle-pop 380ms var(--ease-pudding) 910ms both;
+.purin-intro-sparkle-star--3 {
+  top: -22px;
+  right: 22px;
+  animation: purin-intro-sparkle-star-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 2670ms both;
 }
 
-.purin-intro-sparkle--4 {
-  animation: purin-intro-sparkle-pop 380ms var(--ease-pudding) 960ms both;
+/* Act III (3.7s - 4.4s): Tactile caramel-and-custard ribbon rule */
+@keyframes purin-intro-ribbon-draw {
+  0% {
+    width: 0;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    width: 120px;
+    opacity: 1;
+  }
 }
 
-/* Stage 3 (1100ms-1650ms): Display wordmark reveals cleanly beneath Purin */
-@keyframes purin-intro-wordmark-in {
+.purin-intro-ribbon-slot {
+  height: 3px;
+  margin-top: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.purin-intro-ribbon {
+  display: block;
+  width: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--accent-chestnut) 0%,
+    #F6C445 50%,
+    var(--accent-chestnut) 100%
+  );
+  animation: purin-intro-ribbon-draw 700ms cubic-bezier(0.22, 1, 0.36, 1) 3700ms both;
+}
+
+[data-theme="dark"] .purin-intro-ribbon {
+  background: linear-gradient(
+    90deg,
+    var(--border-ink-color) 0%,
+    #F6C445 50%,
+    var(--border-ink-color) 100%
+  );
+}
+
+/* Reduced-motion calm 1.2s crest dissolve */
+@keyframes purin-intro-calm-fade-in {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
-}
-
-.purin-intro-wordmark {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  text-align: center;
-  animation: purin-intro-wordmark-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 1100ms both;
-}
-
-.purin-intro-title {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: clamp(1.9rem, 6vw, 2.5rem);
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  color: var(--ink-primary);
-}
-
-.purin-intro-sub {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: var(--text-sm);
-  color: var(--ink-secondary);
-}
-
-.purin-intro-skip-hint {
-  position: absolute;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  opacity: 0.78;
-  white-space: nowrap;
 }
 
 /* ==========================================================================
@@ -710,16 +912,16 @@
 @keyframes purin-sticker-megaphone {
   0%,
   100% {
-    transform: translateY(0) rotate(-4deg);
+    transform: translateY(0) rotate(-3deg);
   }
   50% {
-    transform: translateY(-2px) rotate(5deg);
+    transform: translateY(-1px) rotate(3deg);
   }
 }
 
 .anim-sticker-megaphone {
-  transform-origin: 50% 85%;
-  animation: purin-sticker-megaphone 1.6s ease-in-out infinite;
+  transform-origin: 50% 96%;
+  animation: purin-sticker-megaphone 1.8s ease-in-out infinite;
 }
 
 @keyframes purin-sticker-relax {
@@ -814,30 +1016,7 @@
   }
 }
 
-@keyframes purin-intro-sticker-enter {
-  0% {
-    opacity: 0;
-    transform: translateY(34px) scale(0.68, 0.78);
-  }
-  48% {
-    opacity: 1;
-    transform: translateY(-8px) scale(0.95, 1.07);
-  }
-  74% {
-    opacity: 1;
-    transform: translateY(3px) scale(1.05, 0.94);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1, 1);
-  }
-}
-
-.purin-intro-sticker-enter {
-  animation: purin-intro-sticker-enter 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* --- Reduced Motion: Degrade 3D Flip to Clean 150ms Opacity Crossfade --- */
+/* --- Reduced Motion: Degrade 3D Flip & Intro Choreography to Calm Dissolves --- */
 @media (prefers-reduced-motion: reduce) {
   .flip-scene {
     perspective: none;
@@ -877,6 +1056,46 @@
     pointer-events: auto;
   }
 
+  /* Calm 1.2s crest dissolve replacing drop/bounce choreography */
+  .purin-intro-splash {
+    transition: opacity 380ms ease;
+  }
+
+  .purin-intro-splash[data-phase="lift"],
+  .purin-intro-splash[data-phase="skipping"] {
+    transform: none;
+    opacity: 0;
+  }
+
+  .purin-intro-dotgrid {
+    clip-path: none;
+    transform: none;
+    animation: purin-intro-calm-fade-in 320ms ease both;
+  }
+
+  .purin-intro-crest-drop {
+    animation: purin-intro-calm-fade-in 360ms ease both;
+  }
+
+  .purin-intro-crest-motion,
+  .purin-intro-halo,
+  .purin-intro-corner {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .purin-intro-corner {
+    opacity: 0.32;
+  }
+
+  .purin-intro-ripple,
+  .purin-intro-sparkle-star,
+  .purin-intro-crest-shimmer,
+  .purin-intro-motes,
+  .purin-intro-ribbon-slot {
+    display: none !important;
+  }
+
   .anim-drawer-unfold,
   .anim-mascot-bob,
   .anim-purin-boop,
@@ -896,7 +1115,6 @@
   .anim-sticker-march,
   .anim-sticker-float,
   .anim-sticker-emblem,
-  .purin-intro-sticker-enter,
   .mode-switcher-menu,
   .quiz-settings-backdrop .modal-card,
   .quiz-settings-backdrop .stationery-modal,

@@ -4,7 +4,6 @@ import { deleteDeckCascade } from '../db/dexie'
 import { computeDeckMasteryStats } from '../engine/testModes'
 import { triggerHaptic } from '../platform'
 import {
-  CheckIcon,
   PlusIcon,
   PuddingMeterTrack,
   PurinPawBadge,
@@ -256,31 +255,67 @@ export function StudyHub({
           className="surface-panel daily-companion-strip anim-pop-in"
           aria-label="Daily study summary"
         >
-          <div
-            className={
-              scopedDue === 0 ? 'daily-strip-relax-row' : 'daily-strip-main'
-            }
-          >
-            {scopedDue === 0 && (
+          {scopedDue === 0 ? (
+            <div className="daily-strip-relax-row">
               <PurinSticker
                 name="relaxing"
                 size={76}
                 animation="relax"
                 alt="Pompompurin relaxing with headphones"
               />
-            )}
 
+              <div className="daily-strip-main">
+                <div className="daily-strip-badges">
+                  <div className="daily-strip-badges-left">
+                    <span className="pill-caramel">
+                      <PurinPawBadge size={15} />
+                      <span>{dailyStreak}d streak</span>
+                    </span>
+                    <span className="pill-matcha">{caughtUpLabel}</span>
+                  </div>
+                  <span className="daily-strip-meta">
+                    <span className="daily-strip-meta-desktop">
+                      {todayReviews} studied today
+                    </span>
+                    <span className="daily-strip-meta-mobile">
+                      {todayReviews} today
+                    </span>
+                  </span>
+                </div>
+
+                <PuddingMeterTrack
+                  progressPct={scopedProgressPct}
+                  wobbleKey={todayReviews}
+                  size={26}
+                  compact
+                  className="daily-strip-meter"
+                  ariaLabel={
+                    activeSubject
+                      ? `${activeSubject} study progress ${scopedProgressPct}%`
+                      : `Daily study progress ${scopedProgressPct}%`
+                  }
+                />
+              </div>
+            </div>
+          ) : (
             <div className="daily-strip-main">
               <div className="daily-strip-badges">
-                <span className="pill-caramel">
-                  <PurinPawBadge size={15} />
-                  <span>{dailyStreak}d streak</span>
-                </span>
-                <span className={scopedDue > 0 ? 'pill-apricot' : 'pill-matcha'}>
-                  {scopedDue > 0 ? `${scopedDue} due` : caughtUpLabel}
-                </span>
+                <div className="daily-strip-badges-left">
+                  <span className="pill-caramel">
+                    <PurinPawBadge size={15} />
+                    <span>{dailyStreak}d streak</span>
+                  </span>
+                  <span className="pill-apricot daily-strip-due-pill-mobile">
+                    {scopedDue} due
+                  </span>
+                </div>
                 <span className="daily-strip-meta">
-                  {todayReviews} today
+                  <span className="daily-strip-meta-desktop">
+                    {todayReviews} studied today
+                  </span>
+                  <span className="daily-strip-meta-mobile">
+                    {todayReviews} today
+                  </span>
                 </span>
               </div>
 
@@ -297,7 +332,7 @@ export function StudyHub({
                 }
               />
             </div>
-          </div>
+          )}
 
           {scopedDue > 0 && (
             <button
@@ -464,10 +499,10 @@ export function StudyHub({
                     <span>{deck.subjectTag}</span>
                   </div>
 
-                  {/* Quick Delete Button (sibling to folder button, no nested buttons) */}
+                  {/* Quick Delete Button (Tier 3 ghost icon, sibling to folder button) */}
                   <button
                     type="button"
-                    className="deck-folder-quick-delete"
+                    className="btn-icon--ghost deck-folder-quick-delete"
                     aria-label={`Delete deck ${deck.title}`}
                     title="Delete deck"
                     onClick={() => setDeckToDelete(deck)}
@@ -484,64 +519,24 @@ export function StudyHub({
                       onOpenDeck(deck.id)
                     }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        gap: 'var(--space-2)',
-                        width: '100%',
-                        paddingRight: '38px',
-                      }}
-                    >
-                      <div style={{ minWidth: 0, textAlign: 'left' }}>
-                        <h2
-                          style={{
-                            margin: 0,
-                            fontFamily: 'var(--font-display)',
-                            fontWeight: 900,
-                            fontSize: 'var(--text-lg)',
-                            lineHeight: 'var(--leading-tight)',
-                            color: 'var(--ink-primary)',
-                          }}
-                        >
-                          {deck.title}
-                        </h2>
+                    <div className="deck-folder-header">
+                      <h2 className="deck-folder-title">{deck.title}</h2>
 
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            alignItems: 'center',
-                            gap: '6px',
-                            marginTop: 'var(--space-2)',
-                          }}
-                        >
-                          {stats.totalCount > 0 &&
-                            (stats.dueCount > 0 ? (
-                              <span className="pill-apricot">
-                                {stats.dueCount} due
-                              </span>
-                            ) : (
-                              <span className="pill-matcha">All caught up</span>
-                            ))}
+                      <div className="deck-folder-meta-row">
+                        {stats.totalCount > 0 &&
+                          (stats.dueCount > 0 ? (
+                            <span className="pill-apricot">
+                              {stats.dueCount} due
+                            </span>
+                          ) : (
+                            <span className="pill-matcha">All caught up</span>
+                          ))}
 
-                          <span className="pill-caramel">
-                            {stats.totalCount}{' '}
-                            {stats.totalCount === 1 ? 'card' : 'cards'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {isDeckMastered && (
-                        <span
-                          className="deck-mastered-check"
-                          title="Deck 100% mastered"
-                          aria-label="Deck 100% mastered"
-                        >
-                          <CheckIcon size={15} />
+                        <span className="pill-caramel">
+                          {stats.totalCount}{' '}
+                          {stats.totalCount === 1 ? 'card' : 'cards'}
                         </span>
-                      )}
+                      </div>
                     </div>
 
                     {/* Clean Mastery % Bar */}

@@ -950,19 +950,23 @@
 /* --- Tabbed Custard Folder Deck Cards (Study Hub — Tactile Hero Hierarchy) --- */
 .deck-folder-wrapper {
   position: relative;
-  padding-top: 23px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .deck-folder-tab {
-  position: absolute;
-  top: 0;
-  left: 18px;
-  height: 25px;
+  position: relative;
+  z-index: 2;
+  align-self: flex-start;
+  margin-left: 18px;
+  margin-bottom: -2px;
+  height: 26px;
   padding: 0 var(--space-3);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background-color: var(--surface-elevated);
+  background-color: var(--surface-card);
   border: 2px solid var(--border-ink-color);
   border-bottom: none;
   border-top-left-radius: var(--radius-sm);
@@ -971,8 +975,10 @@
   font-weight: 800;
   font-size: var(--text-xs);
   color: var(--ink-primary);
-  z-index: 2;
-  transition: background-color var(--dur-press) var(--ease-press);
+  pointer-events: none;
+  transition:
+    transform var(--dur-press) var(--ease-press),
+    background-color var(--dur-press) var(--ease-press);
 }
 
 .deck-folder-dot {
@@ -1011,17 +1017,54 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.deck-folder-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+
+.deck-folder-title {
+  margin: 0;
+  width: 100%;
+  padding-right: 36px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+  color: var(--ink-primary);
+}
+
+.deck-folder-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--space-2);
+  width: 100%;
+}
+
 @media (hover: hover) {
   .deck-folder-button:hover {
     background-color: var(--custard-tint);
     transform: translateY(-2px);
     box-shadow: 0 4px 0 var(--accent-chestnut);
   }
+
+  .deck-folder-wrapper:has(.deck-folder-button:hover) .deck-folder-tab {
+    background-color: var(--custard-tint);
+    transform: translateY(-2px);
+  }
 }
 
 .deck-folder-button:active {
   transform: translateY(2px);
   box-shadow: var(--shadow-hard-pressed);
+}
+
+.deck-folder-wrapper:has(.deck-folder-button:active) .deck-folder-tab {
+  transform: translateY(2px);
 }
 
 .deck-folder-button:focus-visible {
@@ -1683,43 +1726,39 @@
   font-size: var(--text-sm);
 }
 
-/* --- Deck Card Quick Delete Action on StudyHub --- */
+/* --- Deck Card Quick Delete Action on StudyHub (Tier 3 Ghost) --- */
 .deck-folder-quick-delete {
   position: absolute;
-  top: 32px;
+  top: 34px;
   right: 12px;
   z-index: 4;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border-caramel);
-  background-color: var(--surface-card);
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
   color: var(--ink-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
+  opacity: 0.6;
   transition:
-    background-color var(--dur-tap) var(--ease-smooth),
-    border-color var(--dur-tap) var(--ease-smooth),
-    color var(--dur-tap) var(--ease-smooth),
-    transform var(--dur-tap) var(--ease-pudding);
+    opacity var(--dur-press) var(--ease-press),
+    background-color var(--dur-press) var(--ease-press),
+    color var(--dur-press) var(--ease-press),
+    transform var(--dur-press) var(--ease-press);
 }
 
-.deck-folder-quick-delete:hover {
-  background-color: var(--state-apricot-bg);
-  border-color: var(--state-apricot);
-  color: var(--state-apricot);
+@media (hover: hover) {
+  .deck-folder-quick-delete:hover {
+    opacity: 1;
+    background-color: var(--state-apricot-bg);
+    color: var(--state-apricot);
+  }
 }
 
 .deck-folder-quick-delete:active {
+  opacity: 1;
   transform: translateY(1px) scale(0.96);
 }
 
 .deck-folder-quick-delete:focus-visible {
+  opacity: 1;
   outline: 3px solid var(--accent-purin);
   outline-offset: 2px;
 }
@@ -3760,7 +3799,8 @@
 .purin-brand-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
+  line-height: 1;
   padding: 4px 6px 4px 2px;
   margin: 0;
   border: none;
@@ -3789,9 +3829,12 @@
 }
 
 .purin-brand-title {
+  display: inline-flex;
+  align-items: center;
   font-family: var(--font-display);
   font-weight: 900;
   font-size: var(--text-lg);
+  line-height: 1;
   letter-spacing: -0.01em;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -4013,16 +4056,17 @@
   gap: var(--space-3);
 }
 
-/* --- Above-the-Fold Home Hub & Compact Daily Strip --- */
+/* --- Above-the-Fold Home Hub & Full-Width Daily Companion Strip --- */
 .purin-peeking-card--compact {
   margin-top: 36px;
 }
 
 .daily-companion-strip {
-  padding: 12px 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: stretch;
+  gap: 12px;
 }
 
 .daily-strip-main {
@@ -4037,23 +4081,48 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  width: 100%;
+}
+
+.daily-strip-badges-left {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px 8px;
+  min-width: 0;
 }
 
 .daily-strip-meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-display);
+  font-weight: 800;
   font-size: var(--text-xs);
   color: var(--ink-secondary);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.daily-strip-meta-desktop {
+  display: none;
+}
+
+.daily-strip-meta-mobile {
+  display: inline;
 }
 
 .daily-strip-meter {
-  gap: var(--space-2);
+  gap: 0;
   width: 100%;
-  max-width: 440px;
+}
+
+.daily-strip-meter > svg {
+  margin-left: 8px;
+  flex-shrink: 0;
 }
 
 .pudding-track--compact {
-  height: 11px;
+  height: 12px;
 }
 
 .daily-review-cta {
@@ -4068,13 +4137,25 @@
   .daily-companion-strip {
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
-    padding: 14px 20px;
+    padding: 16px 22px;
     gap: 24px;
   }
 
   .daily-strip-main {
-    max-width: 520px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .daily-strip-due-pill-mobile {
+    display: none;
+  }
+
+  .daily-strip-meta-desktop {
+    display: inline;
+  }
+
+  .daily-strip-meta-mobile {
+    display: none;
   }
 
   .daily-review-cta {
@@ -5003,9 +5084,51 @@
 
 .deck-empty-header {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: var(--space-4);
-  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.deck-empty-mascot-halo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(
+    circle,
+    rgba(246, 196, 69, 0.34) 0%,
+    rgba(253, 228, 155, 0.24) 48%,
+    transparent 74%
+  );
+}
+
+[data-theme="dark"] .deck-empty-mascot-halo {
+  background: radial-gradient(
+    circle,
+    rgba(246, 196, 69, 0.22) 0%,
+    rgba(232, 141, 103, 0.08) 50%,
+    transparent 74%
+  );
+}
+
+.deck-empty-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+@media (max-width: 639px) {
+  .deck-empty-header {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+  }
 }
 
 .deck-empty-quickstart .deck-empty-subtitle {
@@ -6187,7 +6310,7 @@
   filter: drop-shadow(0 0 5px rgba(255, 245, 220, 0.22));
 }
 
-/* Circular Custard Brand Emblem (PurinBrandMark) */
+/* Circular Custard Brand Emblem (PurinBrandMark — 34px header & 136px hero splash) */
 .purin-brand-badge {
   display: inline-flex;
   align-items: center;
@@ -6196,14 +6319,25 @@
   border: 2px solid var(--border-ink-color);
   background: radial-gradient(
     circle at 50% 42%,
-    var(--custard-tint) 0%,
-    #FDE49B 68%,
+    #FFF5DC 0%,
+    #FDE49B 66%,
     #F6C445 100%
   );
   overflow: hidden;
   flex-shrink: 0;
   padding: 2px;
   box-sizing: border-box;
+  line-height: 0;
+}
+
+.purin-brand-badge--hero {
+  border-width: 3px;
+  background: radial-gradient(
+    circle at 50% 40%,
+    #FFF5DC 0%,
+    #FDE49B 62%,
+    #F6C445 100%
+  );
 }
 
 [data-theme="dark"] .purin-brand-badge {
@@ -6215,18 +6349,27 @@
   );
 }
 
+[data-theme="dark"] .purin-brand-badge--hero {
+  background: radial-gradient(
+    circle at 50% 40%,
+    #523A28 0%,
+    #3D2A1E 68%,
+    #2E2119 100%
+  );
+}
+
 /* StudyHub Daily Companion Strip Sticker Placements */
 .daily-strip-shell {
   position: relative;
 }
 
 .daily-strip-shell--with-perch {
-  margin-top: 52px;
+  margin-top: 66px;
 }
 
 .daily-strip-megaphone-perch {
   position: absolute;
-  bottom: calc(100% - 2px);
+  bottom: calc(100% - 3px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
@@ -6261,7 +6404,7 @@
 
 .pudding-runner-anchor {
   position: absolute;
-  bottom: calc(100% - 4px);
+  bottom: calc(100% - 7px);
   z-index: 4;
   pointer-events: none;
   line-height: 0;
@@ -6293,10 +6436,26 @@
   min-width: 0;
 }
 
-/* Deck Mastered Celebration Accent */
-.deck-mastered-celebration {
+/* Standalone Warm Matcha Deck Mastered Pill (DeckDetailView summary header) */
+.deck-mastered-pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(107, 158, 120, 0.14);
+  border: 1.5px solid #6B9E78;
+  color: var(--matcha-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-xs);
+  line-height: 1.25;
+  white-space: nowrap;
   flex-shrink: 0;
+}
+
+[data-theme="dark"] .deck-mastered-pill {
+  background-color: rgba(107, 158, 120, 0.18);
+  border-color: #6B9E78;
+  color: var(--matcha-ink);
 }

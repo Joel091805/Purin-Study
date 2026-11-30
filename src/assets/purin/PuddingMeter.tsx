@@ -128,7 +128,9 @@ export function PuddingMeterTrack({
         {showRunner && (
           <div
             className="pudding-runner-anchor"
-            style={{ left: `clamp(4px, ${clamped}%, calc(100% - 34px))` }}
+            style={{
+              left: `clamp(8px, calc(${clamped}% - 12px), calc(100% - 28px))`,
+            }}
             aria-hidden="true"
           >
             <PurinSticker

@@ -810,23 +810,13 @@ export function DeckDetailView({
           </div>
 
           {stats.isDeckMastered && (
-            <div className="deck-mastered-celebration">
-              <div title="Deck 100% mastered!">
-                <PurinSticker
-                  name="graduate"
-                  size={48}
-                  animation="graduate"
-                  alt="Pompompurin celebrating 100% deck mastery"
-                />
-              </div>
-              <span
-                className="deck-mastered-check deck-mastered-check--pill"
-                title="All cards in this deck are mastered"
-              >
-                <CheckIcon size={14} />
-                <span>Mastered</span>
-              </span>
-            </div>
+            <span
+              className="deck-mastered-pill"
+              title="All cards in this deck are mastered"
+            >
+              <CheckIcon size={14} />
+              <span>Mastered</span>
+            </span>
           )}
         </div>
 
@@ -1298,13 +1288,15 @@ export function DeckDetailView({
         {concepts.length === 0 ? (
           <div className="surface-panel deck-empty-quickstart anim-pop-in">
             <div className="deck-empty-header">
-              <PurinSticker
-                name="study-icon"
-                size={116}
-                animation="float"
-                alt="Pompompurin studying with books and snacks"
-              />
-              <div style={{ minWidth: 0 }}>
+              <div className="deck-empty-mascot-halo">
+                <PurinSticker
+                  name="study-icon"
+                  size={116}
+                  animation="float"
+                  alt="Pompompurin studying with books and snacks"
+                />
+              </div>
+              <div className="deck-empty-copy">
                 <h3
                   style={{
                     margin: 0,

@@ -1,18 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PurinSticker } from '../assets/purin'
+import { PurinBrandMark } from '../assets/purin'
 import { playIntroChime, triggerHaptic } from '../platform'
 
 const PURIN_INTRO_SESSION_KEY = 'purin_intro_shown_v1'
 
-function shouldShowPurinIntro(): boolean {
+const FULL_CHOREOGRAPHY_LIFT_MS = 4400
+const FULL_CHOREOGRAPHY_FINISH_MS = 5000
+const REDUCED_MOTION_LIFT_MS = 820
+const REDUCED_MOTION_FINISH_MS = 1200
+const EARLY_EXIT_DURATION_MS = 450
+const STAMP_LAND_CUE_MS = 780
+
+function isReducedMotionPreferred(): boolean {
   if (typeof window === 'undefined') return false
   try {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return false
-    }
+    return Boolean(
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    )
   } catch {
-    // Ignore matchMedia errors
+    return false
   }
+}
+
+function shouldShowPurinIntro(): boolean {
+  if (typeof window === 'undefined') return false
   try {
     return window.sessionStorage.getItem(PURIN_INTRO_SESSION_KEY) !== '1'
   } catch {
@@ -34,19 +45,17 @@ interface PurinIntroSplashProps {
   onFinish?: () => void
 }
 
-const STROKE = '#5C3A21'
-const CUSTARD = '#FDE49B'
-const BERET_MID = '#7B4B2A'
-const CREAM = '#FFFDF7'
-
 /**
- * Tactile ~2.2s cold-launch Pompompurin intro overlay.
+ * 100% wordless 5.0-second tactile stationery cold-launch intro centered on
+ * a hero-scale (136px) circular PurinBrandMark.
+ *
  * Choreography:
- *   0ms-650ms:    Warm custard canvas + floating pudding cup + golden face spring bounce
- *   650ms-1200ms: Dark-brown beret drops onto head + ear wiggle + sparkles + gentle haptic/chime
- *   1100ms-1650ms: "Purin Study" display wordmark reveals beneath him
- *   1750ms-2200ms: Smooth curtain fade/lift revealing the main desk
- * Instantly skippable via tap/click or Escape/Space/Enter.
+ *   Act I   (0.0s – 1.1s): Desk dot-grid illumination + pudding stamp drop & dual gold ripples
+ *   Act II  (1.1s – 3.7s): Cozy crest sway, breathing halo, happy bounce & 3 sequential ✦ sparkles, golden shimmer
+ *   Act III (3.7s – 5.0s): Outward caramel-custard ribbon rule (0 -> 120px) + notebook page lift
+ *
+ * Silent tap/click or Escape/Enter/Space anywhere triggers an immediate 450ms exit.
+ * Under prefers-reduced-motion: reduce, plays a calm 1.2s crest dissolve.
  */
 export function PurinIntroSplash({
   forceShow = false,
@@ -55,9 +64,8 @@ export function PurinIntroSplash({
   const [visible, setVisible] = useState<boolean>(
     () => forceShow || shouldShowPurinIntro(),
   )
-  const [phase, setPhase] = useState<'playing' | 'curtain' | 'skipping'>(
-    'playing',
-  )
+  const [reducedMotion] = useState<boolean>(() => isReducedMotionPreferred())
+  const [phase, setPhase] = useState<'playing' | 'lift' | 'skipping'>('playing')
   const finishedRef = useRef(false)
   const timersRef = useRef<number[]>([])
 
@@ -75,41 +83,56 @@ export function PurinIntroSplash({
     onFinish?.()
   }, [clearAllTimers, onFinish])
 
-  const handleSkip = useCallback(() => {
+  const handleSilentExit = useCallback(() => {
     if (!visible || finishedRef.current || phase === 'skipping') return
     clearAllTimers()
     markPurinIntroShown()
     setPhase('skipping')
     const exitId = window.setTimeout(() => {
       completeIntro()
-    }, 180)
+    }, EARLY_EXIT_DURATION_MS)
     timersRef.current.push(exitId)
   }, [clearAllTimers, completeIntro, phase, visible])
 
   useEffect(() => {
     if (!visible) return
 
-    // Stage 2 cue: beret lands at ~680ms -> light haptic + optional subtle chime
-    const beretCueId = window.setTimeout(() => {
+    if (reducedMotion) {
+      const dissolveId = window.setTimeout(() => {
+        setPhase((prev) => (prev === 'playing' ? 'lift' : prev))
+      }, REDUCED_MOTION_LIFT_MS)
+
+      const finishId = window.setTimeout(() => {
+        completeIntro()
+      }, REDUCED_MOTION_FINISH_MS)
+
+      timersRef.current.push(dissolveId, finishId)
+      return () => {
+        clearAllTimers()
+      }
+    }
+
+    // Act I landing cue when the 136px crest stamps onto the desk
+    const stampCueId = window.setTimeout(() => {
       triggerHaptic('light')
       playIntroChime()
-    }, 680)
+    }, STAMP_LAND_CUE_MS)
 
-    // Stage 4: smooth curtain lift/fade (1750ms-2200ms)
-    const curtainId = window.setTimeout(() => {
-      setPhase((prev) => (prev === 'playing' ? 'curtain' : prev))
-    }, 1750)
+    // Act III (4.4s - 5.0s): Smooth notebook-page sheet lift
+    const liftId = window.setTimeout(() => {
+      setPhase((prev) => (prev === 'playing' ? 'lift' : prev))
+    }, FULL_CHOREOGRAPHY_LIFT_MS)
 
     const finishId = window.setTimeout(() => {
       completeIntro()
-    }, 2200)
+    }, FULL_CHOREOGRAPHY_FINISH_MS)
 
-    timersRef.current.push(beretCueId, curtainId, finishId)
+    timersRef.current.push(stampCueId, liftId, finishId)
 
     return () => {
       clearAllTimers()
     }
-  }, [clearAllTimers, completeIntro, visible])
+  }, [clearAllTimers, completeIntro, reducedMotion, visible])
 
   useEffect(() => {
     if (!visible) return
@@ -121,12 +144,12 @@ export function PurinIntroSplash({
         event.key === 'Enter'
       ) {
         event.preventDefault()
-        handleSkip()
+        handleSilentExit()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleSkip, visible])
+  }, [handleSilentExit, visible])
 
   if (!visible) return null
 
@@ -134,77 +157,107 @@ export function PurinIntroSplash({
     <div
       className="purin-intro-splash"
       data-phase={phase}
-      role="dialog"
-      aria-label="Purin Study welcome animation"
-      aria-modal="true"
-      onClick={handleSkip}
+      data-reduced={reducedMotion ? 'true' : 'false'}
+      role="presentation"
+      onClick={handleSilentExit}
     >
-      <div className="purin-intro-glow" aria-hidden="true" />
+      {/* Act I (0.0s - 0.45s): Expanding 24px stationery dot-grid */}
+      <div className="purin-intro-dotgrid" aria-hidden="true" />
 
-      <div className="purin-intro-stage">
-        {/* Soft floating caramel pudding cup accent */}
-        <svg
-          className="purin-intro-pudding"
-          width="54"
-          height="54"
-          viewBox="0 0 54 54"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          {/* Little plate */}
-          <ellipse
-            cx="27"
-            cy="43"
-            rx="20"
-            ry="5"
-            fill={CREAM}
-            stroke={STROKE}
-            strokeWidth="2.5"
-          />
-          {/* Custard pudding body */}
-          <path
-            d="M14 24 L17.5 41.5 C18 43 36 43 36.5 41.5 L40 24 Z"
-            fill={CUSTARD}
-            stroke={STROKE}
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          {/* Glossy caramel drizzle top */}
-          <path
-            d="M13.5 24 C15.5 14 38.5 14 40.5 24 C37 26.5 33.5 24.5 30 27 C26.5 24.5 23 27 19.5 25 C17 26 15 25.5 13.5 24 Z"
-            fill={BERET_MID}
-            stroke={STROKE}
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          {/* Highlight shine */}
-          <path
-            d="M20 20 C22.5 18 26 17.5 29.5 18"
-            stroke="#C98A54"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        </svg>
-
-        {/* Main Pompompurin Study Illustration */}
-        <div className="purin-intro-mascot-wrap purin-intro-sticker-enter">
-          <PurinSticker
-            name="study-icon"
-            size="clamp(148px, 24vw, 188px)"
-            animation="float"
-            alt="Pompompurin ready to study with books and snacks"
-          />
-        </div>
-
-        {/* Display Wordmark Reveal (1100ms-1650ms) */}
-        <div className="purin-intro-wordmark">
-          <span className="purin-intro-title">Purin Study</span>
-          <span className="purin-intro-sub">Your cozy active-recall desk</span>
-        </div>
+      {/* Subtle index-card corner registration ticks */}
+      <div className="purin-intro-corners" aria-hidden="true">
+        <span className="purin-intro-corner purin-intro-corner--tl" />
+        <span className="purin-intro-corner purin-intro-corner--tr" />
+        <span className="purin-intro-corner purin-intro-corner--bl" />
+        <span className="purin-intro-corner purin-intro-corner--br" />
       </div>
 
-      <span className="purin-intro-skip-hint">Tap anywhere to skip</span>
+      {/* Faint drifting cream / custard dust motes */}
+      <div className="purin-intro-motes" aria-hidden="true">
+        <span className="purin-intro-mote purin-intro-mote--1" />
+        <span className="purin-intro-mote purin-intro-mote--2" />
+        <span className="purin-intro-mote purin-intro-mote--3" />
+        <span className="purin-intro-mote purin-intro-mote--4" />
+        <span className="purin-intro-mote purin-intro-mote--5" />
+      </div>
+
+      {/* Warm breathing golden spotlight halo */}
+      <div className="purin-intro-halo" aria-hidden="true" />
+
+      <div className="purin-intro-stage" aria-hidden="true">
+        <div className="purin-intro-crest-anchor">
+          {/* Act I: Two concentric Custard Gold (#F6C445) wax-seal ripple rings */}
+          <span className="purin-intro-ripple purin-intro-ripple--1" />
+          <span className="purin-intro-ripple purin-intro-ripple--2" />
+
+          {/* Act I drop + Act II sway / bounce / shimmer */}
+          <div className="purin-intro-crest-drop">
+            <div className="purin-intro-crest-motion">
+              <div className="purin-intro-crest-shell">
+                <PurinBrandMark size={136} disableHoverWiggle />
+                <span className="purin-intro-crest-shimmer" />
+              </div>
+            </div>
+          </div>
+
+          {/* Act II (2.2s - 3.1s): Three sequential 4-point sparkles around upper-right rim */}
+          <svg
+            className="purin-intro-sparkle-star purin-intro-sparkle-star--1"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M12 2L14.3 9.7L22 12L14.3 14.3L12 22L9.7 14.3L2 12L9.7 9.7L12 2Z"
+              fill="#F6C445"
+              stroke="#5C3A21"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          <svg
+            className="purin-intro-sparkle-star purin-intro-sparkle-star--2"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
+              fill="#E88D67"
+              stroke="#5C3A21"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          <svg
+            className="purin-intro-sparkle-star purin-intro-sparkle-star--3"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z"
+              fill="#F6C445"
+              stroke="#5C3A21"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+
+        {/* Act III (3.7s - 4.4s): Tactile caramel-and-custard horizon ribbon rule */}
+        <div className="purin-intro-ribbon-slot">
+          <span className="purin-intro-ribbon" />
+        </div>
+      </div>
     </div>
   )
 }
