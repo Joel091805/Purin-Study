@@ -56,12 +56,17 @@ export {
 } from './cardEnricher'
 
 export {
+  buildFallbackFeynmanPrompt,
   buildFeynmanTopicClusters,
+  FeynmanGradeSchema,
+  generateFeynmanPrompt,
   gradeFeynmanTeachBack,
   pickRelatedDeckConcepts,
   prioritizeConceptualConcepts,
+  reconstructConceptStatement,
   type FeynmanGradeInput,
   type FeynmanGradeResult,
   type FeynmanTargetMode,
   type FeynmanTopicCluster,
+  type GenerateFeynmanPromptInput,
 } from './feynmanGrader'

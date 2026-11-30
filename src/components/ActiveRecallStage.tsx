@@ -859,6 +859,12 @@ export function ActiveRecallStage({
 
   const isCardResolved =
     Boolean(activeResolution) || session.puddingBreakActive
+  const hasSavedBreakExplanation = Boolean(
+    currentConcept && currentConcept.remediationNote.trim().length > 0,
+  )
+  const isPuddingBreakOpen =
+    session.puddingBreakActive ||
+    (activeResolution !== null && !activeResolution.isCorrect)
 
   const isHelperChoiceHintDisabled = useMemo(() => {
     if (isCardResolved) return true
@@ -1435,6 +1441,12 @@ export function ActiveRecallStage({
     handleRunExplain,
     session.puddingBreakActive,
   ])
+
+  const handleExplainInsideBreak = useCallback(() => {
+    if (!currentConcept) return
+    triggerHaptic('light')
+    void handleRunExplain()
+  }, [currentConcept, handleRunExplain])
 
   const handleResumePausedAdvance = useCallback(() => {
     if (pausedAdvanceRating === null) return
@@ -2555,6 +2567,131 @@ export function ActiveRecallStage({
     return <span className="mastery-pill mastery-pill--new">New</span>
   }
 
+  const showBreakExplainTrigger =
+    !hasSavedBreakExplanation &&
+    explainStatus === 'idle' &&
+    explainText.trim().length === 0
+
+  const renderBreakExplainTrigger = () => {
+    if (!showBreakExplainTrigger) return null
+    return (
+      <button
+        type="button"
+        className="study-helper-pill study-helper-pill--compact"
+        onClick={handleExplainInsideBreak}
+      >
+        <ExplainFlameIcon size={14} />
+        <span>Explain</span>
+      </button>
+    )
+  }
+
+  const renderBreakExplanationContent = (fallbackCopy?: string) => {
+    if (!currentConcept) return null
+    const resolvedExplanation =
+      currentConcept.remediationNote.trim() ||
+      (explainStatus === 'ready' ? explainText.trim() : '')
+
+    if (resolvedExplanation) {
+      return (
+        <p className="pudding-break-explanation-text">{resolvedExplanation}</p>
+      )
+    }
+
+    if (explainStatus === 'loading') {
+      return (
+        <div
+          className="study-explain-row pudding-break-explain-state"
+          role="status"
+        >
+          <div className="study-explain-loading-lead">
+            <PurinSticker
+              name="quiz-loading"
+              size={44}
+              animation="megaphone"
+              decorative
+            />
+            <span className="study-explain-status-text">
+              {explainElapsedSec > 0
+                ? `Explaining... ${explainElapsedSec}s`
+                : 'Explaining...'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn-ghost"
+            style={{
+              minHeight: '30px',
+              padding: '0 10px',
+              fontSize: 'var(--text-xs)',
+            }}
+            onClick={handleStopExplain}
+          >
+            Stop
+          </button>
+        </div>
+      )
+    }
+
+    if (explainStatus === 'no-key') {
+      return (
+        <div className="study-explain-row pudding-break-explain-state">
+          <span className="study-explain-status-text">
+            Add a free Gemini AI key to explain cards inline.
+          </span>
+          {onOpenAiSettings && (
+            <button
+              type="button"
+              className="btn-stationery"
+              style={{
+                minHeight: '30px',
+                padding: '0 11px',
+                fontSize: 'var(--text-xs)',
+              }}
+              onClick={() => onOpenAiSettings()}
+            >
+              Add AI Key
+            </button>
+          )}
+        </div>
+      )
+    }
+
+    if (explainStatus === 'error') {
+      return (
+        <div className="study-explain-row pudding-break-explain-state">
+          <span className="study-explain-error-text">
+            {explainError ?? 'Could not load explanation.'}
+          </span>
+          <button
+            type="button"
+            className="btn-stationery"
+            style={{
+              minHeight: '30px',
+              padding: '0 11px',
+              fontSize: 'var(--text-xs)',
+            }}
+            onClick={() => void handleRunExplain()}
+          >
+            Try Again
+          </button>
+        </div>
+      )
+    }
+
+    if (fallbackCopy) {
+      return <p className="pudding-break-explanation-text">{fallbackCopy}</p>
+    }
+
+    return null
+  }
+
+  const showStandaloneExplainDrawer = explainOpen && !isPuddingBreakOpen
+  const showStudyTypedControls =
+    Boolean(currentConcept) &&
+    (((isInlineTypedMode || isHelperChoiceMode) && !isPuddingBreakOpen) ||
+      showStandaloneExplainDrawer)
+
   return (
     <>
       {renderUnifiedTopBar(true)}
@@ -2716,29 +2853,24 @@ export function ActiveRecallStage({
                       className="pudding-break-drawer anim-drawer-unfold"
                       role="status"
                     >
-                      <div
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontWeight: 900,
-                          fontSize: 'var(--text-sm)',
-                          color: 'var(--state-apricot)',
-                          marginBottom: 'var(--space-1)',
-                        }}
-                      >
-                        Pudding break! We&apos;ll bring this card back in{' '}
-                        {reinsertOffset}{' '}
-                        {reinsertOffset === 1 ? 'card' : 'cards'}.
+                      <div className="pudding-break-drawer-header">
+                        <div
+                          style={{
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 900,
+                            fontSize: 'var(--text-sm)',
+                            color: 'var(--state-apricot)',
+                          }}
+                        >
+                          Pudding break! We&apos;ll bring this card back in{' '}
+                          {reinsertOffset}{' '}
+                          {reinsertOffset === 1 ? 'card' : 'cards'}.
+                        </div>
+                        {renderBreakExplainTrigger()}
                       </div>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 'var(--text-sm)',
-                          lineHeight: 'var(--leading-relaxed)',
-                        }}
-                      >
-                        {currentConcept.remediationNote ||
-                          'Take a calm breath, picture the answer above, and we will revisit it shortly.'}
-                      </p>
+                      {renderBreakExplanationContent(
+                        'Take a calm breath, picture the answer above, and we will revisit it shortly.',
+                      )}
                     </div>
                   )}
                 </article>
@@ -2982,29 +3114,22 @@ export function ActiveRecallStage({
                               </div>
                             </>
                           )}
-                        <div
-                          style={{
-                            fontFamily: 'var(--font-display)',
-                            fontWeight: 800,
-                            fontSize: 'var(--text-xs)',
-                            color: 'var(--apricot-ink)',
-                          }}
-                        >
-                          Pudding break! We&apos;ll try this again in{' '}
-                          {reinsertOffset}{' '}
-                          {reinsertOffset === 1 ? 'card' : 'cards'}.
-                        </div>
-                        {currentConcept.remediationNote && !explainOpen && (
+                        <div className="pudding-break-drawer-header">
                           <div
                             style={{
+                              fontFamily: 'var(--font-display)',
+                              fontWeight: 800,
                               fontSize: 'var(--text-xs)',
-                              color: 'var(--ink-secondary)',
-                              marginTop: '2px',
+                              color: 'var(--apricot-ink)',
                             }}
                           >
-                            {currentConcept.remediationNote}
+                            Pudding break! We&apos;ll try this again in{' '}
+                            {reinsertOffset}{' '}
+                            {reinsertOffset === 1 ? 'card' : 'cards'}.
                           </div>
-                        )}
+                          {renderBreakExplainTrigger()}
+                        </div>
+                        {renderBreakExplanationContent()}
                       </div>
                     )
                   )}
@@ -3182,28 +3307,20 @@ export function ActiveRecallStage({
                               .join(', ')}
                           </strong>
                         </div>
-                        <div
-                          style={{
-                            fontSize: 'var(--text-xs)',
-                            color: 'var(--ink-secondary)',
-                            marginTop: '2px',
-                          }}
-                        >
-                          Pudding break! We&apos;ll try this again in{' '}
-                          {reinsertOffset}{' '}
-                          {reinsertOffset === 1 ? 'card' : 'cards'}.
-                        </div>
-                        {currentConcept.remediationNote && (
+                        <div className="pudding-break-drawer-header">
                           <div
                             style={{
                               fontSize: 'var(--text-xs)',
                               color: 'var(--ink-secondary)',
-                              marginTop: '2px',
                             }}
                           >
-                            {currentConcept.remediationNote}
+                            Pudding break! We&apos;ll try this again in{' '}
+                            {reinsertOffset}{' '}
+                            {reinsertOffset === 1 ? 'card' : 'cards'}.
                           </div>
-                        )}
+                          {renderBreakExplainTrigger()}
+                        </div>
+                        {renderBreakExplanationContent()}
                       </div>
                     )}
                   </div>
@@ -3514,7 +3631,7 @@ export function ActiveRecallStage({
                 )}
 
               {/* Auto-Graded Pudding Break Drawer on Miss (consolidated inside Fill the blanks & Typed Q&A) */}
-              {session.puddingBreakActive &&
+              {isPuddingBreakOpen &&
                 currentConcept &&
                 renderedMode !== 'fill_blanks' &&
                 !isTypedQaMode && (
@@ -3522,17 +3639,20 @@ export function ActiveRecallStage({
                     className="pudding-break-drawer anim-drawer-unfold"
                     role="status"
                   >
-                    <div
-                      style={{
-                        fontFamily: 'var(--font-display)',
-                        fontWeight: 900,
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--apricot-ink)',
-                      }}
-                    >
-                      Pudding break! We&apos;ll try this again in{' '}
-                      {reinsertOffset}{' '}
-                      {reinsertOffset === 1 ? 'card' : 'cards'}.
+                    <div className="pudding-break-drawer-header">
+                      <div
+                        style={{
+                          fontFamily: 'var(--font-display)',
+                          fontWeight: 900,
+                          fontSize: 'var(--text-sm)',
+                          color: 'var(--apricot-ink)',
+                        }}
+                      >
+                        Pudding break! We&apos;ll try this again in{' '}
+                        {reinsertOffset}{' '}
+                        {reinsertOffset === 1 ? 'card' : 'cards'}.
+                      </div>
+                      {renderBreakExplainTrigger()}
                     </div>
                     {(renderedMode === 'order_items' ||
                       renderedMode === 'match_pairs' ||
@@ -3544,10 +3664,6 @@ export function ActiveRecallStage({
                           fontWeight: 700,
                           color: 'var(--ink-primary)',
                           marginTop: 'var(--space-1)',
-                          marginBottom:
-                            currentConcept.remediationNote && !explainOpen
-                              ? '6px'
-                              : 0,
                         }}
                       >
                         Answer:{' '}
@@ -3556,18 +3672,7 @@ export function ActiveRecallStage({
                           : currentConcept.idealAnswer}
                       </div>
                     )}
-                    {currentConcept.remediationNote && !explainOpen && (
-                      <p
-                        style={{
-                          margin: 'var(--space-1) 0 0',
-                          fontSize: 'var(--text-xs)',
-                          color: 'var(--ink-secondary)',
-                          lineHeight: 'var(--leading-relaxed)',
-                        }}
-                      >
-                        {currentConcept.remediationNote}
-                      </p>
-                    )}
+                    {renderBreakExplanationContent()}
                   </div>
                 )}
             </article>
@@ -3575,8 +3680,7 @@ export function ActiveRecallStage({
         </div>
 
         {/* Inline Typing Bar, Unified 3-Pill Helper Strip & Shared Collapsible Explain Drawer */}
-        {currentConcept &&
-          (isInlineTypedMode || isHelperChoiceMode || explainOpen) && (
+        {showStudyTypedControls && currentConcept && (
           <div className="study-typed-controls">
             {isInlineTypedMode &&
               !activeResolution &&
@@ -3660,7 +3764,8 @@ export function ActiveRecallStage({
               )}
 
             {isInlineTypedMode &&
-              (Boolean(activeResolution) || session.puddingBreakActive) && (
+              Boolean(activeResolution?.isCorrect) &&
+              !isPuddingBreakOpen && (
                 <div className="study-post-answer-explain-row">
                   <button
                     type="button"
@@ -3675,7 +3780,7 @@ export function ActiveRecallStage({
                 </div>
               )}
 
-            {isHelperChoiceMode && (
+            {isHelperChoiceMode && !isPuddingBreakOpen && (
               <div
                 className="study-helper-strip"
                 role="group"
@@ -3712,7 +3817,7 @@ export function ActiveRecallStage({
               </div>
             )}
 
-            {explainOpen && (
+            {showStandaloneExplainDrawer && (
               <section
                 className="study-explain-drawer anim-drawer-unfold"
                 aria-label="Concept explanation"

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Concept, Deck } from '../db/schema'
 import {
+  buildFallbackFeynmanPrompt,
   buildFeynmanTopicClusters,
   formatGeminiError,
+  generateFeynmanPrompt,
   gradeFeynmanTeachBack,
   hasApiKey,
   prioritizeConceptualConcepts,
+  reconstructConceptStatement,
   type FeynmanGradeResult,
 } from '../ai'
 import { filterCleanStudyTags } from '../engine/testModes'
@@ -35,37 +38,6 @@ interface FeynmanTeachBackModalProps {
   onClose: () => void
   onPracticeConcept?: (concept: Concept) => void
   onOpenAiSettings?: () => void
-}
-
-function normalizeForComparison(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[.…?!:;,\s]+$/g, '')
-    .replace(/\s+/g, ' ')
-}
-
-function hasDistinctCoreTerm(
-  coreTerm: string,
-  questionPrompt: string,
-): boolean {
-  const rawCore = coreTerm.trim()
-  const rawPrompt = questionPrompt.trim()
-  if (!rawCore || !rawPrompt) return false
-  const normCore = normalizeForComparison(rawCore)
-  const normPrompt = normalizeForComparison(rawPrompt)
-  if (
-    !normCore ||
-    normCore === 'target concept' ||
-    normCore === 'untitled card'
-  ) {
-    return false
-  }
-  if (normCore === normPrompt) return false
-  if (normPrompt.startsWith(normCore) || normCore.startsWith(normPrompt)) {
-    return false
-  }
-  return true
 }
 
 function pickWeakestConcept(list: readonly Concept[]): Concept | null {
@@ -123,6 +95,11 @@ export function FeynmanTeachBackModal({
   )
   const [selectedConceptIndex, setSelectedConceptIndex] =
     useState<number>(initialConceptIndex)
+  const [angleIndex, setAngleIndex] = useState(0)
+  const [questionCache, setQuestionCache] = useState<Record<string, string>>({})
+  const [activeFollowUpQuestion, setActiveFollowUpQuestion] = useState<
+    string | null
+  >(null)
   const [explanation, setExplanation] = useState('')
   const [grading, setGrading] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
@@ -131,6 +108,7 @@ export function FeynmanTeachBackModal({
   const [reactionKey, setReactionKey] = useState(0)
 
   const abortRef = useRef<AbortController | null>(null)
+  const promptAbortRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const activeTopicCluster = useMemo(() => {
@@ -157,35 +135,51 @@ export function FeynmanTeachBackModal({
     ? Math.max(0, activeTopicIndex)
     : safeConceptIndex
 
-  const activePromptText = isTopicMode
-    ? activeTopicCluster.promptText
-    : primaryConcept?.questionPrompt.trim() ||
-      primaryConcept?.coreTerm.trim() ||
-      ''
+  const itemKey = isTopicMode
+    ? `topic:${activeTopicCluster.id}`
+    : primaryConcept
+      ? `concept:${primaryConcept.id}`
+      : null
+  const cacheKey = itemKey ? `${itemKey}:${angleIndex}` : null
 
-  const distinctEyebrow = useMemo(() => {
-    if (isTopicMode) {
-      const count = activeTopicCluster.concepts.length
-      return `${activeTopicCluster.tag} · ${count} ${count === 1 ? 'card' : 'cards'}`
-    }
-    if (!primaryConcept) return null
-    if (
-      hasDistinctCoreTerm(
-        primaryConcept.coreTerm,
-        primaryConcept.questionPrompt,
-      )
-    ) {
-      return primaryConcept.coreTerm.trim()
-    }
-    const cleanTag = filterCleanStudyTags(primaryConcept.tags)[0]
-    return cleanTag ?? null
-  }, [activeTopicCluster, isTopicMode, primaryConcept])
+  const fallbackQuestion = useMemo(() => {
+    if (!itemKey) return ''
+    return buildFallbackFeynmanPrompt({
+      concept: isTopicMode ? null : primaryConcept,
+      topicCluster: activeTopicCluster,
+      deckTitle: deck.title,
+      subjectTag: deck.subjectTag,
+      angleIndex,
+    })
+  }, [
+    activeTopicCluster,
+    angleIndex,
+    deck.subjectTag,
+    deck.title,
+    isTopicMode,
+    itemKey,
+    primaryConcept,
+  ])
+
+  const apiKeyConfigured = hasApiKey()
+  const cachedQuestion = cacheKey ? questionCache[cacheKey] : undefined
+  const activeProfessorQuestion =
+    activeFollowUpQuestion ?? cachedQuestion ?? fallbackQuestion
+
+  const isGeneratingPrompt =
+    Boolean(itemKey && cacheKey) &&
+    activeFollowUpQuestion === null &&
+    apiKeyConfigured &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+    cachedQuestion === undefined
 
   const activeTopicTitle = isTopicMode
     ? activeTopicCluster.topicTitle
     : primaryConcept?.coreTerm.trim() ||
       filterCleanStudyTags(primaryConcept?.tags)[0] ||
-      activePromptText.slice(0, 80)
+      (primaryConcept
+        ? reconstructConceptStatement(primaryConcept).slice(0, 80)
+        : '')
 
   const activeConceptsForGrading = useMemo(() => {
     if (isTopicMode) return activeTopicCluster.concepts
@@ -197,13 +191,12 @@ export function FeynmanTeachBackModal({
     return primaryConcept
   }, [activeTopicCluster, isTopicMode, primaryConcept])
 
-  const apiKeyConfigured = hasApiKey()
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
         abortRef.current?.abort()
+        promptAbortRef.current?.abort()
         onClose()
       }
     }
@@ -211,8 +204,60 @@ export function FeynmanTeachBackModal({
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       abortRef.current?.abort()
+      promptAbortRef.current?.abort()
     }
   }, [onClose])
+
+  useEffect(() => {
+    if (!isGeneratingPrompt || !cacheKey) return
+
+    const controller = new AbortController()
+    promptAbortRef.current?.abort()
+    promptAbortRef.current = controller
+
+    void generateFeynmanPrompt({
+      concept: isTopicMode ? null : primaryConcept,
+      topicCluster: activeTopicCluster,
+      deckTitle: deck.title,
+      subjectTag: deck.subjectTag,
+      angleIndex,
+      signal: controller.signal,
+    })
+      .then((question) => {
+        if (controller.signal.aborted) return
+        setQuestionCache((prev) =>
+          prev[cacheKey] === question ? prev : { ...prev, [cacheKey]: question },
+        )
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        setQuestionCache((prev) =>
+          prev[cacheKey] ? prev : { ...prev, [cacheKey]: fallbackQuestion },
+        )
+      })
+      .finally(() => {
+        if (promptAbortRef.current === controller) {
+          promptAbortRef.current = null
+        }
+      })
+
+    return () => {
+      controller.abort()
+      if (promptAbortRef.current === controller) {
+        promptAbortRef.current = null
+      }
+    }
+  }, [
+    activeTopicCluster,
+    angleIndex,
+    cacheKey,
+    deck.subjectTag,
+    deck.title,
+    fallbackQuestion,
+    isGeneratingPrompt,
+    isTopicMode,
+    primaryConcept,
+  ])
 
   useEffect(() => {
     if (!grading) return
@@ -249,6 +294,8 @@ export function FeynmanTeachBackModal({
     if (tag === selectedTopicTag) return
     triggerHaptic('light')
     setSelectedTopicTag(tag)
+    setAngleIndex(0)
+    setActiveFollowUpQuestion(null)
     resetDraftState()
   }
 
@@ -266,6 +313,8 @@ export function FeynmanTeachBackModal({
           orderedConcepts.length
         setSelectedConceptIndex(nextIdx)
       }
+      setAngleIndex(0)
+      setActiveFollowUpQuestion(null)
       resetDraftState()
     },
     [
@@ -280,8 +329,42 @@ export function FeynmanTeachBackModal({
     ],
   )
 
+  const handleNewAngle = useCallback(() => {
+    if (grading || isGeneratingPrompt) return
+    promptAbortRef.current?.abort()
+    promptAbortRef.current = null
+    setActiveFollowUpQuestion(null)
+    setAngleIndex((prev) => prev + 1)
+    setErrorMsg(null)
+    if (result) {
+      setResult(null)
+      setExplanation('')
+    }
+    playPaperFlip()
+    triggerHaptic('light')
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [grading, isGeneratingPrompt, result])
+
+  const handleAnswerFollowUp = useCallback((followUp: string) => {
+    const trimmed = followUp.trim()
+    if (!trimmed) return
+    abortRef.current?.abort()
+    abortRef.current = null
+    promptAbortRef.current?.abort()
+    promptAbortRef.current = null
+    setActiveFollowUpQuestion(trimmed)
+    setExplanation('')
+    setResult(null)
+    setErrorMsg(null)
+    setGrading(false)
+    setElapsedSeconds(0)
+    playPaperFlip()
+    triggerHaptic('light')
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [])
+
   const handleGrade = useCallback(async () => {
-    if (grading || !activePromptText) return
+    if (grading || !activeProfessorQuestion) return
     if (!hasApiKey()) {
       setErrorMsg(
         'Add your free Google AI Studio key in AI Key settings to grade Teach-Back explanations.',
@@ -307,7 +390,8 @@ export function FeynmanTeachBackModal({
         {
           mode: isTopicMode ? 'topic' : 'concept',
           topicTitle: activeTopicTitle,
-          promptText: activePromptText,
+          promptText: activeProfessorQuestion,
+          professorQuestion: activeProfessorQuestion,
           deckTitle: deck.title,
           subjectTag: deck.subjectTag,
           concepts: activeConceptsForGrading,
@@ -342,7 +426,7 @@ export function FeynmanTeachBackModal({
     }
   }, [
     activeConceptsForGrading,
-    activePromptText,
+    activeProfessorQuestion,
     activeTopicTitle,
     deck.subjectTag,
     deck.title,
@@ -373,7 +457,8 @@ export function FeynmanTeachBackModal({
     : 'focused'
 
   const canCheck = !grading && explanation.trim().length >= 10
-  const hasContent = orderedConcepts.length > 0 && Boolean(activePromptText)
+  const hasContent =
+    orderedConcepts.length > 0 && Boolean(activeProfessorQuestion)
 
   return (
     <div
@@ -384,6 +469,7 @@ export function FeynmanTeachBackModal({
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           abortRef.current?.abort()
+          promptAbortRef.current?.abort()
           onClose()
         }
       }}
@@ -409,6 +495,7 @@ export function FeynmanTeachBackModal({
             className="btn-icon--ghost"
             onClick={() => {
               abortRef.current?.abort()
+              promptAbortRef.current?.abort()
               onClose()
             }}
             aria-label="Close Feynman Teach-Back"
@@ -464,66 +551,73 @@ export function FeynmanTeachBackModal({
                 </div>
               )}
 
-              {/* Flat, Prominent Topic Prompt (Zero Nested Boxes, Zero Duplicate Heading) */}
+              {/* Stable AI Professor Sub-Header + Conceptual Prompt */}
               <section className="feynman-prompt-header">
-                {(distinctEyebrow ||
-                  totalItems > 1 ||
-                  (!isTopicMode && (primaryConcept?.lapses ?? 0) > 0)) && (
-                  <div className="feynman-prompt-meta">
-                    <div className="feynman-prompt-meta-left">
-                      {distinctEyebrow && (
-                        <span className="feynman-prompt-eyebrow">
-                          {distinctEyebrow}
-                        </span>
-                      )}
-                      {!isTopicMode &&
-                        primaryConcept &&
-                        primaryConcept.lapses > 0 && (
-                          <span
-                            className="pill-apricot"
-                            style={{ fontSize: '0.68rem', padding: '1px 8px' }}
-                          >
-                            {primaryConcept.lapses}{' '}
-                            {primaryConcept.lapses === 1 ? 'lapse' : 'lapses'}
-                          </span>
-                        )}
-                    </div>
+                <div className="feynman-sub-bar">
+                  <div className="feynman-sub-bar-left">
+                    <span className="feynman-role-badge">
+                      <TeachBackIcon size={13} />
+                      <span>Professor&apos;s Question</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-ghost feynman-angle-btn"
+                      disabled={grading || isGeneratingPrompt}
+                      onClick={handleNewAngle}
+                      title="Ask the professor for a fresh conceptual angle"
+                    >
+                      <ResetIcon size={13} />
+                      <span>New Angle</span>
+                    </button>
+                  </div>
 
-                    {totalItems > 1 && (
-                      <div className="feynman-prompt-nav">
-                        <span className="feynman-counter">
-                          {currentItemIndex + 1} / {totalItems}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn-icon--ghost feynman-nav-btn"
-                          onClick={() => handleStepItem(-1)}
-                          disabled={grading}
-                          aria-label={
-                            isTopicMode ? 'Previous chapter' : 'Previous concept'
-                          }
-                          title={isTopicMode ? 'Previous topic' : 'Previous concept'}
-                        >
-                          <span aria-hidden="true">←</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-icon--ghost feynman-nav-btn"
-                          onClick={() => handleStepItem(1)}
-                          disabled={grading}
-                          aria-label={
-                            isTopicMode ? 'Next chapter' : 'Next concept'
-                          }
-                          title={isTopicMode ? 'Next topic' : 'Next concept'}
-                        >
-                          <span aria-hidden="true">→</span>
-                        </button>
-                      </div>
-                    )}
+                  {totalItems > 1 && (
+                    <div className="feynman-prompt-nav">
+                      <span className="feynman-counter">
+                        {currentItemIndex + 1} / {totalItems}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-icon--ghost feynman-nav-btn"
+                        onClick={() => handleStepItem(-1)}
+                        disabled={grading}
+                        aria-label={
+                          isTopicMode ? 'Previous chapter' : 'Previous concept'
+                        }
+                        title={
+                          isTopicMode ? 'Previous topic' : 'Previous concept'
+                        }
+                      >
+                        <span aria-hidden="true">←</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-icon--ghost feynman-nav-btn"
+                        onClick={() => handleStepItem(1)}
+                        disabled={grading}
+                        aria-label={
+                          isTopicMode ? 'Next chapter' : 'Next concept'
+                        }
+                        title={isTopicMode ? 'Next topic' : 'Next concept'}
+                      >
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <p className="feynman-prompt-text">{activeProfessorQuestion}</p>
+
+                {isGeneratingPrompt && (
+                  <div
+                    className="feynman-prompt-status"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <SparklesIcon size={13} />
+                    <span>Professor is framing a question...</span>
                   </div>
                 )}
-
-                <p className="feynman-prompt-text">{activePromptText}</p>
               </section>
 
               {/* Missing API Key Banner */}
@@ -585,11 +679,7 @@ export function FeynmanTeachBackModal({
                       }
                     }}
                     disabled={grading}
-                    placeholder={
-                      isTopicMode
-                        ? 'Walk through the core ideas, how they connect, and why this chapter matters — as if teaching a classmate...'
-                        : 'Teach this out loud in plain words: what is it, how does it work, and why does it matter?'
-                    }
+                    placeholder="Explain this in your own words as if teaching a classmate..."
                   />
 
                   {grading && (
@@ -722,6 +812,34 @@ export function FeynmanTeachBackModal({
                       )}
                     </div>
                   )}
+
+                  {/* Socratic Follow-Up Dialogue Loop */}
+                  {result.followUpQuestion && (
+                    <section
+                      className="feynman-followup-card"
+                      aria-label="Professor's follow-up question"
+                    >
+                      <div className="feynman-followup-label">
+                        <TeachBackIcon size={14} />
+                        <span>Professor&apos;s Follow-Up:</span>
+                      </div>
+                      <p className="feynman-followup-question">
+                        {result.followUpQuestion}
+                      </p>
+                      <div className="feynman-followup-actions">
+                        <button
+                          type="button"
+                          className="btn-stationery feynman-followup-btn"
+                          onClick={() =>
+                            handleAnswerFollowUp(result.followUpQuestion)
+                          }
+                        >
+                          <SparklesIcon size={15} />
+                          <span>Answer Follow-Up</span>
+                        </button>
+                      </div>
+                    </section>
+                  )}
                 </div>
               )}
             </>
@@ -767,6 +885,7 @@ export function FeynmanTeachBackModal({
                     className="btn-ghost"
                     onClick={() => {
                       abortRef.current?.abort()
+                      promptAbortRef.current?.abort()
                       onClose()
                     }}
                   >
