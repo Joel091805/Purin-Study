@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   db,
@@ -28,7 +28,6 @@ import {
   syncLibraryWithFirestore,
   toggleAudioMuted,
   triggerHaptic,
-  type CloudSyncState,
   type CloudUserSummary,
   type QuizSettings,
   type SharedDeckSnapshot,
@@ -124,6 +123,20 @@ function getAccountInitial(user: CloudUserSummary): string {
   return source.charAt(0).toUpperCase()
 }
 
+function isSameCloudUser(
+  a: CloudUserSummary | null,
+  b: CloudUserSummary | null,
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.uid === b.uid &&
+    a.displayName === b.displayName &&
+    a.email === b.email &&
+    a.photoURL === b.photoURL
+  )
+}
+
 function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme())
   const [muted, setMuted] = useState<boolean>(() => isAudioMuted())
@@ -150,14 +163,17 @@ function App() {
   const [cloudUser, setCloudUser] = useState<CloudUserSummary | null>(() =>
     getCurrentCloudUser(),
   )
-  const [syncState, setSyncState] = useState<CloudSyncState>(() =>
-    getLastSyncState(),
+  const syncState = useSyncExternalStore(
+    subscribeSyncStatus,
+    getLastSyncState,
+    getLastSyncState,
   )
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   )
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
   const cloudSignedIn = Boolean(cloudUser)
+  const cloudUserUid = cloudUser?.uid ?? null
   const isNativeApp = isNativeCapacitorApp()
   const [dailyReviewPickerOpen, setDailyReviewPickerOpen] = useState(false)
   const [showNewDeckModal, setShowNewDeckModal] = useState(false)
@@ -233,7 +249,7 @@ function App() {
     }
   }, [])
 
-  // Track online/offline connectivity and reactive cloud sync status
+  // Track online/offline connectivity
   useEffect(() => {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
@@ -243,10 +259,6 @@ function App() {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [])
-
-  useEffect(() => {
-    return subscribeSyncStatus(setSyncState)
   }, [])
 
   // Optional non-blocking Firebase redirect completion + auth listener + boot sync
@@ -259,7 +271,7 @@ function App() {
       }
       let lastAutoSyncedUid: string | null = null
       unsubscribe = subscribeFirebaseAuth((user) => {
-        setCloudUser(user)
+        setCloudUser((prev) => (isSameCloudUser(prev, user) ? prev : user))
         if (user && lastAutoSyncedUid !== user.uid) {
           lastAutoSyncedUid = user.uid
           if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -283,15 +295,14 @@ function App() {
 
   // Coalesced background sync on tab resume or returning online when signed in
   useEffect(() => {
-    if (!cloudUser || isNativeApp) return
-    const activeUid = cloudUser.uid
+    if (!cloudUserUid || isNativeApp) return
     const handleVisibilityResume = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
-        void syncLibraryWithFirestore(activeUid).catch(() => undefined)
+        void syncLibraryWithFirestore(cloudUserUid).catch(() => undefined)
       }
     }
     const handleReconnectSync = () => {
-      void syncLibraryWithFirestore(activeUid).catch(() => undefined)
+      void syncLibraryWithFirestore(cloudUserUid).catch(() => undefined)
     }
     document.addEventListener('visibilitychange', handleVisibilityResume)
     window.addEventListener('online', handleReconnectSync)
@@ -299,7 +310,7 @@ function App() {
       document.removeEventListener('visibilitychange', handleVisibilityResume)
       window.removeEventListener('online', handleReconnectSync)
     }
-  }, [cloudUser, isNativeApp])
+  }, [cloudUserUid, isNativeApp])
 
   // Detect ?deck=<CODE> deep-link on app load, clean URL via replaceState, and preview shared deck
   useEffect(() => {
@@ -421,10 +432,41 @@ function App() {
     }
   }, [allConcepts, decks, studyOverlay])
 
-  const handleToggleMute = () => {
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+  }, [])
+
+  const handleToggleMute = useCallback(() => {
     triggerHaptic('light')
     setMuted(toggleAudioMuted())
-  }
+  }, [])
+
+  const handleCloseSettingsDrawer = useCallback(() => {
+    setSettingsDrawerTab(null)
+  }, [])
+
+  const handleSyncStatusChange = useCallback((signedIn: boolean) => {
+    const nextUser = signedIn ? getCurrentCloudUser() : null
+    setCloudUser((prev) => (isSameCloudUser(prev, nextUser) ? prev : nextUser))
+  }, [])
+
+  const handleKeyStatusChange = useCallback((present: boolean) => {
+    setAiKeySaved(present)
+  }, [])
+
+  const handleOpenImportedDeckFromOverlay = useCallback((deckId: string) => {
+    setSettingsDrawerTab(null)
+    setStudyOverlay(null)
+    setActiveTab('decks')
+    setSelectedDeckId(deckId)
+  }, [])
+
+  const handleOpenImportedDeckFromWorkspace = useCallback((deckId: string) => {
+    setSettingsDrawerTab(null)
+    setAddCardsSession(null)
+    setActiveTab('decks')
+    setSelectedDeckId(deckId)
+  }, [])
 
   const handleUpdateQuizSettings = (next: QuizSettings) => {
     setQuizSettings(next)
@@ -599,21 +641,12 @@ function App() {
             conceptCount={allConcepts?.length ?? 0}
             theme={theme}
             muted={muted}
-            onToggleTheme={() =>
-              setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
-            }
+            onToggleTheme={handleToggleTheme}
             onToggleMute={handleToggleMute}
-            onClose={() => setSettingsDrawerTab(null)}
-            onSyncStatusChange={(signedIn) =>
-              setCloudUser(signedIn ? getCurrentCloudUser() : null)
-            }
-            onKeyStatusChange={(present) => setAiKeySaved(present)}
-            onOpenImportedDeck={(deckId) => {
-              setSettingsDrawerTab(null)
-              setStudyOverlay(null)
-              setActiveTab('decks')
-              setSelectedDeckId(deckId)
-            }}
+            onClose={handleCloseSettingsDrawer}
+            onSyncStatusChange={handleSyncStatusChange}
+            onKeyStatusChange={handleKeyStatusChange}
+            onOpenImportedDeck={handleOpenImportedDeckFromOverlay}
           />
         )}
       </div>
@@ -891,7 +924,7 @@ function App() {
             <button
               type="button"
               className="btn-icon--ghost"
-              onClick={handleToggleMute}
+              onClick={() => handleToggleMute()}
               aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
               aria-pressed={!muted}
               title={muted ? 'Sound Muted' : 'Sound On'}
@@ -1133,21 +1166,12 @@ function App() {
           conceptCount={allConcepts?.length ?? 0}
           theme={theme}
           muted={muted}
-          onToggleTheme={() =>
-            setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
-          }
+          onToggleTheme={handleToggleTheme}
           onToggleMute={handleToggleMute}
-          onClose={() => setSettingsDrawerTab(null)}
-          onSyncStatusChange={(signedIn) =>
-            setCloudUser(signedIn ? getCurrentCloudUser() : null)
-          }
-          onKeyStatusChange={(present) => setAiKeySaved(present)}
-          onOpenImportedDeck={(deckId) => {
-            setSettingsDrawerTab(null)
-            setAddCardsSession(null)
-            setActiveTab('decks')
-            setSelectedDeckId(deckId)
-          }}
+          onClose={handleCloseSettingsDrawer}
+          onSyncStatusChange={handleSyncStatusChange}
+          onKeyStatusChange={handleKeyStatusChange}
+          onOpenImportedDeck={handleOpenImportedDeckFromWorkspace}
         />
       )}
 

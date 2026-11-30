@@ -1,9 +1,68 @@
 const MUTE_STORAGE_KEY = 'purinstudy.audio.muted'
 
 let audioCtx: AudioContext | null = null
+let userGestureUnlocked = false
+let unlockListenersAttached = false
+
+function attachGestureUnlockListeners(): void {
+  if (
+    typeof window === 'undefined' ||
+    unlockListenersAttached ||
+    userGestureUnlocked
+  ) {
+    return
+  }
+  unlockListenersAttached = true
+
+  const onFirstActivation = () => {
+    userGestureUnlocked = true
+    window.removeEventListener('pointerdown', onFirstActivation, true)
+    window.removeEventListener('keydown', onFirstActivation, true)
+    if (audioCtx && audioCtx.state === 'suspended') {
+      void audioCtx.resume().catch(() => {})
+    }
+  }
+
+  window.addEventListener('pointerdown', onFirstActivation, {
+    capture: true,
+    passive: true,
+  })
+  window.addEventListener('keydown', onFirstActivation, {
+    capture: true,
+    passive: true,
+  })
+}
+
+attachGestureUnlockListeners()
+
+function hasAudioUserActivation(): boolean {
+  if (userGestureUnlocked) return true
+  if (typeof navigator !== 'undefined') {
+    try {
+      const activation = (
+        navigator as Navigator & {
+          userActivation?: { hasBeenActive?: boolean }
+        }
+      ).userActivation
+      if (activation) {
+        if (activation.hasBeenActive) {
+          userGestureUnlocked = true
+          return true
+        }
+        return false
+      }
+    } catch {
+      // Fall back to gesture unlock listeners
+    }
+  }
+  return userGestureUnlocked
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
+  attachGestureUnlockListeners()
+  if (!hasAudioUserActivation()) return null
+
   if (audioCtx) {
     if (audioCtx.state === 'suspended') {
       void audioCtx.resume().catch(() => {})

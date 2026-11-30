@@ -273,22 +273,35 @@ export function getActiveFirebaseConfigInfo(): FirebaseConfigSummary {
 
 let cachedApp: FirebaseApp | null = null
 let cachedConfigFingerprint = ''
+let cachedCloudUser: Readonly<CloudUserSummary> | null = null
 let pendingRedirectCheck: Promise<CloudUserSummary | null> | null = null
 let activeSyncPromise: Promise<CloudSyncSummary> | null = null
 let lastRedirectAuthError: string | null = null
 const redirectErrorListeners = new Set<(message: string | null) => void>()
-let lastSyncState: CloudSyncState = {
+let cachedSyncState: Readonly<CloudSyncState> = Object.freeze({
   status: 'idle',
   lastSyncedAt: getLastSyncTimestamp(),
   error: null,
-}
+})
 const syncStatusListeners = new Set<(state: CloudSyncState) => void>()
 
 function emitSyncState(next: CloudSyncState): void {
-  lastSyncState = next
+  if (
+    cachedSyncState.status === next.status &&
+    cachedSyncState.lastSyncedAt === next.lastSyncedAt &&
+    cachedSyncState.error === next.error
+  ) {
+    return
+  }
+  const frozenNext: Readonly<CloudSyncState> = Object.freeze({
+    status: next.status,
+    lastSyncedAt: next.lastSyncedAt,
+    error: next.error,
+  })
+  cachedSyncState = frozenNext
   for (const listener of syncStatusListeners) {
     try {
-      listener(next)
+      listener(frozenNext)
     } catch {
       // Ignore listener errors
     }
@@ -296,24 +309,20 @@ function emitSyncState(next: CloudSyncState): void {
 }
 
 export function getLastSyncState(): CloudSyncState {
-  return lastSyncState
+  return cachedSyncState
 }
 
 export function subscribeSyncStatus(
   listener: (state: CloudSyncState) => void,
 ): () => void {
   syncStatusListeners.add(listener)
-  try {
-    listener(lastSyncState)
-  } catch {
-    // Ignore listener errors
-  }
   return () => {
     syncStatusListeners.delete(listener)
   }
 }
 
 function setLastRedirectAuthError(message: string | null): void {
+  if (lastRedirectAuthError === message) return
   lastRedirectAuthError = message
   for (const listener of redirectErrorListeners) {
     try {
@@ -344,6 +353,7 @@ export function subscribeRedirectAuthError(
 async function resetFirebaseInstance(): Promise<void> {
   pendingRedirectCheck = null
   activeSyncPromise = null
+  cachedCloudUser = null
   setLastRedirectAuthError(null)
   emitSyncState({
     status: 'idle',
@@ -470,13 +480,30 @@ function ensureFirebaseServices(): {
 }
 
 function toCloudUserSummary(user: User | null): CloudUserSummary | null {
-  if (!user) return null
-  return {
-    uid: user.uid,
-    displayName: user.displayName,
-    email: user.email,
-    photoURL: user.photoURL,
+  if (!user) {
+    cachedCloudUser = null
+    return null
   }
+  const uid = user.uid
+  const displayName = user.displayName ?? null
+  const email = user.email ?? null
+  const photoURL = user.photoURL ?? null
+  if (
+    cachedCloudUser &&
+    cachedCloudUser.uid === uid &&
+    cachedCloudUser.displayName === displayName &&
+    cachedCloudUser.email === email &&
+    cachedCloudUser.photoURL === photoURL
+  ) {
+    return cachedCloudUser
+  }
+  cachedCloudUser = Object.freeze({
+    uid,
+    displayName,
+    email,
+    photoURL,
+  })
+  return cachedCloudUser
 }
 
 export function subscribeFirebaseAuth(
@@ -632,10 +659,11 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
  * Dexie decks, concepts, or review logs.
  */
 export async function signOutFromFirebase(): Promise<void> {
+  cachedCloudUser = null
   setLastRedirectAuthError(null)
   emitSyncState({
     status: 'idle',
-    lastSyncedAt: lastSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
+    lastSyncedAt: cachedSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
     error: null,
   })
   const services = ensureFirebaseServices()
@@ -1098,7 +1126,7 @@ export function syncLibraryWithFirestore(
 
   emitSyncState({
     status: 'syncing',
-    lastSyncedAt: lastSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
+    lastSyncedAt: cachedSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
     error: null,
   })
 
@@ -1117,7 +1145,7 @@ export function syncLibraryWithFirestore(
     .catch((err: unknown) => {
       emitSyncState({
         status: 'error',
-        lastSyncedAt: lastSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
+        lastSyncedAt: cachedSyncState.lastSyncedAt ?? getLastSyncTimestamp(),
         error: formatFirebaseSyncError(err),
       })
       throw err

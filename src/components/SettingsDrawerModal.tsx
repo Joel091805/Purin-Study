@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   clearApiKey,
   formatGeminiError,
@@ -15,9 +15,9 @@ import {
   downloadFullLibraryBackup,
   formatFirebaseSyncError,
   getActiveFirebaseConfigInfo,
+  getCurrentCloudUser,
   getLastRedirectAuthError,
   getLastSyncState,
-  getLastSyncTimestamp,
   importLibraryFromJson,
   importSharedDeckByCode,
   isNativeCapacitorApp,
@@ -31,7 +31,6 @@ import {
   subscribeSyncStatus,
   syncLibraryWithFirestore,
   triggerHaptic,
-  type CloudSyncState,
   type CloudSyncSummary,
   type CloudUserSummary,
   type FirebaseConfigSummary,
@@ -77,8 +76,10 @@ const DRAWER_TABS: ReadonlyArray<{ id: SettingsDrawerTab; label: string }> = [
   { id: 'ai', label: 'AI Key' },
 ]
 
-function formatSyncTime(ts: number | null): string {
-  if (!ts) return 'Never synced'
+function formatSyncTime(ts: number | null | undefined): string {
+  if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) {
+    return 'Never synced'
+  }
   try {
     return new Date(ts).toLocaleString(undefined, {
       month: 'short',
@@ -89,6 +90,25 @@ function formatSyncTime(ts: number | null): string {
   } catch {
     return 'Recently'
   }
+}
+
+function getCloudAccountInitial(user: CloudUserSummary): string {
+  const source = user.displayName?.trim() || user.email?.trim() || 'P'
+  return source.charAt(0).toUpperCase()
+}
+
+function isSameCloudUser(
+  a: CloudUserSummary | null,
+  b: CloudUserSummary | null,
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.uid === b.uid &&
+    a.displayName === b.displayName &&
+    a.email === b.email &&
+    a.photoURL === b.photoURL
+  )
 }
 
 export function SettingsDrawerModal({
@@ -104,19 +124,29 @@ export function SettingsDrawerModal({
   onKeyStatusChange,
   onOpenImportedDeck,
 }: SettingsDrawerModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsDrawerTab>(initialTab)
+  const [tabOverride, setTabOverride] = useState<{
+    forInitialTab: SettingsDrawerTab
+    tab: SettingsDrawerTab
+  } | null>(null)
+  const activeTab: SettingsDrawerTab =
+    tabOverride && tabOverride.forInitialTab === initialTab
+      ? tabOverride.tab
+      : initialTab
 
   // Firebase Config & Auth state
   const [configInfo, setConfigInfo] = useState<FirebaseConfigSummary>(() =>
     getActiveFirebaseConfigInfo(),
   )
-  const [cloudUser, setCloudUser] = useState<CloudUserSummary | null>(null)
-  const [syncState, setSyncState] = useState<CloudSyncState>(() =>
-    getLastSyncState(),
+  const [cloudUser, setCloudUser] = useState<CloudUserSummary | null>(() =>
+    getActiveFirebaseConfigInfo().configured ? getCurrentCloudUser() : null,
   )
-  const [lastSyncAt, setLastSyncAt] = useState<number | null>(
-    () => getLastSyncState().lastSyncedAt ?? getLastSyncTimestamp(),
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
+  const syncState = useSyncExternalStore(
+    subscribeSyncStatus,
+    getLastSyncState,
+    getLastSyncState,
   )
+  const lastSyncAt = syncState.lastSyncedAt
 
   // Share & Backup state
   const [shareCodeInput, setShareCodeInput] = useState('')
@@ -162,26 +192,27 @@ export function SettingsDrawerModal({
   )
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  const onSyncStatusChangeRef = useRef(onSyncStatusChange)
   const savedKeyPresent = getStoredApiKey().length > 0
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    onSyncStatusChangeRef.current = onSyncStatusChange
+  }, [onSyncStatusChange])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        onClose()
+        onCloseRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
-
-  useEffect(() => {
-    return subscribeSyncStatus((nextState) => {
-      setSyncState(nextState)
-      if (nextState.lastSyncedAt) {
-        setLastSyncAt(nextState.lastSyncedAt)
-      }
-    })
   }, [])
 
   useEffect(() => {
@@ -195,26 +226,21 @@ export function SettingsDrawerModal({
   useEffect(() => {
     if (!configInfo.configured) return
     const unsubscribe = subscribeFirebaseAuth((user) => {
-      setCloudUser(user)
+      setCloudUser((prev) => (isSameCloudUser(prev, user) ? prev : user))
       if (user) {
         clearLastRedirectAuthError()
       }
-      onSyncStatusChange?.(Boolean(user))
+      onSyncStatusChangeRef.current?.(Boolean(user))
     })
     return () => unsubscribe()
-  }, [
-    configInfo.configured,
-    configInfo.projectId,
-    configInfo.source,
-    onSyncStatusChange,
-  ])
+  }, [configInfo.configured, configInfo.projectId, configInfo.source])
 
   const activeCloudUser = configInfo.configured ? cloudUser : null
   const isSyncing = syncing || syncState.status === 'syncing'
 
   const handleSelectTab = (tab: SettingsDrawerTab) => {
     triggerHaptic('light')
-    setActiveTab(tab)
+    setTabOverride({ forInitialTab: initialTab, tab })
     if (tab === 'ai') {
       setRpdUsage(getDailyRpdUsage())
     }
@@ -346,7 +372,6 @@ export function SettingsDrawerModal({
     setCloudBanner(null)
     try {
       const summary: CloudSyncSummary = await syncLibraryWithFirestore(uid)
-      setLastSyncAt(summary.syncedAt)
       const totalChanges =
         summary.pushedDecks +
         summary.pulledDecks +
@@ -522,7 +547,7 @@ export function SettingsDrawerModal({
           <button
             type="button"
             className="btn-icon--ghost"
-            onClick={onClose}
+            onClick={() => onClose()}
             aria-label="Close settings"
           >
             <CloseIcon />
@@ -565,7 +590,7 @@ export function SettingsDrawerModal({
               type="button"
               className="settings-pref-tile"
               aria-pressed={!muted}
-              onClick={onToggleMute}
+              onClick={() => onToggleMute()}
               aria-label={muted ? 'Turn on sound effects' : 'Mute sound effects'}
             >
               <span className="settings-pref-leading">
@@ -915,24 +940,58 @@ export function SettingsDrawerModal({
                         gap: 'var(--space-2)',
                       }}
                     >
-                      <div style={{ minWidth: 0 }}>
-                        <div
-                          style={{
-                            fontFamily: 'var(--font-display)',
-                            fontWeight: 900,
-                            fontSize: 'var(--text-sm)',
-                          }}
-                        >
-                          {activeCloudUser.displayName || 'Google Account'}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 'var(--text-xs)',
-                            color: 'var(--ink-secondary)',
-                            fontFamily: 'var(--font-mono)',
-                          }}
-                        >
-                          {activeCloudUser.email || activeCloudUser.uid}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 'var(--space-2)',
+                          minWidth: 0,
+                          flex: '1 1 180px',
+                        }}
+                      >
+                        {activeCloudUser.photoURL?.trim() &&
+                        failedAvatarUrl !== activeCloudUser.photoURL ? (
+                          <img
+                            className="account-avatar-img"
+                            src={activeCloudUser.photoURL}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedAvatarUrl(activeCloudUser.photoURL ?? null)
+                            }
+                          />
+                        ) : (
+                          <span
+                            className="account-avatar-fallback"
+                            aria-hidden="true"
+                          >
+                            {getCloudAccountInitial(activeCloudUser)}
+                          </span>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontFamily: 'var(--font-display)',
+                              fontWeight: 900,
+                              fontSize: 'var(--text-sm)',
+                              color: 'var(--ink-primary)',
+                              overflowWrap: 'anywhere',
+                            }}
+                          >
+                            {activeCloudUser.displayName?.trim() || 'Google Account'}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 'var(--text-xs)',
+                              color: 'var(--ink-secondary)',
+                              fontFamily: 'var(--font-mono)',
+                              overflowWrap: 'anywhere',
+                            }}
+                          >
+                            {activeCloudUser.email?.trim() ||
+                              activeCloudUser.uid ||
+                              'Signed-in account'}
+                          </div>
                         </div>
                       </div>
                       <span
@@ -940,6 +999,7 @@ export function SettingsDrawerModal({
                           fontSize: '0.72rem',
                           fontFamily: 'var(--font-mono)',
                           color: 'var(--ink-secondary)',
+                          flexShrink: 0,
                         }}
                       >
                         Last sync: {formatSyncTime(lastSyncAt)}
@@ -970,7 +1030,7 @@ export function SettingsDrawerModal({
                         className="btn-pudding"
                         style={{ flex: '1 1 180px', minHeight: '44px' }}
                         disabled={isSyncing || authBusy}
-                        onClick={() => void runSync(activeCloudUser.uid)}
+                        onClick={() => void runSync(activeCloudUser.uid || undefined)}
                       >
                         <ResetIcon size={16} />
                         <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
@@ -1002,7 +1062,7 @@ export function SettingsDrawerModal({
                       className="btn-pudding"
                       style={{ width: '100%' }}
                       disabled={authBusy}
-                      onClick={handleGoogleSignIn}
+                      onClick={() => handleGoogleSignIn()}
                     >
                       <CloudSyncIcon size={17} />
                       <span>
@@ -1214,7 +1274,7 @@ export function SettingsDrawerModal({
                     className="btn-stationery"
                     style={{ minHeight: '42px', padding: '0 var(--space-3)' }}
                     disabled={!savedKeyPresent && !apiKeyInput}
-                    onClick={handleClearKey}
+                    onClick={() => handleClearKey()}
                   >
                     <TrashIcon size={15} />
                     <span>Clear</span>

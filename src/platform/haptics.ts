@@ -18,6 +18,20 @@ function isNativePlatform(): boolean {
   }
 }
 
+function hasWebUserActivation(): boolean {
+  if (typeof navigator === 'undefined') return false
+  try {
+    const activation = (
+      navigator as Navigator & {
+        userActivation?: { hasBeenActive?: boolean }
+      }
+    ).userActivation
+    return activation ? Boolean(activation.hasBeenActive) : true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Native Taptic Engine & Android Haptics adapter powered by @capacitor/haptics.
  * Uses native Haptics.impact / Haptics.notification on Capacitor iOS & Android
@@ -55,6 +69,7 @@ export function triggerHaptic(kind: HapticKind): void {
 
   if (typeof navigator === 'undefined') return
   if (typeof navigator.vibrate !== 'function') return
+  if (!hasWebUserActivation()) return
   try {
     navigator.vibrate(WEB_VIBRATION_MS[kind])
   } catch {
