@@ -1103,15 +1103,60 @@
 }
 
 .mcq-option[data-state="correct"] {
-  background-color: var(--state-matcha-bg);
-  border-color: var(--state-matcha);
+  background-color: var(--matcha-soft);
+  border-color: var(--matcha-ink);
+  color: var(--matcha-ink);
   box-shadow: var(--shadow-matcha);
+}
+
+.mcq-option[data-state="correct"] .mcq-index-badge {
+  border-color: var(--matcha-ink);
+  color: var(--matcha-ink);
 }
 
 .mcq-option[data-state="wrong"] {
   background-color: var(--state-apricot-bg);
   border-color: var(--state-apricot);
   box-shadow: var(--shadow-apricot);
+}
+
+.mcq-option-text {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.mcq-option--eliminated {
+  opacity: 0.48;
+  background-color: var(--surface-elevated);
+  border-color: var(--border-caramel);
+  color: var(--ink-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.mcq-option--eliminated .mcq-option-text {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+.mcq-option--eliminated .mcq-index-badge {
+  border-color: var(--border-caramel);
+  color: var(--ink-muted);
+  background-color: var(--surface-card);
+}
+
+[data-theme="dark"] .mcq-option--eliminated {
+  opacity: 0.46;
+  background-color: #281C15;
+  border-color: #4A3528;
+  color: #8C7260;
+}
+
+[data-theme="dark"] .mcq-option--eliminated .mcq-index-badge {
+  border-color: #4A3528;
+  color: #8C7260;
+  background-color: #221812;
 }
 
 .mcq-index-badge {
@@ -1835,12 +1880,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  max-width: 100%;
   min-height: 40px;
   padding: var(--space-2) var(--space-3);
   font-family: var(--font-body);
   font-size: var(--text-sm);
   font-weight: 600;
   text-align: left;
+  overflow-wrap: break-word;
   color: var(--ink-primary);
   background-color: var(--surface-card);
   border: var(--border-ink);
@@ -1867,6 +1914,7 @@
 .order-chip[data-state="correct"] {
   background-color: var(--state-matcha-bg);
   border-color: var(--state-matcha);
+  color: var(--matcha-ink);
   box-shadow: var(--shadow-matcha);
 }
 
@@ -1874,6 +1922,31 @@
   background-color: var(--state-apricot-bg);
   border-color: var(--state-apricot);
   box-shadow: var(--shadow-apricot);
+}
+
+.order-chip[data-state="hinted"] {
+  background-color: var(--caramel-soft);
+  border-color: var(--caramel-border);
+  color: var(--caramel-accent);
+  box-shadow: none;
+  cursor: default;
+}
+
+.order-chip[data-state="hinted"] .mcq-index-badge {
+  border-color: var(--caramel-border);
+  color: var(--caramel-accent);
+}
+
+.order-chip[data-state="revealed"] {
+  background-color: var(--apricot-soft);
+  border-color: var(--apricot-ink);
+  color: var(--apricot-ink);
+  box-shadow: var(--shadow-apricot);
+}
+
+.order-chip[data-state="revealed"] .mcq-index-badge {
+  border-color: var(--apricot-ink);
+  color: var(--apricot-ink);
 }
 
 /* --- Attached Card Image Framing --- */
@@ -5477,7 +5550,10 @@
   color: var(--ink-secondary);
 }
 
-.study-nonslot-hint {
+.study-nonslot-hint,
+.study-hint-banner {
+  box-sizing: border-box;
+  width: 100%;
   padding: 9px 13px;
   border-radius: var(--radius-md);
   background-color: var(--custard-tint);
@@ -5488,6 +5564,7 @@
   font-weight: 600;
   line-height: var(--leading-snug);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 /* --- Inline Typing Bar & Slim 3-Pill Study Helper Strip --- */
@@ -5653,6 +5730,53 @@
 .study-helper-pill:focus-visible {
   outline: 3px solid var(--accent-purin);
   outline-offset: 2px;
+}
+
+.study-helper-pill:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+}
+
+[data-theme="dark"] .study-helper-pill:disabled {
+  background-color: #3A291F;
+  color: #8C7260;
+  border-color: #543D2E;
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
+@media (max-width: 479px) {
+  .study-focus-column {
+    gap: 14px;
+  }
+
+  .study-typed-controls {
+    margin-top: 10px;
+    gap: 8px;
+  }
+
+  .study-helper-strip {
+    gap: 6px;
+  }
+
+  .study-helper-pill {
+    padding: 0 8px;
+    gap: 5px;
+  }
+
+  .study-prompt-centered--mcq {
+    margin-bottom: 14px;
+  }
+
+  .mcq-list {
+    gap: 10px;
+  }
+
+  .mcq-option {
+    padding: 12px 14px;
+    min-height: 44px;
+  }
 }
 
 /* Inline Collapsible Explain Drawer */

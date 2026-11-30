@@ -35,6 +35,7 @@ import {
   TEST_MODES,
   type McqChoice,
   type OrderChip,
+  type TrueFalseChallenge,
 } from '../engine/testModes'
 import {
   playPaperFlip,
@@ -185,6 +186,66 @@ const MCQ_LETTERS = ['A', 'B', 'C', 'D'] as const
 const CLOSING_PUNCT_RE = /^[.,;:!?)\]]+$/
 const OPENING_PUNCT_RE = /^[([]+$/
 
+function stripLeadingBooleanPrefix(note: string): string {
+  const trimmed = note.trim()
+  if (
+    /^(?:(?:this\s+statement\s+is\s+|answer\s*:\s*)?(?:true|false))[.!?]*$/i.test(
+      trimmed,
+    )
+  ) {
+    return ''
+  }
+  return trimmed
+    .replace(
+      /^(?:(?:this\s+statement\s+is\s+|answer\s*:\s*)?(?:true|false))[\s.:;!–—-]+/i,
+      '',
+    )
+    .trim()
+}
+
+function buildTrueFalseHintClue(
+  concept: Concept,
+  challenge: TrueFalseChallenge,
+): string | null {
+  const note = concept.remediationNote.trim()
+  if (note.length > 0) {
+    const sanitized = stripLeadingBooleanPrefix(note)
+    if (sanitized.length > 0) {
+      return sanitized
+    }
+  }
+  if (
+    !challenge.isNativeStatement &&
+    challenge.actualAnswer.trim().length > 0
+  ) {
+    const masked = challenge.actualAnswer
+      .trim()
+      .split(/\s+/)
+      .map((word) => formatSlotHintMask(word))
+      .join(' ')
+    return `Answer clue: ${masked}`
+  }
+  return null
+}
+
+function pickNextEliminatedMcqIndex(
+  choices: readonly McqChoice[],
+  eliminated: readonly number[],
+  seedKey: string,
+): number | null {
+  const remainingWrong = choices
+    .map((choice, idx) => ({ choice, idx }))
+    .filter(({ choice, idx }) => !choice.isCorrect && !eliminated.includes(idx))
+  if (remainingWrong.length === 0) return null
+  let hash = 2166136261
+  const key = `${seedKey}::${eliminated.length}`
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return remainingWrong[(hash >>> 0) % remainingWrong.length].idx
+}
+
 export function ActiveRecallStage({
   deck,
   concepts,
@@ -255,6 +316,9 @@ export function ActiveRecallStage({
   const [blankInputs, setBlankInputs] = useState<string[]>([])
   const [typedQaInput, setTypedQaInput] = useState('')
   const [placedChipIds, setPlacedChipIds] = useState<string[]>([])
+  const [eliminatedMcqIndices, setEliminatedMcqIndices] = useState<number[]>([])
+  const [trueFalseHintRevealed, setTrueFalseHintRevealed] = useState(false)
+  const [orderLockedCount, setOrderLockedCount] = useState(0)
 
   // Progressive word-slot & helper strip state (Phase 6.10)
   const [solvedSlotIds, setSolvedSlotIds] = useState<string[]>([])
@@ -289,6 +353,9 @@ export function ActiveRecallStage({
   const cardShownAtRef = useRef<number>(0)
   const advanceTimerRef = useRef<number | null>(null)
   const pendingAutoAdvanceRatingRef = useRef<ReviewRating | null>(null)
+  const explainOpenRef = useRef(false)
+  const autoAdvanceCancelledRef = useRef(false)
+  const turnGenRef = useRef(0)
   const lastTurnSyncRef = useRef<{
     index: number
     conceptId: string | undefined
@@ -298,6 +365,9 @@ export function ActiveRecallStage({
     idealAnswer: string | undefined
     questionPrompt: string | undefined
     cardFormat: Concept['cardFormat']
+    orderedItemsKey: string | undefined
+    distractorsKey: string | undefined
+    isTrueAnswer: boolean | undefined
   } | null>(null)
   const wrongMatchTimerRef = useRef<number | null>(null)
   const joyfulTimerRef = useRef<number | null>(null)
@@ -407,15 +477,26 @@ export function ActiveRecallStage({
       : null
 
   const clearCardDraftState = useCallback(() => {
+    turnGenRef.current += 1
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current)
+      advanceTimerRef.current = null
+    }
     abortInFlightExplain()
     if (inputErrorTimerRef.current !== null) {
       window.clearTimeout(inputErrorTimerRef.current)
       inputErrorTimerRef.current = null
     }
+    explainOpenRef.current = false
+    autoAdvanceCancelledRef.current = false
+    pendingAutoAdvanceRatingRef.current = null
     setQuizResolution(null)
     setBlankInputs([])
     setTypedQaInput('')
     setPlacedChipIds([])
+    setEliminatedMcqIndices([])
+    setTrueFalseHintRevealed(false)
+    setOrderLockedCount(0)
     setSelectedLeftId(null)
     setSelectedRightId(null)
     setMatchedConceptIds([])
@@ -435,12 +516,15 @@ export function ActiveRecallStage({
     setExplainError(null)
     setExplainElapsedSec(0)
     setPausedAdvanceRating(null)
-    pendingAutoAdvanceRatingRef.current = null
   }, [abortInFlightExplain])
 
   // Reset all per-card interactive state & response timing on every queue turn
   // AND whenever mid-session card edits (E / InlineCardEditorModal) update the active card's
   // highlights or answer content (while ignoring review-scheduling / explain-cache updatedAt ticks)
+  const currentOrderedItemsKey = currentConcept?.orderedItems?.join('\u0001')
+  const currentDistractorsKey =
+    currentConcept?.plausibleDistractors?.join('\u0001')
+
   useEffect(() => {
     const nextSig = {
       index: session.currentIndex,
@@ -451,6 +535,9 @@ export function ActiveRecallStage({
       idealAnswer: currentConcept?.idealAnswer,
       questionPrompt: currentConcept?.questionPrompt,
       cardFormat: currentConcept?.cardFormat,
+      orderedItemsKey: currentOrderedItemsKey,
+      distractorsKey: currentDistractorsKey,
+      isTrueAnswer: currentConcept?.isTrueAnswer,
     }
     const prevSig = lastTurnSyncRef.current
     const shouldReset =
@@ -462,7 +549,10 @@ export function ActiveRecallStage({
       prevSig.clozeSentence !== nextSig.clozeSentence ||
       prevSig.idealAnswer !== nextSig.idealAnswer ||
       prevSig.questionPrompt !== nextSig.questionPrompt ||
-      prevSig.cardFormat !== nextSig.cardFormat
+      prevSig.cardFormat !== nextSig.cardFormat ||
+      prevSig.orderedItemsKey !== nextSig.orderedItemsKey ||
+      prevSig.distractorsKey !== nextSig.distractorsKey ||
+      prevSig.isTrueAnswer !== nextSig.isTrueAnswer
 
     lastTurnSyncRef.current = nextSig
     if (!shouldReset) return
@@ -485,6 +575,9 @@ export function ActiveRecallStage({
     currentConcept?.idealAnswer,
     currentConcept?.questionPrompt,
     currentConcept?.cardFormat,
+    currentConcept?.isTrueAnswer,
+    currentOrderedItemsKey,
+    currentDistractorsKey,
     testMode,
     quizSettings.questionStyle,
     clearCardDraftState,
@@ -749,6 +842,59 @@ export function ActiveRecallStage({
 
   const isUnifiedFillBlanks = isFillBlanksMode && progressivePlan.enabled
   const isInlineTypedMode = isTypedQaMode || isUnifiedFillBlanks
+  const isHelperChoiceMode =
+    renderedMode === 'mcq' ||
+    renderedMode === 'true_false' ||
+    renderedMode === 'order_items'
+
+  const trueFalseHintClue = useMemo(() => {
+    if (
+      renderedMode !== 'true_false' ||
+      !currentConcept ||
+      !trueFalseChallenge
+    ) {
+      return null
+    }
+    return buildTrueFalseHintClue(currentConcept, trueFalseChallenge)
+  }, [currentConcept, renderedMode, trueFalseChallenge])
+
+  const isCardResolved =
+    Boolean(activeResolution) || session.puddingBreakActive
+
+  const isHelperChoiceHintDisabled = useMemo(() => {
+    if (isCardResolved) return true
+    if (renderedMode === 'mcq') {
+      const remainingWrong = mcqChoices.filter(
+        (c, idx) => !c.isCorrect && !eliminatedMcqIndices.includes(idx),
+      ).length
+      return (
+        eliminatedMcqIndices.length >= Math.max(0, mcqChoices.length - 2) ||
+        remainingWrong === 0
+      )
+    }
+    if (renderedMode === 'true_false') {
+      return trueFalseHintRevealed || trueFalseHintClue === null
+    }
+    if (renderedMode === 'order_items') {
+      if (!orderChallenge) return true
+      const unplacedCount =
+        orderChallenge.correctOrder.length - placedChipIds.length
+      const hasMismatch = orderChallenge.correctOrder.some(
+        (chip, idx) => placedChipIds[idx] !== chip.id,
+      )
+      return unplacedCount < 2 || !hasMismatch
+    }
+    return true
+  }, [
+    eliminatedMcqIndices,
+    isCardResolved,
+    mcqChoices,
+    orderChallenge,
+    placedChipIds,
+    renderedMode,
+    trueFalseHintClue,
+    trueFalseHintRevealed,
+  ])
 
   const expression: PurinExpression = useMemo(() => {
     if (complete) return 'celebrate'
@@ -791,6 +937,12 @@ export function ActiveRecallStage({
       rating: ReviewRating,
       options?: { autoAdvanceDelayMs?: number; skipFeedback?: boolean },
     ) => {
+      const turnGen = turnGenRef.current
+      const delay = options?.autoAdvanceDelayMs ?? 0
+      if (rating > 1 && delay > 0) {
+        pendingAutoAdvanceRatingRef.current = rating
+      }
+
       const now = new Date()
       const startedAt = cardShownAtRef.current || now.getTime()
       const responseTimeMs = Math.max(0, now.getTime() - startedAt)
@@ -804,6 +956,10 @@ export function ActiveRecallStage({
         responseTimeMs,
         schedulingPatch,
       })
+
+      if (turnGenRef.current !== turnGen) {
+        return
+      }
 
       const applyNow = () => {
         setSession((prev) => {
@@ -837,16 +993,20 @@ export function ActiveRecallStage({
           setWobbleKey((k) => k + 1)
           triggerJoyfulReaction(nextStreak)
         }
-        const delay = options?.autoAdvanceDelayMs ?? 0
         if (delay > 0) {
-          pendingAutoAdvanceRatingRef.current = rating
-          advanceTimerRef.current = window.setTimeout(() => {
-            advanceTimerRef.current = null
+          if (explainOpenRef.current || autoAdvanceCancelledRef.current) {
             pendingAutoAdvanceRatingRef.current = null
-            setSession((prev) => applyReviewToSession(prev, rating).nextState)
-            setFlippedEntryId(null)
-            clearCardDraftState()
-          }, delay)
+            setPausedAdvanceRating(rating)
+          } else {
+            pendingAutoAdvanceRatingRef.current = rating
+            advanceTimerRef.current = window.setTimeout(() => {
+              advanceTimerRef.current = null
+              pendingAutoAdvanceRatingRef.current = null
+              setSession((prev) => applyReviewToSession(prev, rating).nextState)
+              setFlippedEntryId(null)
+              clearCardDraftState()
+            }, delay)
+          }
         } else {
           pendingAutoAdvanceRatingRef.current = null
           setSession((prev) => applyReviewToSession(prev, rating).nextState)
@@ -1130,6 +1290,7 @@ export function ActiveRecallStage({
 
   const handleStopExplain = useCallback(() => {
     abortInFlightExplain()
+    explainOpenRef.current = false
     setExplainStatus('idle')
     setExplainElapsedSec(0)
     setExplainOpen(false)
@@ -1218,6 +1379,7 @@ export function ActiveRecallStage({
   const handleToggleExplain = useCallback(() => {
     if (!currentConcept) return
     if (explainOpen) {
+      explainOpenRef.current = false
       if (explainStatus === 'loading') {
         abortInFlightExplain()
         setExplainStatus('idle')
@@ -1227,20 +1389,24 @@ export function ActiveRecallStage({
       return
     }
 
+    explainOpenRef.current = true
+
     // If an auto-advance timer is pending (e.g. correct MCQ / T-F / Order),
-    // pause it so the user can calmly read the AI explanation and tap "Got It — Next"
-    if (
-      advanceTimerRef.current !== null &&
-      pendingAutoAdvanceRatingRef.current !== null
-    ) {
+    // immediately cancel it so the card never transitions away while reading or generating
+    if (advanceTimerRef.current !== null) {
       window.clearTimeout(advanceTimerRef.current)
       advanceTimerRef.current = null
+    }
+    if (pendingAutoAdvanceRatingRef.current !== null) {
+      autoAdvanceCancelledRef.current = true
       setPausedAdvanceRating(pendingAutoAdvanceRatingRef.current)
       pendingAutoAdvanceRatingRef.current = null
     }
 
     setExplainOpen(true)
-    setUsedExplain(true)
+    if (!activeResolution && !session.puddingBreakActive) {
+      setUsedExplain(true)
+    }
     triggerHaptic('light')
 
     const cached = currentConcept.remediationNote.trim()
@@ -1260,11 +1426,13 @@ export function ActiveRecallStage({
     void handleRunExplain()
   }, [
     abortInFlightExplain,
+    activeResolution,
     currentConcept,
     explainOpen,
     explainStatus,
     explainText,
     handleRunExplain,
+    session.puddingBreakActive,
   ])
 
   const handleResumePausedAdvance = useCallback(() => {
@@ -1302,7 +1470,7 @@ export function ActiveRecallStage({
 
   // --- Interactive Mode Handlers (Auto-Graded) ---
   const handleSelectMcq = useCallback(
-    (choice: McqChoice) => {
+    (choice: McqChoice, choiceIdx?: number) => {
       if (
         !currentConcept ||
         !activeEntryId ||
@@ -1312,13 +1480,27 @@ export function ActiveRecallStage({
         return
       }
 
+      const idx =
+        choiceIdx ??
+        mcqChoices.findIndex((candidate) => candidate.id === choice.id)
+      if (idx !== -1 && eliminatedMcqIndices.includes(idx)) {
+        return
+      }
+
+      const earnedRating: ReviewRating = choice.isCorrect
+        ? usedHint || usedExplain
+          ? 2
+          : 3
+        : 1
+
       setQuizResolution({
         entryId: activeEntryId,
         isCorrect: choice.isCorrect,
         selectedChoiceId: choice.id,
+        earnedRating,
       })
 
-      void commitReviewRating(currentConcept, choice.isCorrect ? 3 : 1, {
+      void commitReviewRating(currentConcept, earnedRating, {
         autoAdvanceDelayMs: choice.isCorrect ? 650 : 0,
       })
     },
@@ -1327,7 +1509,11 @@ export function ActiveRecallStage({
       activeResolution,
       commitReviewRating,
       currentConcept,
+      eliminatedMcqIndices,
+      mcqChoices,
       session.puddingBreakActive,
+      usedExplain,
+      usedHint,
     ],
   )
 
@@ -1375,13 +1561,20 @@ export function ActiveRecallStage({
       }
 
       const isCorrect = pickedTrue === trueFalseChallenge.expectedIsTrue
+      const earnedRating: ReviewRating = isCorrect
+        ? usedHint || usedExplain
+          ? 2
+          : 3
+        : 1
+
       setQuizResolution({
         entryId: activeEntryId,
         isCorrect,
         pickedTrueFalse: pickedTrue,
+        earnedRating,
       })
 
-      void commitReviewRating(currentConcept, isCorrect ? 3 : 1, {
+      void commitReviewRating(currentConcept, earnedRating, {
         autoAdvanceDelayMs: isCorrect ? 650 : 0,
       })
     },
@@ -1392,6 +1585,8 @@ export function ActiveRecallStage({
       currentConcept,
       session.puddingBreakActive,
       trueFalseChallenge,
+      usedExplain,
+      usedHint,
     ],
   )
 
@@ -1416,12 +1611,19 @@ export function ActiveRecallStage({
         orderedIds.length === orderChallenge.correctOrder.length &&
         orderedIds.every((id, idx) => chipById.get(id)?.correctIndex === idx)
 
+      const earnedRating: ReviewRating = isCorrect
+        ? usedHint || usedExplain
+          ? 2
+          : 3
+        : 1
+
       setQuizResolution({
         entryId: activeEntryId,
         isCorrect,
+        earnedRating,
       })
 
-      void commitReviewRating(currentConcept, isCorrect ? 3 : 1, {
+      void commitReviewRating(currentConcept, earnedRating, {
         autoAdvanceDelayMs: isCorrect ? 750 : 0,
       })
     },
@@ -1432,8 +1634,110 @@ export function ActiveRecallStage({
       currentConcept,
       orderChallenge,
       session.puddingBreakActive,
+      usedExplain,
+      usedHint,
     ],
   )
+
+  const handleHintHelperChoice = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeEntryId ||
+      activeResolution ||
+      session.puddingBreakActive
+    ) {
+      return
+    }
+
+    if (renderedMode === 'mcq') {
+      if (eliminatedMcqIndices.length >= Math.max(0, mcqChoices.length - 2)) {
+        return
+      }
+      const nextIdx = pickNextEliminatedMcqIndex(
+        mcqChoices,
+        eliminatedMcqIndices,
+        activeEntryId,
+      )
+      if (nextIdx === null) return
+      setEliminatedMcqIndices((prev) => [...prev, nextIdx])
+      setUsedHint(true)
+      triggerHaptic('light')
+      return
+    }
+
+    if (renderedMode === 'true_false') {
+      if (trueFalseHintRevealed || trueFalseHintClue === null) return
+      setTrueFalseHintRevealed(true)
+      setUsedHint(true)
+      triggerHaptic('light')
+      return
+    }
+
+    if (renderedMode === 'order_items' && orderChallenge) {
+      const unplacedCount =
+        orderChallenge.correctOrder.length - placedChipIds.length
+      if (unplacedCount < 2) return
+      const targetIdx = orderChallenge.correctOrder.findIndex(
+        (chip, idx) => placedChipIds[idx] !== chip.id,
+      )
+      if (targetIdx === -1) return
+      const expectedId = orderChallenge.correctOrder[targetIdx].id
+      const prefix = placedChipIds.slice(0, targetIdx)
+      const rest = placedChipIds
+        .slice(targetIdx)
+        .filter((id) => id !== expectedId)
+      const nextPlaced = [...prefix, expectedId, ...rest]
+      setPlacedChipIds(nextPlaced)
+      setOrderLockedCount((prev) => Math.max(prev, targetIdx + 1))
+      setUsedHint(true)
+      playPaperFlip()
+      triggerHaptic('light')
+    }
+  }, [
+    activeEntryId,
+    activeResolution,
+    currentConcept,
+    eliminatedMcqIndices,
+    mcqChoices,
+    orderChallenge,
+    placedChipIds,
+    renderedMode,
+    session.puddingBreakActive,
+    trueFalseHintClue,
+    trueFalseHintRevealed,
+  ])
+
+  const handleRevealHelperChoice = useCallback(() => {
+    if (
+      !currentConcept ||
+      !activeEntryId ||
+      activeResolution ||
+      session.puddingBreakActive
+    ) {
+      return
+    }
+
+    if (renderedMode === 'order_items' && orderChallenge) {
+      setPlacedChipIds(orderChallenge.correctOrder.map((chip) => chip.id))
+    }
+
+    setQuizResolution({
+      entryId: activeEntryId,
+      isCorrect: false,
+      skipped: true,
+      earnedRating: 1,
+    })
+
+    void commitReviewRating(currentConcept, 1, { autoAdvanceDelayMs: 0 })
+  }, [
+    activeEntryId,
+    activeResolution,
+    commitReviewRating,
+    currentConcept,
+    orderChallenge,
+    renderedMode,
+    session.puddingBreakActive,
+  ])
 
   const handleTapPoolChip = (chipId: string) => {
     if (activeResolution || session.puddingBreakActive || !orderChallenge) return
@@ -1448,6 +1752,8 @@ export function ActiveRecallStage({
 
   const handleRemovePlacedChip = (chipId: string) => {
     if (activeResolution || session.puddingBreakActive) return
+    const idx = placedChipIds.indexOf(chipId)
+    if (idx === -1 || idx < orderLockedCount) return
     setPlacedChipIds((prev) => prev.filter((id) => id !== chipId))
   }
 
@@ -1691,7 +1997,7 @@ export function ActiveRecallStage({
         const idx = Number(event.key) - 1
         if (idx >= 0 && idx < mcqChoices.length) {
           event.preventDefault()
-          handleSelectMcq(mcqChoices[idx])
+          handleSelectMcq(mcqChoices[idx], idx)
         }
         return
       }
@@ -2695,6 +3001,7 @@ export function ActiveRecallStage({
                     aria-label="Multiple choice answers"
                   >
                     {mcqChoices.map((choice, idx) => {
+                      const isEliminated = eliminatedMcqIndices.includes(idx)
                       let state: 'correct' | 'wrong' | undefined
                       if (activeResolution) {
                         if (choice.isCorrect) state = 'correct'
@@ -2705,15 +3012,17 @@ export function ActiveRecallStage({
                         <button
                           key={choice.id}
                           type="button"
-                          className="mcq-option"
+                          className={`mcq-option${
+                            isEliminated ? ' mcq-option--eliminated' : ''
+                          }`}
                           data-state={state}
-                          disabled={Boolean(activeResolution)}
-                          onClick={() => handleSelectMcq(choice)}
+                          disabled={Boolean(activeResolution) || isEliminated}
+                          onClick={() => handleSelectMcq(choice, idx)}
                         >
                           <span className="mcq-index-badge">
                             {MCQ_LETTERS[idx] ?? choice.shortcut}
                           </span>
-                          <span>{choice.text}</span>
+                          <span className="mcq-option-text">{choice.text}</span>
                         </button>
                       )
                     })}
@@ -3014,6 +3323,17 @@ export function ActiveRecallStage({
                         </div>
                       )}
 
+                    {trueFalseHintRevealed &&
+                      !activeResolution &&
+                      trueFalseHintClue && (
+                        <div
+                          className="study-hint-banner anim-drawer-unfold"
+                          role="status"
+                        >
+                          {trueFalseHintClue}
+                        </div>
+                      )}
+
                     <div className="tf-grid" role="group" aria-label="True or False">
                       {[
                         { label: 'True', value: true, shortcut: 'T' },
@@ -3088,18 +3408,26 @@ export function ActiveRecallStage({
                             (c) => c.id === chipId,
                           )
                           if (!chip) return null
+                          const isLockedByHint =
+                            !activeResolution && idx < orderLockedCount
                           const state = activeResolution
-                            ? chip.correctIndex === idx
-                              ? 'correct'
-                              : 'wrong'
-                            : undefined
+                            ? activeResolution.skipped
+                              ? 'revealed'
+                              : chip.correctIndex === idx
+                                ? 'correct'
+                                : 'wrong'
+                            : isLockedByHint
+                              ? 'hinted'
+                              : undefined
                           return (
                             <button
                               key={chip.id}
                               type="button"
                               className="order-chip"
                               data-state={state}
-                              disabled={Boolean(activeResolution)}
+                              disabled={
+                                Boolean(activeResolution) || isLockedByHint
+                              }
                               onClick={() => handleRemovePlacedChip(chip.id)}
                             >
                               <span className="mcq-index-badge">{idx + 1}</span>
@@ -3110,28 +3438,31 @@ export function ActiveRecallStage({
                       )}
                     </div>
 
-                    <div className="order-pool-section">
-                      <div className="order-section-label">Tap to Order</div>
-                      <div
-                        className="order-chip-pool"
-                        role="group"
-                        aria-label="Tap to Order"
-                      >
-                        {orderChallenge.shuffledChips
-                          .filter((chip) => !placedChipIds.includes(chip.id))
-                          .map((chip) => (
-                            <button
-                              key={chip.id}
-                              type="button"
-                              className="order-chip"
-                              disabled={Boolean(activeResolution)}
-                              onClick={() => handleTapPoolChip(chip.id)}
-                            >
-                              {chip.text}
-                            </button>
-                          ))}
+                    {placedChipIds.length <
+                      orderChallenge.correctOrder.length && (
+                      <div className="order-pool-section">
+                        <div className="order-section-label">Tap to Order</div>
+                        <div
+                          className="order-chip-pool"
+                          role="group"
+                          aria-label="Tap to Order"
+                        >
+                          {orderChallenge.shuffledChips
+                            .filter((chip) => !placedChipIds.includes(chip.id))
+                            .map((chip) => (
+                              <button
+                                key={chip.id}
+                                type="button"
+                                className="order-chip"
+                                disabled={Boolean(activeResolution)}
+                                onClick={() => handleTapPoolChip(chip.id)}
+                              >
+                                {chip.text}
+                              </button>
+                            ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -3140,28 +3471,16 @@ export function ActiveRecallStage({
                 renderedMode !== 'fill_blanks' &&
                 !isTypedQaMode && (
                   <div
-                    className="recall-feedback-banner recall-feedback-banner--with-action anim-pop-in"
+                    className="recall-feedback-banner anim-pop-in"
                     data-verdict="exact"
                     role="status"
-                    style={{ marginBottom: 0 }}
+                    style={{ marginBottom: 0, textAlign: 'center' }}
                   >
                     <strong style={{ fontFamily: 'var(--font-display)' }}>
-                      Got It — Next
+                      {activeResolution.earnedRating === 2
+                        ? 'Solved with help — scheduled as Hard'
+                        : 'Got It — Next'}
                     </strong>
-                    {(renderedMode === 'mcq' ||
-                      renderedMode === 'true_false' ||
-                      renderedMode === 'order_items') && (
-                      <button
-                        type="button"
-                        className="study-helper-pill study-helper-pill--compact"
-                        data-active={explainOpen ? 'true' : 'false'}
-                        aria-expanded={explainOpen}
-                        onClick={handleToggleExplain}
-                      >
-                        <ExplainFlameIcon size={14} />
-                        <span>Explain</span>
-                      </button>
-                    )}
                   </div>
                 )}
 
@@ -3174,33 +3493,17 @@ export function ActiveRecallStage({
                     className="pudding-break-drawer anim-drawer-unfold"
                     role="status"
                   >
-                    <div className="pudding-break-drawer-header">
-                      <div
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontWeight: 900,
-                          fontSize: 'var(--text-sm)',
-                          color: 'var(--apricot-ink)',
-                        }}
-                      >
-                        Pudding break! We&apos;ll try this again in{' '}
-                        {reinsertOffset}{' '}
-                        {reinsertOffset === 1 ? 'card' : 'cards'}.
-                      </div>
-                      {(renderedMode === 'mcq' ||
-                        renderedMode === 'true_false' ||
-                        renderedMode === 'order_items') && (
-                        <button
-                          type="button"
-                          className="study-helper-pill study-helper-pill--compact"
-                          data-active={explainOpen ? 'true' : 'false'}
-                          aria-expanded={explainOpen}
-                          onClick={handleToggleExplain}
-                        >
-                          <ExplainFlameIcon size={14} />
-                          <span>Explain</span>
-                        </button>
-                      )}
+                    <div
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontWeight: 900,
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--apricot-ink)',
+                      }}
+                    >
+                      Pudding break! We&apos;ll try this again in{' '}
+                      {reinsertOffset}{' '}
+                      {reinsertOffset === 1 ? 'card' : 'cards'}.
                     </div>
                     {(renderedMode === 'order_items' ||
                       renderedMode === 'match_pairs' ||
@@ -3242,8 +3545,9 @@ export function ActiveRecallStage({
           )}
         </div>
 
-        {/* Inline Typing Bar, Helper Strip & Shared Collapsible Explain Drawer */}
-        {currentConcept && (isInlineTypedMode || explainOpen) && (
+        {/* Inline Typing Bar, Unified 3-Pill Helper Strip & Shared Collapsible Explain Drawer */}
+        {currentConcept &&
+          (isInlineTypedMode || isHelperChoiceMode || explainOpen) && (
           <div className="study-typed-controls">
             {isInlineTypedMode &&
               !activeResolution &&
@@ -3341,6 +3645,43 @@ export function ActiveRecallStage({
                   </button>
                 </div>
               )}
+
+            {isHelperChoiceMode && (
+              <div
+                className="study-helper-strip"
+                role="group"
+                aria-label="Study helpers"
+              >
+                <button
+                  type="button"
+                  className="study-helper-pill"
+                  disabled={isHelperChoiceHintDisabled}
+                  onClick={handleHintHelperChoice}
+                >
+                  <HintKeyIcon size={15} />
+                  <span>Hint</span>
+                </button>
+                <button
+                  type="button"
+                  className="study-helper-pill"
+                  disabled={isCardResolved}
+                  onClick={handleRevealHelperChoice}
+                >
+                  <RevealEyeIcon size={15} />
+                  <span>Reveal</span>
+                </button>
+                <button
+                  type="button"
+                  className="study-helper-pill"
+                  data-active={explainOpen ? 'true' : 'false'}
+                  aria-expanded={explainOpen}
+                  onClick={handleToggleExplain}
+                >
+                  <ExplainFlameIcon size={15} />
+                  <span>Explain</span>
+                </button>
+              </div>
+            )}
 
             {explainOpen && (
               <section
