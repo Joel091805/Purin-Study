@@ -49,6 +49,24 @@ export interface NewConceptDraft {
   sourceDocHash?: string
 }
 
+export const MAX_IMAGE_DATA_URL_LENGTH = 550_000
+const SAFE_RASTER_IMAGE_DATA_URL_RE =
+  /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
+
+/**
+ * Strict raster-only `imageDataUrl` sanitizer (OWASP A05/A08:2025).
+ * Accepts only `image/jpeg`, `image/png`, or `image/webp` base64 data URLs
+ * up to 550,000 characters; strips SVG, `javascript:`, `http(s):`, and malformed inputs.
+ */
+export function sanitizeImageDataUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > MAX_IMAGE_DATA_URL_LENGTH) {
+    return undefined
+  }
+  return SAFE_RASTER_IMAGE_DATA_URL_RE.test(trimmed) ? trimmed : undefined
+}
+
 export function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}_${crypto.randomUUID()}`
@@ -74,7 +92,7 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
     coreTerm: draft.coreTerm.trim(),
     questionPrompt: draft.questionPrompt.trim(),
     idealAnswer: draft.idealAnswer.trim(),
-    imageDataUrl: draft.imageDataUrl,
+    imageDataUrl: sanitizeImageDataUrl(draft.imageDataUrl),
     cardFormat: draft.cardFormat,
     orderedItems:
       cleanedOrderedItems && cleanedOrderedItems.length > 0
@@ -367,6 +385,11 @@ export async function updateConceptContent(
     sanitizedPatch.plausibleDistractors = sanitizedPatch.plausibleDistractors
       .map((d) => d.trim())
       .filter(Boolean)
+  }
+  if ('imageDataUrl' in sanitizedPatch) {
+    sanitizedPatch.imageDataUrl = sanitizeImageDataUrl(
+      sanitizedPatch.imageDataUrl,
+    )
   }
 
   await db.concepts.update(conceptId, {
@@ -1069,7 +1092,7 @@ export async function importLibraryFromJson(
       coreTerm: concept.coreTerm.trim(),
       questionPrompt: concept.questionPrompt.trim(),
       idealAnswer: concept.idealAnswer.trim(),
-      imageDataUrl: concept.imageDataUrl,
+      imageDataUrl: sanitizeImageDataUrl(concept.imageDataUrl),
       cardFormat: concept.cardFormat,
       orderedItems: concept.orderedItems,
       matchPairs: concept.matchPairs,
@@ -1189,7 +1212,7 @@ export async function cloneSharedDeckToDexie(
           coreTerm: c.coreTerm,
           questionPrompt: c.questionPrompt,
           idealAnswer: c.idealAnswer,
-          imageDataUrl: c.imageDataUrl,
+          imageDataUrl: sanitizeImageDataUrl(c.imageDataUrl),
           cardFormat: c.cardFormat,
           orderedItems: c.orderedItems,
           matchPairs: c.matchPairs,

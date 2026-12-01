@@ -75,6 +75,7 @@ export {
   importLibraryFromJson,
   importSharedDeckByCode,
   isNativeCapacitorApp,
+  isValidFirebaseAuthDomain,
   MAX_FIRESTORE_IMAGE_BYTES,
   MAX_SHARED_DECK_IMAGE_BYTES,
   normalizeShareCode,
@@ -84,6 +85,7 @@ export {
   removeDeckTombstoneFromCloud,
   removeDeletedConceptTombstone,
   removeDeletedDeckTombstone,
+  sanitizeImageDataUrl,
   savePastedFirebaseConfig,
   signInWithGoogle,
   signOutCloudUser,
@@ -93,6 +95,7 @@ export {
   subscribeSyncStatus,
   syncLibraryWithFirestore,
   triggerJsonFileDownload,
+  VALID_FIREBASE_AUTH_DOMAIN_RE,
 } from './backupSync'
 export type {
   CloneSharedDeckResult,

@@ -983,6 +983,23 @@ export function SettingsDrawerModal({
                   </span>
                 </div>
 
+                {configInfo.source === 'localStorage' && (
+                  <div
+                    className="pill-apricot"
+                    role="status"
+                    style={{
+                      whiteSpace: 'normal',
+                      borderRadius: 'var(--radius-md)',
+                      padding: 'var(--space-2) var(--space-3)',
+                      fontFamily: 'var(--font-body)',
+                      fontSize: 'var(--text-xs)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Custom Firebase config override is active ({configInfo.projectId}). Clear it in Advanced settings below to use the default project.
+                  </div>
+                )}
+
                 {!configInfo.configured ? (
                   <p
                     style={{
@@ -1300,6 +1317,21 @@ export function SettingsDrawerModal({
                 >
                   Get a free key from Google AI Studio ↗
                 </a>
+
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--ink-secondary)',
+                    lineHeight: 'var(--leading-relaxed)',
+                  }}
+                >
+                  Tip: Restrict your key to HTTP referrer{' '}
+                  <code style={{ fontFamily: 'var(--font-mono)' }}>
+                    purin-study.vercel.app/*
+                  </code>{' '}
+                  in Google Cloud for extra protection.
+                </p>
 
                 {aiBanner && (
                   <div

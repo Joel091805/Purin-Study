@@ -34,6 +34,19 @@ class ModelAttemptTimeoutError extends Error {
 const GEMINI_MODELS_LIST_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models'
 
+const GOOGLE_API_KEY_RE = /AIza[0-9A-Za-z_-]{20,}/g
+const QUERY_KEY_PARAM_RE = /([?&]key=)[^&\s"'<>]+/gi
+
+/**
+ * Redacts leaked Google API keys (`AIza...`) and `?key=...` / `&key=...`
+ * query parameters before any error message is rendered in the UI.
+ */
+export function redactSensitiveSecrets(text: string): string {
+  return text
+    .replace(QUERY_KEY_PARAM_RE, '$1[REDACTED]')
+    .replace(GOOGLE_API_KEY_RE, '[REDACTED_API_KEY]')
+}
+
 export interface FreeTierModelMeta {
   id: FreeTierModel
   label: string
@@ -412,7 +425,7 @@ export function formatGeminiError(err: unknown): string {
   }
 
   if (info.message) {
-    return info.message
+    return redactSensitiveSecrets(info.message)
   }
 
   return 'Something went wrong while contacting Google AI Studio. Please try again.'
@@ -679,10 +692,12 @@ export async function validateGeminiApiKey(
   }
 
   try {
-    const response = await fetch(
-      `${GEMINI_MODELS_LIST_ENDPOINT}?key=${encodeURIComponent(trimmed)}`,
-      { method: 'GET' },
-    )
+    const response = await fetch(GEMINI_MODELS_LIST_ENDPOINT, {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': trimmed,
+      },
+    })
 
     if (!response.ok) {
       let bodyText = ''

@@ -34,6 +34,10 @@ export interface ParsedDocumentResult {
 export const SUPPORTED_UPLOAD_ACCEPT =
   '.pdf,.docx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp'
 
+export const MAX_UPLOAD_FILE_BYTES = 25 * 1024 * 1024 // 25 MB hard upload cap
+export const MAX_PPTX_SLIDES = 300
+export const MAX_PPTX_EXTRACTED_CHARS = 10_000_000
+
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp'])
 const TEXT_EXTENSIONS = new Set(['txt', 'md', 'csv'])
 const MAX_IMAGE_DIMENSION = 1600
@@ -516,7 +520,13 @@ function extractOrderedPdfPageLines(
 async function parsePdfSections(buffer: ArrayBuffer): Promise<DocumentSection[]> {
   // Pass a copy of Uint8Array so pdfjs worker transfer never detaches the caller's ArrayBuffer
   const data = new Uint8Array(buffer.slice(0))
-  const loadingTask = getDocument({ data })
+  const pdfInitParams: NonNullable<Parameters<typeof getDocument>[0]> & {
+    isEvalSupported: boolean
+  } = {
+    data,
+    isEvalSupported: false,
+  }
+  const loadingTask = getDocument(pdfInitParams)
   const pdf = await loadingTask.promise
   const sections: DocumentSection[] = []
 
@@ -657,8 +667,15 @@ async function parsePptxSections(buffer: ArrayBuffer): Promise<DocumentSection[]
 
   slideEntries.sort((a, b) => a.slideNum - b.slideNum)
 
+  if (slideEntries.length > MAX_PPTX_SLIDES) {
+    throw new Error(
+      `This presentation has ${slideEntries.length} slides, exceeding the ${MAX_PPTX_SLIDES}-slide safety limit. Split it into smaller decks and try again.`,
+    )
+  }
+
   const parser = new DOMParser()
   const sections: DocumentSection[] = []
+  let totalExtractedChars = 0
 
   for (const entry of slideEntries) {
     const fileObj = zip.file(entry.path)
@@ -690,6 +707,12 @@ async function parsePptxSections(buffer: ArrayBuffer): Promise<DocumentSection[]
 
     const slideText = lines.join('\n').trim()
     if (slideText) {
+      totalExtractedChars += slideText.length
+      if (totalExtractedChars > MAX_PPTX_EXTRACTED_CHARS) {
+        throw new Error(
+          'This presentation exceeds the 10,000,000-character safety limit. Split it into smaller files and try again.',
+        )
+      }
       sections.push({
         sectionLabel: `Slide ${entry.slideNum}`,
         text: slideText,
@@ -750,6 +773,13 @@ async function downscaleImageToJpeg(file: File): Promise<ParsedImagePayload> {
  * completely client-side, with SHA-256 Dexie caching to skip repeat parsing.
  */
 export async function parseUploadedFile(file: File): Promise<ParsedDocumentResult> {
+  if (file.size > MAX_UPLOAD_FILE_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1)
+    throw new Error(
+      `This file is ${sizeMb} MB, which exceeds the 25 MB upload safety limit. Split or compress the file and try again.`,
+    )
+  }
+
   const buffer = await file.arrayBuffer()
   const sha256 = await computeSha256Hex(buffer)
   const ext = getExtension(file.name)

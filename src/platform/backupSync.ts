@@ -46,6 +46,7 @@ import {
   markSampleDeckSeeded,
   removeDeletedConceptTombstone,
   removeDeletedDeckTombstone,
+  sanitizeImageDataUrl,
   setDeletedConceptTombstoneMap,
   setDeletedDeckTombstoneMap,
   type CloneSharedDeckResult,
@@ -67,6 +68,7 @@ export {
   importLibraryFromJson,
   removeDeletedConceptTombstone,
   removeDeletedDeckTombstone,
+  sanitizeImageDataUrl,
   type CloneSharedDeckResult,
   type ExportJsonResult,
   type ImportLibraryResult,
@@ -155,9 +157,24 @@ export interface ImportSharedDeckResult extends CloneSharedDeckResult {
   code: string
 }
 
+export const VALID_FIREBASE_AUTH_DOMAIN_RE =
+  /^[a-z0-9-]+\.(firebaseapp\.com|web\.app)$/
+
+export function isValidFirebaseAuthDomain(domain: unknown): boolean {
+  return (
+    typeof domain === 'string' &&
+    VALID_FIREBASE_AUTH_DOMAIN_RE.test(domain.trim())
+  )
+}
+
 const firebaseConfigSchema = z.object({
   apiKey: z.string().trim().min(1),
-  authDomain: z.string().trim().min(1),
+  authDomain: z
+    .string()
+    .trim()
+    .refine((val) => VALID_FIREBASE_AUTH_DOMAIN_RE.test(val), {
+      message: 'authDomain must be a valid *.firebaseapp.com or *.web.app host',
+    }),
   projectId: z.string().trim().min(1),
   storageBucket: z.string().trim().optional(),
   messagingSenderId: z.string().trim().optional(),
@@ -712,7 +729,7 @@ function prepareConceptForFirestore(concept: Concept): {
   omittedImage: boolean
 } {
   let omittedImage = false
-  let imageDataUrl = concept.imageDataUrl
+  let imageDataUrl = sanitizeImageDataUrl(concept.imageDataUrl)
   if (
     typeof imageDataUrl === 'string' &&
     getUtf8ByteLength(imageDataUrl) > MAX_FIRESTORE_IMAGE_BYTES
@@ -796,8 +813,7 @@ function parseRemoteConcept(
     coreTerm: typeof data.coreTerm === 'string' ? data.coreTerm : '',
     questionPrompt: data.questionPrompt,
     idealAnswer: data.idealAnswer,
-    imageDataUrl:
-      typeof data.imageDataUrl === 'string' ? data.imageDataUrl : undefined,
+    imageDataUrl: sanitizeImageDataUrl(data.imageDataUrl),
     cardFormat,
     orderedItems: Array.isArray(data.orderedItems)
       ? data.orderedItems.filter((x): x is string => typeof x === 'string')
@@ -1635,7 +1651,7 @@ function serializeSharedDeckConcepts(concepts: Concept[]): {
 } {
   let omittedImages = 0
   const serialized = concepts.map((concept) => {
-    let imageDataUrl = concept.imageDataUrl
+    let imageDataUrl = sanitizeImageDataUrl(concept.imageDataUrl)
     if (
       typeof imageDataUrl === 'string' &&
       getUtf8ByteLength(imageDataUrl) > MAX_SHARED_DECK_IMAGE_BYTES
@@ -1715,6 +1731,11 @@ export async function publishDeckShareCode(
   if (concepts.length === 0) {
     throw new Error('Add at least one card before sharing this deck.')
   }
+  if (concepts.length > 500) {
+    throw new Error(
+      'Shared decks support up to 500 cards. Use Local JSON Export for larger decks.',
+    )
+  }
 
   const { serialized, omittedImages } = serializeSharedDeckConcepts(concepts)
 
@@ -1734,9 +1755,10 @@ export async function publishDeckShareCode(
     throw new Error('Could not reserve a unique share code. Please try again.')
   }
 
+  const safeTitle = deck.title.trim().slice(0, 160) || 'Shared Deck'
   const payload = {
     code: chosenCode,
-    title: deck.title,
+    title: safeTitle,
     subjectTag: deck.subjectTag || 'General',
     colorAccent: deck.colorAccent || '#F6C445',
     ownerUid: currentUser.uid,
@@ -1805,7 +1827,10 @@ export async function fetchSharedDeckByCode(
     ownerUid: parsed.data.ownerUid,
     createdAt: parsed.data.createdAt,
     cardCount: parsed.data.cardCount ?? parsed.data.concepts.length,
-    concepts: parsed.data.concepts,
+    concepts: parsed.data.concepts.map((concept) => ({
+      ...concept,
+      imageDataUrl: sanitizeImageDataUrl(concept.imageDataUrl),
+    })),
   }
 }
 

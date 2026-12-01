@@ -29,20 +29,29 @@ import './styles/primitives.css'
 import './styles/animations.css'
 import App from './App.tsx'
 
+const GOOGLE_API_KEY_RE = /AIza[0-9A-Za-z_-]{20,}/g
+const QUERY_KEY_PARAM_RE = /([?&]key=)[^&\s"'<>]+/gi
+
+function redactStartupSecrets(text: string): string {
+  return text
+    .replace(QUERY_KEY_PARAM_RE, '$1[REDACTED]')
+    .replace(GOOGLE_API_KEY_RE, '[REDACTED_API_KEY]')
+}
+
 function formatStartupError(err: unknown): string {
   if (err instanceof Error) {
-    return err.message || err.name || 'Unexpected startup error.'
+    return redactStartupSecrets(err.message || err.name || 'Unexpected startup error.')
   }
   if (typeof err === 'string' && err.trim()) {
-    return err.trim()
+    return redactStartupSecrets(err.trim())
   }
   try {
     const serialized = JSON.stringify(err)
-    if (serialized && serialized !== '{}') return serialized
+    if (serialized && serialized !== '{}') return redactStartupSecrets(serialized)
   } catch {
     // Ignore circular JSON serialization errors
   }
-  return String(err ?? 'Unexpected startup error.')
+  return redactStartupSecrets(String(err ?? 'Unexpected startup error.'))
 }
 
 function toStartupError(err: unknown): Error {

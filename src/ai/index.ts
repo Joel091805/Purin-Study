@@ -13,6 +13,7 @@ export {
   hasApiKey,
   incrementRpdUsage,
   PER_ATTEMPT_TIMEOUT_MS,
+  redactSensitiveSecrets,
   resolveCandidateModels,
   RPD_STORAGE_KEY,
   saveApiKey,
