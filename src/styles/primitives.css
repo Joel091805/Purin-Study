@@ -7743,3 +7743,64 @@
     pointer-events: none;
   }
 }
+
+/* ==========================================================================
+   Phase 7.1 — Card Image Compression Caption & Offline Storage Health Row
+   ========================================================================== */
+
+.card-image-feedback {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.card-image-feedback--error {
+  color: var(--apricot-ink);
+}
+
+.surface-panel.storage-health-row {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.storage-health-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.storage-health-title-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.storage-health-label {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+}
+
+.storage-health-pin-btn {
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.storage-health-caption {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}

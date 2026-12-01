@@ -9,8 +9,19 @@ export {
 } from './audio'
 export { triggerHaptic } from './haptics'
 export type { HapticKind } from './haptics'
-export { requestPersistentStorage } from './storagePersist'
-export type { StoragePersistResult } from './storagePersist'
+export {
+  getStoragePersistenceStatus,
+  requestPersistentStorage,
+} from './storagePersist'
+export type {
+  StoragePersistenceInfo,
+  StoragePersistResult,
+} from './storagePersist'
+export { compressCardImageToDataUrl } from './imageCompressor'
+export type {
+  CompressedImageResult,
+  CompressImageOptions,
+} from './imageCompressor'
 export { applyTheme, getInitialTheme } from './theme'
 export type { ThemeMode } from './theme'
 export {

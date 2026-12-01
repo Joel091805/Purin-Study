@@ -25,7 +25,7 @@ import {
 } from '../engine/clozeHighlighter'
 import { HighlightNoteEditor } from './HighlightNoteEditor'
 import { MobileSheetPortal } from './Portal'
-import { useSheetDragDismiss } from '../platform'
+import { compressCardImageToDataUrl, useSheetDragDismiss } from '../platform'
 
 export interface PolymorphicCardValues {
   coreTerm: string
@@ -68,21 +68,6 @@ interface PolymorphicCardFormProps {
   onFormatChange?: (format: CardFormat) => void
   onOpenAiSettings?: () => void
   onCancel?: () => void
-}
-
-function readImageFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result)
-      } else {
-        reject(new Error('Could not read image file'))
-      }
-    }
-    reader.onerror = () => reject(new Error('Failed to read image file'))
-    reader.readAsDataURL(file)
-  })
 }
 
 type InitialCardSeed = Partial<
@@ -247,6 +232,10 @@ export function PolymorphicCardForm({
   const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(
     initialSeed?.imageDataUrl,
   )
+  const [imageFeedback, setImageFeedback] = useState<{
+    tone: 'info' | 'error'
+    message: string
+  } | null>(null)
   const [distractors, setDistractors] = useState<string[]>(() =>
     getInitialDistractors(initialSeed),
   )
@@ -609,12 +598,28 @@ export function PolymorphicCardForm({
   }
 
   const attachImageFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) return
+    if (!file.type.startsWith('image/')) {
+      setImageFeedback({
+        tone: 'error',
+        message: 'Please attach a PNG, JPG, WebP, or GIF image.',
+      })
+      return
+    }
+    setImageFeedback(null)
     try {
-      const dataUrl = await readImageFileAsDataUrl(file)
-      setImageDataUrl(dataUrl)
+      const compressed = await compressCardImageToDataUrl(file)
+      setImageDataUrl(compressed.dataUrl)
+      if (compressed.wasCompressed) {
+        setImageFeedback({
+          tone: 'info',
+          message: 'Optimized image for cloud sync',
+        })
+      }
     } catch {
-      // Ignore unreadable image file
+      setImageFeedback({
+        tone: 'error',
+        message: 'Could not read image file. Try a different PNG, JPG, or WebP.',
+      })
     }
   }
 
@@ -668,6 +673,7 @@ export function PolymorphicCardForm({
     setQuestionPrompt('')
     setIdealAnswer('')
     setImageDataUrl(undefined)
+    setImageFeedback(null)
     setDistractors(['', '', ''])
     setOrderedItems(['', '', ''])
     setMatchPairs([
@@ -980,7 +986,10 @@ export function PolymorphicCardForm({
                       padding: '0 var(--space-3)',
                       fontSize: 'var(--text-xs)',
                     }}
-                    onClick={() => setImageDataUrl(undefined)}
+                    onClick={() => {
+                      setImageDataUrl(undefined)
+                      setImageFeedback(null)
+                    }}
                   >
                     <CloseIcon size={13} />
                     <span>Remove</span>
@@ -1057,6 +1066,19 @@ export function PolymorphicCardForm({
                   </div>
                 </div>
               )}
+
+              {imageFeedback && (
+                <p
+                  className={
+                    imageFeedback.tone === 'error'
+                      ? 'card-image-feedback card-image-feedback--error'
+                      : 'card-image-feedback'
+                  }
+                  role={imageFeedback.tone === 'error' ? 'alert' : 'status'}
+                >
+                  {imageFeedback.message}
+                </p>
+              )}
             </div>
             <hr className="unified-card-divider" />
           </>
@@ -1123,11 +1145,27 @@ export function PolymorphicCardForm({
                     style={{ width: '32px', height: '32px', minWidth: '32px' }}
                     aria-label="Remove attached photo"
                     title="Remove photo"
-                    onClick={() => setImageDataUrl(undefined)}
+                    onClick={() => {
+                      setImageDataUrl(undefined)
+                      setImageFeedback(null)
+                    }}
                   >
                     <CloseIcon size={14} />
                   </button>
                 </div>
+              )}
+
+              {cardFormat === 'qa' && imageFeedback && (
+                <p
+                  className={
+                    imageFeedback.tone === 'error'
+                      ? 'card-image-feedback card-image-feedback--error'
+                      : 'card-image-feedback'
+                  }
+                  role={imageFeedback.tone === 'error' ? 'alert' : 'status'}
+                >
+                  {imageFeedback.message}
+                </p>
               )}
 
               <textarea

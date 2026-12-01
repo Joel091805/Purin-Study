@@ -18,11 +18,13 @@ import {
   getCurrentCloudUser,
   getLastRedirectAuthError,
   getLastSyncState,
+  getStoragePersistenceStatus,
   importLibraryFromJson,
   importSharedDeckByCode,
   isNativeCapacitorApp,
   normalizeShareCode,
   readStoredFirebaseConfig,
+  requestPersistentStorage,
   savePastedFirebaseConfig,
   signInWithGoogle,
   signOutCloudUser,
@@ -35,6 +37,7 @@ import {
   type CloudSyncSummary,
   type CloudUserSummary,
   type FirebaseConfigSummary,
+  type StoragePersistenceInfo,
   type ThemeMode,
 } from '../platform'
 import {
@@ -168,6 +171,9 @@ export function SettingsDrawerModal({
     tone: 'matcha' | 'apricot' | 'sky'
     message: string
   } | null>(null)
+  const [storageHealth, setStorageHealth] =
+    useState<StoragePersistenceInfo | null>(null)
+  const [pinningStorage, setPinningStorage] = useState(false)
 
   // Cloud Sync state
   const [showConfigEditor, setShowConfigEditor] = useState(false)
@@ -209,6 +215,18 @@ export function SettingsDrawerModal({
   useEffect(() => {
     onSyncStatusChangeRef.current = onSyncStatusChange
   }, [onSyncStatusChange])
+
+  useEffect(() => {
+    let cancelled = false
+    void getStoragePersistenceStatus().then((info) => {
+      if (!cancelled) {
+        setStorageHealth(info)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -325,6 +343,18 @@ export function SettingsDrawerModal({
     } finally {
       setImporting(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const handlePinStorage = async () => {
+    if (pinningStorage) return
+    setPinningStorage(true)
+    try {
+      await requestPersistentStorage()
+      const refreshed = await getStoragePersistenceStatus()
+      setStorageHealth(refreshed)
+    } finally {
+      setPinningStorage(false)
     }
   }
 
@@ -848,6 +878,54 @@ export function SettingsDrawerModal({
                   </div>
                 )}
               </section>
+
+              {/* Offline Storage Protection Indicator */}
+              {storageHealth && (
+                <section
+                  className="surface-panel storage-health-row"
+                  aria-label="Offline storage status"
+                >
+                  {storageHealth.persisted || storageHealth.isStandalonePwa ? (
+                    <>
+                      <div className="storage-health-header">
+                        <div className="storage-health-title-group">
+                          <span className="storage-health-label">
+                            Offline Storage
+                          </span>
+                          <span className="pill-matcha">Protected</span>
+                        </div>
+                      </div>
+                      <p className="storage-health-caption">
+                        Decks are pinned on this device.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="storage-health-header">
+                        <div className="storage-health-title-group">
+                          <span className="storage-health-label">
+                            Offline Storage
+                          </span>
+                          <span className="pill-caramel">Standard</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-ghost storage-health-pin-btn"
+                          disabled={pinningStorage}
+                          onClick={() => void handlePinStorage()}
+                        >
+                          {pinningStorage ? 'Pinning...' : 'Pin Storage'}
+                        </button>
+                      </div>
+                      {storageHealth.isIosSafariTab && (
+                        <p className="storage-health-caption">
+                          Add to Home Screen in Safari to protect offline decks.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
             </div>
           )}
 
