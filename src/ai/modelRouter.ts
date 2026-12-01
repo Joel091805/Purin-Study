@@ -12,6 +12,7 @@ export const API_KEY_STORAGE_KEY = 'purin_gemini_api_key_v1'
 export const RPD_STORAGE_KEY = 'purin_gemini_rpd_v1'
 export const AVAILABLE_MODELS_STORAGE_KEY = 'purin_gemini_available_models_v1'
 export const PER_ATTEMPT_TIMEOUT_MS = 45_000
+export const VALIDATE_KEY_TIMEOUT_MS = 15_000
 
 export interface ExecuteModelOptions {
   timeoutMs?: number
@@ -35,16 +36,58 @@ const GEMINI_MODELS_LIST_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models'
 
 const GOOGLE_API_KEY_RE = /AIza[0-9A-Za-z_-]{20,}/g
+const GOOGLE_AUTH_KEY_RE = /\bAQ\.[0-9A-Za-z._-]{20,}/g
 const QUERY_KEY_PARAM_RE = /([?&]key=)[^&\s"'<>]+/gi
+const X_GOOG_API_KEY_HEADER_RE =
+  /((?:["'])?x-goog-api-key(?:["'])?\s*[:=]\s*(?:["'])?)([^"'\s,;}\]>]+)/gi
+const AUTH_BEARER_HEADER_RE =
+  /((?:["'])?authorization(?:["'])?\s*[:=]\s*(?:["'])?bearer\s+)([^"'\s,;}\]>]+)/gi
+const MIN_LITERAL_SECRET_REDACT_LEN = 8
 
 /**
- * Redacts leaked Google API keys (`AIza...`) and `?key=...` / `&key=...`
- * query parameters before any error message is rendered in the UI.
+ * Redacts leaked Google API keys (`AIza...`, newer `AQ....` AI Studio keys),
+ * `x-goog-api-key` / `Authorization: Bearer` headers, `?key=` / `&key=` query
+ * parameters, and any active stored or in-flight API key string before an error
+ * message is rendered in the UI.
  */
-export function redactSensitiveSecrets(text: string): string {
-  return text
+export function redactSensitiveSecrets(
+  text: string,
+  extraSecrets?: ReadonlyArray<string | null | undefined>,
+): string {
+  let scrubbed = text
+    .replace(X_GOOG_API_KEY_HEADER_RE, '$1[REDACTED]')
+    .replace(AUTH_BEARER_HEADER_RE, '$1[REDACTED]')
     .replace(QUERY_KEY_PARAM_RE, '$1[REDACTED]')
     .replace(GOOGLE_API_KEY_RE, '[REDACTED_API_KEY]')
+    .replace(GOOGLE_AUTH_KEY_RE, '[REDACTED_API_KEY]')
+
+  const candidateSecrets = new Set<string>()
+  const storedKey = getStoredApiKey()
+  if (storedKey.length >= MIN_LITERAL_SECRET_REDACT_LEN) {
+    candidateSecrets.add(storedKey)
+  }
+  if (extraSecrets) {
+    for (const secret of extraSecrets) {
+      if (typeof secret === 'string') {
+        const trimmed = secret.trim()
+        if (trimmed.length >= MIN_LITERAL_SECRET_REDACT_LEN) {
+          candidateSecrets.add(trimmed)
+        }
+      }
+    }
+  }
+
+  for (const secret of candidateSecrets) {
+    if (scrubbed.includes(secret)) {
+      scrubbed = scrubbed.split(secret).join('[REDACTED_API_KEY]')
+    }
+    const encoded = encodeURIComponent(secret)
+    if (encoded !== secret && scrubbed.includes(encoded)) {
+      scrubbed = scrubbed.split(encoded).join('[REDACTED_API_KEY]')
+    }
+  }
+
+  return scrubbed
 }
 
 export interface FreeTierModelMeta {
@@ -379,7 +422,10 @@ function isTransientServerError(err: unknown): boolean {
  * Parses raw `@google/genai` or REST JSON error payloads into a clean,
  * human-readable message suitable for UI banners and tooltips.
  */
-export function formatGeminiError(err: unknown): string {
+export function formatGeminiError(
+  err: unknown,
+  extraSecrets?: ReadonlyArray<string | null | undefined>,
+): string {
   if (isTimeoutError(err)) {
     const seconds =
       err instanceof ModelAttemptTimeoutError
@@ -425,7 +471,7 @@ export function formatGeminiError(err: unknown): string {
   }
 
   if (info.message) {
-    return redactSensitiveSecrets(info.message)
+    return redactSensitiveSecrets(info.message, extraSecrets)
   }
 
   return 'Something went wrong while contacting Google AI Studio. Please try again.'
@@ -691,12 +737,20 @@ export async function validateGeminiApiKey(
     }
   }
 
+  const controller = new AbortController()
+  let didTimeout = false
+  const timeoutId = setTimeout(() => {
+    didTimeout = true
+    controller.abort()
+  }, VALIDATE_KEY_TIMEOUT_MS)
+
   try {
     const response = await fetch(GEMINI_MODELS_LIST_ENDPOINT, {
       method: 'GET',
       headers: {
         'x-goog-api-key': trimmed,
       },
+      signal: controller.signal,
     })
 
     if (!response.ok) {
@@ -712,7 +766,7 @@ export async function validateGeminiApiKey(
       }
       return {
         ok: false,
-        message: formatGeminiError(errObj),
+        message: formatGeminiError(errObj, [trimmed]),
       }
     }
 
@@ -725,6 +779,13 @@ export async function validateGeminiApiKey(
     saveCachedAvailableModels(availableModels)
     return { ok: true, availableModels }
   } catch (err) {
+    if (didTimeout) {
+      const seconds = Math.max(1, Math.round(VALIDATE_KEY_TIMEOUT_MS / 1000))
+      return {
+        ok: false,
+        message: `Google AI Studio did not respond within ${seconds}s while validating your key. Please try again.`,
+      }
+    }
     const rawMsg = err instanceof Error ? err.message : ''
     if (
       /failed to fetch|networkerror|network request failed|load failed|offline|enotfound|err_internet_disconnected/i.test(
@@ -738,6 +799,8 @@ export async function validateGeminiApiKey(
           'Could not reach Google AI Studio (offline or network blocked). Key saved locally for when you reconnect.',
       }
     }
-    return { ok: false, message: formatGeminiError(err) }
+    return { ok: false, message: formatGeminiError(err, [trimmed]) }
+  } finally {
+    clearTimeout(timeoutId)
   }
 }

@@ -30,12 +30,33 @@ import './styles/animations.css'
 import App from './App.tsx'
 
 const GOOGLE_API_KEY_RE = /AIza[0-9A-Za-z_-]{20,}/g
+const GOOGLE_AUTH_KEY_RE = /\bAQ\.[0-9A-Za-z._-]{20,}/g
 const QUERY_KEY_PARAM_RE = /([?&]key=)[^&\s"'<>]+/gi
+const X_GOOG_API_KEY_HEADER_RE =
+  /((?:["'])?x-goog-api-key(?:["'])?\s*[:=]\s*(?:["'])?)([^"'\s,;}\]>]+)/gi
+const AUTH_BEARER_HEADER_RE =
+  /((?:["'])?authorization(?:["'])?\s*[:=]\s*(?:["'])?bearer\s+)([^"'\s,;}\]>]+)/gi
 
 function redactStartupSecrets(text: string): string {
-  return text
+  let scrubbed = text
+    .replace(X_GOOG_API_KEY_HEADER_RE, '$1[REDACTED]')
+    .replace(AUTH_BEARER_HEADER_RE, '$1[REDACTED]')
     .replace(QUERY_KEY_PARAM_RE, '$1[REDACTED]')
     .replace(GOOGLE_API_KEY_RE, '[REDACTED_API_KEY]')
+    .replace(GOOGLE_AUTH_KEY_RE, '[REDACTED_API_KEY]')
+
+  try {
+    const storedKey = (
+      window.localStorage.getItem('purin_gemini_api_key_v1') ?? ''
+    ).trim()
+    if (storedKey.length >= 8 && scrubbed.includes(storedKey)) {
+      scrubbed = scrubbed.split(storedKey).join('[REDACTED_API_KEY]')
+    }
+  } catch {
+    // Ignore restricted storage access during fatal startup recovery
+  }
+
+  return scrubbed
 }
 
 function formatStartupError(err: unknown): string {
