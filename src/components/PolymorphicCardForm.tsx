@@ -25,6 +25,7 @@ import {
 } from '../engine/clozeHighlighter'
 import { HighlightNoteEditor } from './HighlightNoteEditor'
 import { MobileSheetPortal } from './Portal'
+import { useSheetDragDismiss } from '../platform'
 
 export interface PolymorphicCardValues {
   coreTerm: string
@@ -377,9 +378,14 @@ export function PolymorphicCardForm({
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const formatMenuRef = useRef<HTMLDivElement | null>(null)
-  const formatMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const initialAutoFocusRef = useRef(autoFocusQuestion)
   const initialFormatRef = useRef(cardFormat)
+
+  const closeFormatMenu = useCallback(() => setFormatMenuOpen(false), [])
+  const formatSheetDrag = useSheetDragDismiss({
+    isOpen: formatMenuOpen,
+    onClose: closeFormatMenu,
+  })
 
   // Auto-focus Question/Passage on mount only when autoFocusQuestion is true (default in Studio/Edit; false on Empty Deck)
   useEffect(() => {
@@ -455,7 +461,7 @@ export function PolymorphicCardForm({
       const target = event.target as Node
       if (
         !formatMenuRef.current?.contains(target) &&
-        !formatMenuSheetRef.current?.contains(target)
+        !formatSheetDrag.sheetRef.current?.contains(target)
       ) {
         setFormatMenuOpen(false)
       }
@@ -472,7 +478,7 @@ export function PolymorphicCardForm({
       window.removeEventListener('mousedown', onPointerDown)
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [formatMenuOpen])
+  }, [formatMenuOpen, formatSheetDrag.sheetRef])
 
   const handleClozeChange = useCallback((output: SingleCardClozeOutput) => {
     setClozeOutput(output)
@@ -1860,20 +1866,22 @@ export function PolymorphicCardForm({
                   const formatMenuContent = (
                     <>
                       <button
+                        ref={formatSheetDrag.backdropRef}
                         type="button"
                         className="mode-switcher-backdrop"
                         aria-label="Close card format menu"
                         onClick={() => setFormatMenuOpen(false)}
                       />
                       <div
-                        ref={formatMenuSheetRef}
+                        ref={formatSheetDrag.sheetRef}
                         className="mode-switcher-menu mode-switcher-menu--up anim-pop-in"
                         role="menu"
                         aria-label="Select card format"
                       >
                         <div
-                          className="mode-switcher-sheet-title"
+                          className="mode-switcher-sheet-title mode-switcher-sheet-header modal-sheet-grab-zone"
                           aria-hidden="true"
+                          {...formatSheetDrag.grabZoneProps}
                         >
                           Card Format
                         </div>

@@ -17,6 +17,7 @@ import {
   playPuddingBreakTap,
   playStreakChime,
   triggerHaptic,
+  useSheetDragDismiss,
 } from '../platform'
 import {
   CheckIcon,
@@ -111,6 +112,17 @@ export function FeynmanTeachBackModal({
   const abortRef = useRef<AbortController | null>(null)
   const promptAbortRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const handleCloseModal = useCallback(() => {
+    abortRef.current?.abort()
+    promptAbortRef.current?.abort()
+    onClose()
+  }, [onClose])
+
+  const { sheetRef, backdropRef, grabZoneProps } = useSheetDragDismiss({
+    isOpen: true,
+    onClose: handleCloseModal,
+  })
 
   const activeTopicCluster = useMemo(() => {
     if (!hasTopicSelector || !selectedTopicTag) return null
@@ -464,21 +476,23 @@ export function FeynmanTeachBackModal({
   return (
     <Portal>
       <div
+        ref={backdropRef}
         className="modal-backdrop quiz-settings-backdrop"
         role="dialog"
         aria-modal="true"
         aria-labelledby="feynman-modal-title"
         onClick={(event) => {
           if (event.target === event.currentTarget) {
-            abortRef.current?.abort()
-            promptAbortRef.current?.abort()
-            onClose()
+            handleCloseModal()
           }
         }}
       >
-      <div className="card-stationery stationery-modal stationery-modal--sheet feynman-modal anim-pop-in">
+      <div
+        ref={sheetRef}
+        className="card-stationery stationery-modal stationery-modal--sheet feynman-modal anim-pop-in"
+      >
         {/* Part 1: Fixed Header */}
-        <header className="modal-header">
+        <header className="modal-header modal-sheet-grab-zone" {...grabZoneProps}>
           <div className="feynman-header-leading">
             <span className="feynman-header-badge" aria-hidden="true">
               <TeachBackIcon size={16} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Concept, Deck, TestMode } from '../db/schema'
+import type { Concept, Deck } from '../db/schema'
 import {
   addConcept,
   deleteAllConceptsInDeck,
@@ -16,46 +16,38 @@ import {
 } from '../ai'
 import {
   computeDeckMasteryStats,
-  DEFAULT_TEST_MODE,
   filterCleanStudyTags,
   filterImageConcepts,
   filterOrderConcepts,
   getConceptMasteryStatus,
-  getTestModeMeta,
   isBooleanConcept,
   isExamFormatNoiseTag,
-  TEST_MODES,
 } from '../engine/testModes'
 import {
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
   DownloadIcon,
-  FillBlanksIcon,
-  ImageIcon,
-  MatchPairsIcon,
-  McqModeIcon,
   MoreIcon,
-  OrderItemsIcon,
   PlusIcon,
   PurinSticker,
-  QaModeIcon,
   ResetIcon,
   SearchIcon,
-  SettingsIcon,
   ShareIcon,
   SparklesIcon,
   StudioIcon,
   StudyIcon,
   TeachBackIcon,
   TrashIcon,
-  TrueFalseIcon,
   UploadIcon,
 } from '../assets/purin'
 import {
   downloadDeckBackup,
+  getStudyFormatMeta,
   triggerHaptic,
+  useSheetDragDismiss,
   type QuizSettings,
+  type StudyFormat,
 } from '../platform'
 import { type AddCardTab } from './AddCardsWorkspace'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
@@ -66,8 +58,11 @@ import {
   type PolymorphicCardValues,
 } from './PolymorphicCardForm'
 import { MobileSheetPortal, Portal } from './Portal'
-import { QuizSettingsModal } from './QuizSettingsModal'
 import { ShareDeckModal } from './ShareDeckModal'
+import {
+  StudyFormatIcon,
+  StudyOptionsModal,
+} from './StudyOptionsModal'
 
 type ConfirmDialogAction = 'delete_deck' | 'clear_cards' | 'reset_progress'
 
@@ -86,57 +81,13 @@ function isQuickCardDraftNonEmpty(
   )
 }
 
-function getShortModeLabel(mode: TestMode): string {
-  switch (mode) {
-    case 'qa':
-      return 'Q&A'
-    case 'mcq':
-      return 'MCQ'
-    case 'fill_blanks':
-      return 'Fill Blanks'
-    case 'match_pairs':
-      return 'Match'
-    case 'true_false':
-      return 'True/False'
-    case 'order_items':
-      return 'Order'
-    case 'image_question':
-      return 'Image'
-  }
-}
-
-function renderTestModeIcon(mode: TestMode, size = 16) {
-  switch (mode) {
-    case 'qa':
-      return <QaModeIcon size={size} />
-    case 'mcq':
-      return <McqModeIcon size={size} />
-    case 'fill_blanks':
-      return <FillBlanksIcon size={size} />
-    case 'match_pairs':
-      return <MatchPairsIcon size={size} />
-    case 'true_false':
-      return <TrueFalseIcon size={size} />
-    case 'order_items':
-      return <OrderItemsIcon size={size} />
-    case 'image_question':
-      return <ImageIcon size={size} />
-  }
-}
-
 interface DeckDetailViewProps {
   deck: Deck
   concepts: Concept[]
-  selectedMode: TestMode
-  onSelectMode: (mode: TestMode) => void
   quizSettings: QuizSettings
   onUpdateQuizSettings: (next: QuizSettings) => void
   onBack: () => void
-  onStudyNow: (
-    mode: TestMode,
-    focusConceptId?: string,
-    filterTag?: string,
-  ) => void
+  onStudyNow: (focusConceptId?: string, filterTag?: string) => void
   onOpenAddCards: (
     tab?: AddCardTab,
     initialDraft?: PolymorphicCardDraft,
@@ -148,8 +99,6 @@ interface DeckDetailViewProps {
 export function DeckDetailView({
   deck,
   concepts,
-  selectedMode,
-  onSelectMode,
   quizSettings,
   onUpdateQuizSettings,
   onBack,
@@ -159,9 +108,8 @@ export function DeckDetailView({
   onOpenBackupSync,
 }: DeckDetailViewProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
-  const [modeMenuOpen, setModeMenuOpen] = useState(false)
   const [deckMenuOpen, setDeckMenuOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [studyOptionsOpen, setStudyOptionsOpen] = useState(false)
   const [showTeachBack, setShowTeachBack] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
   const [exportFeedback, setExportFeedback] = useState<string | null>(null)
@@ -186,12 +134,15 @@ export function DeckDetailView({
     useState<ConfirmDialogAction | null>(null)
   const [busyAction, setBusyAction] = useState(false)
 
-  const modeMenuRef = useRef<HTMLDivElement | null>(null)
-  const modeMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const deckMenuRef = useRef<HTMLDivElement | null>(null)
-  const deckMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const renameInputRef = useRef<HTMLInputElement | null>(null)
   const enrichAbortRef = useRef<AbortController | null>(null)
+
+  const closeDeckMenu = useCallback(() => setDeckMenuOpen(false), [])
+  const deckSheetDrag = useSheetDragDismiss({
+    isOpen: deckMenuOpen,
+    onClose: closeDeckMenu,
+  })
 
   useEffect(() => {
     return () => {
@@ -206,27 +157,21 @@ export function DeckDetailView({
     return () => window.clearInterval(id)
   }, [])
 
-  // Close dropdown menus on outside click
+  // Close dropdown menu on outside click
   useEffect(() => {
-    if (!modeMenuOpen && !deckMenuOpen) return
+    if (!deckMenuOpen) return
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node
       if (
-        !modeMenuRef.current?.contains(target) &&
-        !modeMenuSheetRef.current?.contains(target)
-      ) {
-        setModeMenuOpen(false)
-      }
-      if (
         !deckMenuRef.current?.contains(target) &&
-        !deckMenuSheetRef.current?.contains(target)
+        !deckSheetDrag.sheetRef.current?.contains(target)
       ) {
         setDeckMenuOpen(false)
       }
     }
     window.addEventListener('mousedown', onPointerDown)
     return () => window.removeEventListener('mousedown', onPointerDown)
-  }, [deckMenuOpen, modeMenuOpen])
+  }, [deckMenuOpen, deckSheetDrag.sheetRef])
 
   // Close dialogs / menus on Escape
   useEffect(() => {
@@ -234,8 +179,6 @@ export function DeckDetailView({
       if (event.key !== 'Escape') return
       if (confirmAction) {
         setConfirmAction(null)
-      } else if (modeMenuOpen) {
-        setModeMenuOpen(false)
       } else if (deckMenuOpen) {
         setDeckMenuOpen(false)
       } else if (isRenaming) {
@@ -245,7 +188,7 @@ export function DeckDetailView({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [confirmAction, deck.title, deckMenuOpen, isRenaming, modeMenuOpen])
+  }, [confirmAction, deck.title, deckMenuOpen, isRenaming])
 
   const stats = useMemo(() => {
     const mastery = computeDeckMasteryStats(concepts)
@@ -268,12 +211,6 @@ export function DeckDetailView({
     }
   }, [concepts, nowMs])
 
-  const effectiveSelectedMode: TestMode =
-    (selectedMode === 'image_question' && stats.imageCount === 0) ||
-    (selectedMode === 'order_items' && stats.orderCount === 0)
-      ? DEFAULT_TEST_MODE
-      : selectedMode
-  const activeModeMeta = getTestModeMeta(effectiveSelectedMode)
   const showSearch = concepts.length >= 6
 
   const unenrichedChoiceCount = useMemo(
@@ -318,12 +255,40 @@ export function DeckDetailView({
     )
   }, [activeTag, concepts])
 
+  const tagScopedStats = useMemo(() => {
+    let dueCount = 0
+    for (const c of tagScopedConcepts) {
+      if (c.due <= nowMs) dueCount++
+    }
+    return {
+      totalCount: tagScopedConcepts.length,
+      dueCount,
+      orderCount: filterOrderConcepts(tagScopedConcepts).length,
+      imageCount: filterImageConcepts(tagScopedConcepts).length,
+    }
+  }, [nowMs, tagScopedConcepts])
+
+  const effectiveStudyFormat: StudyFormat =
+    (quizSettings.studyFormat === 'image_question' &&
+      tagScopedStats.imageCount === 0) ||
+    (quizSettings.studyFormat === 'order_items' &&
+      tagScopedStats.orderCount === 0)
+      ? 'smart_mix'
+      : quizSettings.studyFormat
+  const activeFormatMeta = getStudyFormatMeta(effectiveStudyFormat)
+
   const scopedStudyCount = useMemo(() => {
     if (quizSettings.cardScope === 'due') {
-      return tagScopedConcepts.filter((c) => c.due <= nowMs).length
+      return tagScopedStats.dueCount > 0
+        ? tagScopedStats.dueCount
+        : tagScopedStats.totalCount
     }
-    return tagScopedConcepts.length
-  }, [nowMs, quizSettings.cardScope, tagScopedConcepts])
+    return tagScopedStats.totalCount
+  }, [
+    quizSettings.cardScope,
+    tagScopedStats.dueCount,
+    tagScopedStats.totalCount,
+  ])
 
   const filteredConcepts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -569,20 +534,22 @@ export function DeckDetailView({
               const deckMenuContent = (
                 <>
                   <button
+                    ref={deckSheetDrag.backdropRef}
                     type="button"
                     className="mode-switcher-backdrop"
                     aria-label="Close deck management menu"
                     onClick={() => setDeckMenuOpen(false)}
                   />
                   <div
-                    ref={deckMenuSheetRef}
+                    ref={deckSheetDrag.sheetRef}
                     className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
                     role="menu"
                     aria-label="Deck management options"
                   >
                     <div
-                      className="mode-switcher-sheet-title"
+                      className="mode-switcher-sheet-title mode-switcher-sheet-header modal-sheet-grab-zone"
                       aria-hidden="true"
+                      {...deckSheetDrag.grabZoneProps}
                     >
                       Deck Options
                     </div>
@@ -747,9 +714,9 @@ export function DeckDetailView({
         </div>
       </div>
 
-      {/* Deck Summary & Compact Action Toolbar (Study Now + Gizmo Mode Dropdown + Add Cards) */}
+      {/* Deck Summary & Compact Action Toolbar (Study Now + Unified Study Options + Teach-Back + Add Cards) */}
       <section
-        className={`surface-panel deck-summary-panel${modeMenuOpen ? ' dropdown-elevated' : ''}`}
+        className="surface-panel deck-summary-panel"
         style={{
           padding: 'var(--space-5)',
           display: 'flex',
@@ -897,241 +864,79 @@ export function DeckDetailView({
           </div>
         </div>
 
-        {/* Proportional 44px Action Row: Study Now + Mode + Settings + Teach-Back + Add Cards (hidden on empty decks) */}
+        {/* Proportional 44px Action Row: Study Now + Unified Study Options + Teach-Back + Add Cards (hidden on empty decks) */}
         {concepts.length > 0 && (
           <div className="deck-action-toolbar">
-          <button
-            type="button"
-            className="btn-pudding deck-study-cta"
-            disabled={stats.totalCount === 0}
-            title={
-              stats.totalCount === 0
-                ? 'Study Now'
-                : activeTag
-                  ? `Study ${activeTag} (${scopedStudyCount})`
-                  : `Study Now (${scopedStudyCount})`
-            }
-            onClick={() =>
-              onStudyNow(
-                effectiveSelectedMode,
-                undefined,
-                activeTag ?? undefined,
-              )
-            }
-          >
-            <StudyIcon size={18} />
-            <span className="deck-study-cta-label">
-              {stats.totalCount === 0
-                ? 'Study Now'
-                : activeTag
-                  ? `Study ${activeTag} (${scopedStudyCount})`
-                  : `Study Now (${scopedStudyCount})`}
-            </span>
-          </button>
-
-          <div className="deck-toolbar-secondary">
-            {/* Compact Mode Dropdown */}
-            <div
-              className="mode-switcher-wrap deck-mode-wrap"
-              data-open={modeMenuOpen ? 'true' : 'false'}
-              ref={modeMenuRef}
-            >
-              <button
-                type="button"
-                className="mode-switcher-pill deck-toolbar-btn deck-mode-trigger"
-                aria-haspopup="menu"
-                aria-expanded={modeMenuOpen}
-                title={`Test mode: ${activeModeMeta.label}`}
-                onClick={() => setModeMenuOpen((v) => !v)}
-              >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <span
-                    className="deck-mode-prefix"
-                    style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}
-                  >
-                    Mode:
-                  </span>
-                  <span>{getShortModeLabel(effectiveSelectedMode)}</span>
-                </span>
-                <ChevronDownIcon size={15} />
-              </button>
-
-              {modeMenuOpen &&
-                (() => {
-                  const modeMenuContent = (
-                    <>
-                      <button
-                        type="button"
-                        className="mode-switcher-backdrop"
-                        aria-label="Close test mode menu"
-                        onClick={() => setModeMenuOpen(false)}
-                      />
-                      <div
-                        ref={modeMenuSheetRef}
-                        className="mode-switcher-menu anim-pop-in"
-                        role="menu"
-                        aria-label="Choose study test mode"
-                      >
-                        <div
-                          className="mode-switcher-sheet-title"
-                          aria-hidden="true"
-                        >
-                          Test Mode
-                        </div>
-                        <div className="mode-switcher-list">
-                          {TEST_MODES.map((mode) => {
-                            const isDisabled =
-                              (mode.id === 'image_question' &&
-                                stats.imageCount === 0) ||
-                              (mode.id === 'order_items' &&
-                                stats.orderCount === 0)
-                            const isSelected = effectiveSelectedMode === mode.id
-                            return (
-                              <button
-                                key={mode.id}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={isSelected}
-                                disabled={isDisabled}
-                                className="mode-switcher-item"
-                                data-active={isSelected ? 'true' : 'false'}
-                                onClick={() => {
-                                  onSelectMode(mode.id)
-                                  setModeMenuOpen(false)
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'flex-start',
-                                    gap: '10px',
-                                    minWidth: 0,
-                                    flex: '1 1 auto',
-                                  }}
-                                >
-                                  <span
-                                    className="mode-switcher-icon"
-                                    style={{ marginTop: '1px' }}
-                                  >
-                                    {renderTestModeIcon(mode.id, 17)}
-                                  </span>
-                                  <span
-                                    style={{
-                                      display: 'flex',
-                                      flexDirection: 'column',
-                                      gap: '2px',
-                                      minWidth: 0,
-                                    }}
-                                  >
-                                    <span
-                                      style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '6px',
-                                      }}
-                                    >
-                                      <span>{mode.label}</span>
-                                      {mode.id === 'image_question' && (
-                                        <span
-                                          className="pill-caramel"
-                                          style={{
-                                            padding: '1px 7px',
-                                            fontSize: '0.68rem',
-                                          }}
-                                        >
-                                          {stats.imageCount} img
-                                        </span>
-                                      )}
-                                      {mode.id === 'order_items' &&
-                                        stats.orderCount > 0 && (
-                                          <span
-                                            className="pill-caramel"
-                                            style={{
-                                              padding: '1px 7px',
-                                              fontSize: '0.68rem',
-                                            }}
-                                          >
-                                            {stats.orderCount} seq
-                                          </span>
-                                        )}
-                                    </span>
-                                    <span
-                                      style={{
-                                        fontFamily: 'var(--font-body)',
-                                        fontWeight: 500,
-                                        fontSize: '0.7rem',
-                                        opacity: isSelected ? 0.9 : 0.72,
-                                      }}
-                                    >
-                                      {mode.id === 'order_items' &&
-                                      stats.orderCount === 0
-                                        ? 'No sequence cards'
-                                        : mode.description}
-                                    </span>
-                                  </span>
-                                </span>
-                                {isSelected && <CheckIcon size={14} />}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    </>
-                  )
-                  return <MobileSheetPortal>{modeMenuContent}</MobileSheetPortal>
-                })()}
-            </div>
-
-            {/* Tier 2 Bordered Quiz Settings (Gear) Icon Button */}
             <button
               type="button"
-              className="btn-icon deck-toolbar-gear"
-              aria-label="Quiz settings"
-              title="Quiz settings"
-              onClick={() => {
-                setModeMenuOpen(false)
-                setDeckMenuOpen(false)
-                setSettingsOpen(true)
-              }}
-            >
-              <SettingsIcon size={19} />
-            </button>
-
-            <button
-              type="button"
-              className="btn-stationery deck-toolbar-btn deck-toolbar-btn--grow"
+              className="btn-pudding deck-study-cta"
               disabled={stats.totalCount === 0}
-              onClick={() => {
-                setModeMenuOpen(false)
-                setDeckMenuOpen(false)
-                setShowTeachBack(true)
-              }}
+              title={
+                stats.totalCount === 0
+                  ? 'Study Now'
+                  : activeTag
+                    ? `Study ${activeTag} (${scopedStudyCount})`
+                    : `Study Now (${scopedStudyCount})`
+              }
+              onClick={() => onStudyNow(undefined, activeTag ?? undefined)}
             >
-              <TeachBackIcon size={17} />
-              <span>Teach-Back</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn-stationery deck-toolbar-btn deck-toolbar-btn--grow deck-add-cards-btn"
-              onClick={() => handleOpenAddCards('quick')}
-            >
-              <PlusIcon size={17} />
-              <span>
-                Add<span className="deck-add-cards-suffix"> Cards</span>
+              <StudyIcon size={18} />
+              <span className="deck-study-cta-label">
+                {stats.totalCount === 0
+                  ? 'Study Now'
+                  : activeTag
+                    ? `Study ${activeTag} (${scopedStudyCount})`
+                    : `Study Now (${scopedStudyCount})`}
               </span>
             </button>
-          </div>
+
+            <div className="deck-toolbar-secondary">
+              {/* Unified Tier 2 Study Options Pill */}
+              <button
+                type="button"
+                className="btn-stationery deck-toolbar-btn deck-study-options-btn"
+                aria-haspopup="dialog"
+                aria-expanded={studyOptionsOpen}
+                title={`Study options: ${activeFormatMeta.label}`}
+                onClick={() => {
+                  setDeckMenuOpen(false)
+                  setNowMs(Date.now())
+                  setStudyOptionsOpen(true)
+                }}
+              >
+                <span className="deck-study-options-icon" aria-hidden="true">
+                  <StudyFormatIcon format={effectiveStudyFormat} size={16} />
+                </span>
+                <span className="deck-study-options-label">
+                  {activeFormatMeta.shortLabel}
+                </span>
+                <ChevronDownIcon size={14} />
+              </button>
+
+              <button
+                type="button"
+                className="btn-stationery deck-toolbar-btn deck-toolbar-btn--grow"
+                disabled={stats.totalCount === 0}
+                onClick={() => {
+                  setDeckMenuOpen(false)
+                  setShowTeachBack(true)
+                }}
+              >
+                <TeachBackIcon size={17} />
+                <span>Teach-Back</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-stationery deck-toolbar-btn deck-toolbar-btn--grow deck-add-cards-btn"
+                onClick={() => handleOpenAddCards('quick')}
+              >
+                <PlusIcon size={17} />
+                <span>
+                  Add<span className="deck-add-cards-suffix"> Cards</span>
+                </span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1679,19 +1484,22 @@ export function DeckDetailView({
           onClose={() => setShowTeachBack(false)}
           onPracticeConcept={(concept) => {
             setShowTeachBack(false)
-            onStudyNow(effectiveSelectedMode, concept.id)
+            onStudyNow(concept.id)
           }}
           onOpenAiSettings={onOpenAiSettings}
         />
       )}
 
-      {settingsOpen && (
-        <QuizSettingsModal
+      {studyOptionsOpen && (
+        <StudyOptionsModal
           settings={quizSettings}
-          totalCardCount={stats.totalCount}
-          dueCardCount={stats.dueCount}
+          activeStudyFormat={effectiveStudyFormat}
+          totalCardCount={tagScopedStats.totalCount}
+          dueCardCount={tagScopedStats.dueCount}
+          orderCardCount={tagScopedStats.orderCount}
+          imageCardCount={tagScopedStats.imageCount}
           onChange={onUpdateQuizSettings}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => setStudyOptionsOpen(false)}
         />
       )}
 

@@ -6,6 +6,7 @@ import {
   getCurrentCloudUser,
   publishDeckShareCode,
   subscribeFirebaseAuth,
+  useSheetDragDismiss,
   type CloudUserSummary,
   type PublishShareCodeResult,
 } from '../platform'
@@ -69,6 +70,10 @@ export function ShareDeckModal({
   onClose,
   onOpenBackupSync,
 }: ShareDeckModalProps) {
+  const { sheetRef, backdropRef, grabZoneProps } = useSheetDragDismiss({
+    isOpen: true,
+    onClose,
+  })
   const [configInfo] = useState(() => getActiveFirebaseConfigInfo())
   const [cloudUser, setCloudUser] = useState<CloudUserSummary | null>(() =>
     getCurrentCloudUser(),
@@ -137,6 +142,7 @@ export function ShareDeckModal({
   return (
     <Portal>
       <div
+        ref={backdropRef}
         className="modal-backdrop quiz-settings-backdrop"
         role="dialog"
         aria-modal="true"
@@ -146,11 +152,12 @@ export function ShareDeckModal({
         }}
       >
       <div
+        ref={sheetRef}
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '500px' }}
       >
         {/* Fixed Header */}
-        <div className="modal-header">
+        <div className="modal-header modal-sheet-grab-zone" {...grabZoneProps}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <span className="pill-caramel" style={{ padding: '6px 9px', flexShrink: 0 }}>
               <ShareIcon size={17} />

@@ -5,8 +5,7 @@ import {
   deduplicateSampleDeckIfNeeded,
   seedSampleDeckIfEmpty,
 } from './db/dexie'
-import type { Deck, TestMode } from './db/schema'
-import { DEFAULT_TEST_MODE, sanitizeTestMode } from './engine/testModes'
+import type { Deck } from './db/schema'
 import {
   applyTheme,
   cloneSharedDeckToDexie,
@@ -77,7 +76,6 @@ type StudyOverlaySession =
   | {
       kind: 'deck'
       deckId: string
-      testMode: TestMode
       focusConceptId?: string
       filterTag?: string
       sessionKey: number
@@ -86,7 +84,6 @@ type StudyOverlaySession =
       kind: 'daily'
       conceptIds: string[]
       sessionTitle: string
-      testMode: TestMode
       sessionKey: number
     }
 
@@ -151,9 +148,6 @@ function App() {
     initialTab: AddCardTab
     initialDraft?: PolymorphicCardDraft
   } | null>(null)
-  const [deckTestModes, setDeckTestModes] = useState<Record<string, TestMode>>(
-    {},
-  )
   const [studyOverlay, setStudyOverlay] = useState<StudyOverlaySession | null>(
     null,
   )
@@ -389,8 +383,8 @@ function App() {
     key: string
     deck: Deck
     concepts: NonNullable<typeof allConcepts>
-    testMode: TestMode
     focusConceptId?: string
+    lockScope: boolean
   } | null>(() => {
     if (!studyOverlay || !decks || !allConcepts) return null
 
@@ -410,8 +404,8 @@ function App() {
         key: `deck_${deck.id}_${studyOverlay.filterTag ?? 'all'}_${studyOverlay.focusConceptId ?? 'none'}_${studyOverlay.sessionKey}`,
         deck: sessionDeck,
         concepts: scopedConcepts,
-        testMode: studyOverlay.testMode,
         focusConceptId: studyOverlay.focusConceptId,
+        lockScope: Boolean(studyOverlay.focusConceptId),
       }
     }
 
@@ -429,7 +423,7 @@ function App() {
       key: `daily_${studyOverlay.sessionKey}`,
       deck: dailyDeck,
       concepts: allConcepts.filter((c) => conceptIdSet.has(c.id)),
-      testMode: studyOverlay.testMode,
+      lockScope: true,
     }
   }, [allConcepts, decks, studyOverlay])
 
@@ -485,7 +479,6 @@ function App() {
 
   const handleLaunchDeckStudy = (
     deckId: string,
-    testMode: TestMode = DEFAULT_TEST_MODE,
     focusConceptId?: string,
     filterTag?: string,
   ) => {
@@ -493,7 +486,6 @@ function App() {
     setStudyOverlay({
       kind: 'deck',
       deckId,
-      testMode: sanitizeTestMode(testMode),
       focusConceptId,
       filterTag,
       sessionKey: Date.now(),
@@ -503,7 +495,6 @@ function App() {
   const handleLaunchScopedDailyReview = (
     deckIds: string[],
     sessionTitle: string,
-    testMode: TestMode = DEFAULT_TEST_MODE,
   ) => {
     const now = Date.now()
     const deckIdSet = new Set(deckIds)
@@ -519,7 +510,6 @@ function App() {
       kind: 'daily',
       conceptIds: dueConceptIds,
       sessionTitle,
-      testMode: sanitizeTestMode(testMode),
       sessionKey: now,
     })
   }
@@ -622,8 +612,8 @@ function App() {
           deck={overlayTarget.deck}
           concepts={overlayTarget.concepts}
           allConcepts={allConcepts ?? undefined}
-          initialTestMode={overlayTarget.testMode}
           focusConceptId={overlayTarget.focusConceptId}
+          lockScope={overlayTarget.lockScope}
           quizSettings={quizSettings}
           onUpdateQuizSettings={handleUpdateQuizSettings}
           onOpenAiSettings={() => setSettingsDrawerTab('ai')}
@@ -1036,17 +1026,8 @@ function App() {
                 concepts={selectedDeckConcepts}
                 initialTab={addCardsSession.initialTab}
                 initialDraft={addCardsSession.initialDraft}
-                initialTestMode={
-                  deckTestModes[selectedDeck.id] ?? DEFAULT_TEST_MODE
-                }
                 aiKeyConfigured={aiKeySaved}
                 onOpenAiSettings={() => setSettingsDrawerTab('ai')}
-                onSelectMode={(mode) =>
-                  setDeckTestModes((prev) => ({
-                    ...prev,
-                    [selectedDeck.id]: mode,
-                  }))
-                }
                 onClose={() => setAddCardsSession(null)}
               />
             ) : (
@@ -1054,25 +1035,15 @@ function App() {
                 key={selectedDeck.id}
                 deck={selectedDeck}
                 concepts={selectedDeckConcepts}
-                selectedMode={
-                  deckTestModes[selectedDeck.id] ?? DEFAULT_TEST_MODE
-                }
-                onSelectMode={(mode) =>
-                  setDeckTestModes((prev) => ({
-                    ...prev,
-                    [selectedDeck.id]: mode,
-                  }))
-                }
                 quizSettings={quizSettings}
                 onUpdateQuizSettings={handleUpdateQuizSettings}
                 onBack={() => {
                   setAddCardsSession(null)
                   setSelectedDeckId(null)
                 }}
-                onStudyNow={(mode, focusConceptId, filterTag) =>
+                onStudyNow={(focusConceptId, filterTag) =>
                   handleLaunchDeckStudy(
                     selectedDeck.id,
-                    mode,
                     focusConceptId,
                     filterTag,
                   )

@@ -19,7 +19,6 @@ import {
   buildOrderItemsChallenge,
   buildProgressiveAnswerPlan,
   buildTrueFalseChallenge,
-  DEFAULT_TEST_MODE,
   evaluateFillBlanks,
   evaluateTypedQa,
   extractQaTargetPhrases,
@@ -31,18 +30,19 @@ import {
   getTestModeMeta,
   matchProgressiveInput,
   resolveEffectiveTestMode,
-  sanitizeTestMode,
-  TEST_MODES,
   type McqChoice,
   type OrderChip,
   type TrueFalseChallenge,
 } from '../engine/testModes'
 import {
+  getStudyFormatMeta,
   playPaperFlip,
   playPuddingBreakTap,
   playStreakChime,
+  sanitizeStudyFormat,
   triggerHaptic,
   type QuizSettings,
+  type StudyFormat,
   type ThemeMode,
 } from '../platform'
 import {
@@ -50,26 +50,18 @@ import {
   ChevronDownIcon,
   CloseIcon,
   ExplainFlameIcon,
-  FillBlanksIcon,
   HintKeyIcon,
-  ImageIcon,
-  MatchPairsIcon,
-  McqModeIcon,
   MoonIcon,
-  OrderItemsIcon,
   PeekingPurinHead,
   PeekingPurinPaws,
   PuddingMeterTrack,
   PurinSticker,
-  QaModeIcon,
   RevealEyeIcon,
   SendArrowIcon,
-  SettingsIcon,
   SleepingPurinMuffin,
   StudioIcon,
   SunIcon,
   TeachBackIcon,
-  TrueFalseIcon,
   VolumeOffIcon,
   VolumeOnIcon,
   type PurinExpression,
@@ -77,8 +69,10 @@ import {
 import { ClozeText } from './ClozeText'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
-import { MobileSheetPortal } from './Portal'
-import { QuizSettingsModal } from './QuizSettingsModal'
+import {
+  StudyFormatIcon,
+  StudyOptionsModal,
+} from './StudyOptionsModal'
 
 const CLOZE_MARKER_CHECK = /\{\{c\d+::([^}]+)\}\}/g
 
@@ -117,50 +111,57 @@ function renderAnswerWithTargetHighlights(concept: Concept) {
   return ideal
 }
 
-function renderTestModeIcon(mode: TestMode, size = 16) {
-  switch (mode) {
-    case 'qa':
-      return <QaModeIcon size={size} />
-    case 'mcq':
-      return <McqModeIcon size={size} />
-    case 'fill_blanks':
-      return <FillBlanksIcon size={size} />
-    case 'match_pairs':
-      return <MatchPairsIcon size={size} />
-    case 'true_false':
-      return <TrueFalseIcon size={size} />
-    case 'order_items':
-      return <OrderItemsIcon size={size} />
-    case 'image_question':
-      return <ImageIcon size={size} />
+const QUEUE_REBUILD_FORMATS: ReadonlySet<StudyFormat> = new Set<StudyFormat>([
+  'match_pairs',
+  'order_items',
+  'image_question',
+])
+
+function resolveSafeStudyFormat(
+  rawFormat: StudyFormat,
+  sourceConcepts: Concept[],
+): StudyFormat {
+  const safe = sanitizeStudyFormat(rawFormat)
+  if (
+    (safe === 'image_question' && filterImageConcepts(sourceConcepts).length === 0) ||
+    (safe === 'order_items' && filterOrderConcepts(sourceConcepts).length === 0)
+  ) {
+    return 'smart_mix'
   }
+  return safe
 }
 
-function getCompactModeLabel(mode: TestMode): string {
-  switch (mode) {
-    case 'qa':
-      return 'Q&A'
-    case 'mcq':
-      return 'MCQ'
-    case 'fill_blanks':
-      return 'Blanks'
-    case 'match_pairs':
-      return 'Match'
-    case 'true_false':
-      return 'T/F'
-    case 'order_items':
-      return 'Order'
-    case 'image_question':
-      return 'Image'
+function buildConceptPoolForFormat(
+  format: StudyFormat,
+  sourceConcepts: Concept[],
+): Concept[] {
+  if (
+    sourceConcepts.length < 2 &&
+    (format === 'match_pairs' || format === 'order_items')
+  ) {
+    return sourceConcepts
   }
+  if (format === 'image_question') {
+    const images = filterImageConcepts(sourceConcepts)
+    return images.length > 0 ? images : sourceConcepts
+  }
+  if (format === 'order_items') {
+    const orders = filterOrderConcepts(sourceConcepts)
+    return orders.length > 0 ? orders : sourceConcepts
+  }
+  if (format === 'match_pairs') {
+    const eligible = filterMatchPairsEligibleConcepts(sourceConcepts)
+    return eligible.length > 0 ? eligible : sourceConcepts
+  }
+  return sourceConcepts
 }
 
 interface ActiveRecallStageProps {
   deck: Deck
   concepts: Concept[]
   allConcepts?: Concept[]
-  initialTestMode?: TestMode
   focusConceptId?: string
+  lockScope?: boolean
   quizSettings: QuizSettings
   onUpdateQuizSettings: (next: QuizSettings) => void
   onOpenAiSettings?: () => void
@@ -250,8 +251,8 @@ export function ActiveRecallStage({
   deck,
   concepts,
   allConcepts,
-  initialTestMode = DEFAULT_TEST_MODE,
   focusConceptId,
+  lockScope = false,
   quizSettings,
   onUpdateQuizSettings,
   onOpenAiSettings,
@@ -261,44 +262,52 @@ export function ActiveRecallStage({
   onToggleTheme,
   onClose,
 }: ActiveRecallStageProps) {
-  const safeInitialMode = sanitizeTestMode(initialTestMode)
-  const [testMode, setTestMode] = useState<TestMode>(safeInitialMode)
-  const [modeMenuOpen, setModeMenuOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [focusedConceptId, setFocusedConceptId] = useState<string | null>(
+    focusConceptId ?? null,
+  )
+  const [studyOptionsOpen, setStudyOptionsOpen] = useState(false)
   const [teachBackOpen, setTeachBackOpen] = useState(false)
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
 
+  const isScopeLocked = lockScope || Boolean(focusedConceptId)
+
+  const sessionSourceConcepts = useMemo(() => {
+    if (focusedConceptId) {
+      const target = concepts.find((c) => c.id === focusedConceptId)
+      if (target) return [target]
+    }
+    return concepts
+  }, [concepts, focusedConceptId])
+
+  const effectiveStudyFormat = useMemo(
+    () => resolveSafeStudyFormat(quizSettings.studyFormat, sessionSourceConcepts),
+    [quizSettings.studyFormat, sessionSourceConcepts],
+  )
+
   const effectiveConcepts = useMemo(
-    () =>
-      testMode === 'image_question'
-        ? filterImageConcepts(concepts)
-        : testMode === 'order_items'
-          ? filterOrderConcepts(concepts)
-          : testMode === 'match_pairs'
-            ? filterMatchPairsEligibleConcepts(concepts)
-            : concepts,
-    [concepts, testMode],
+    () => buildConceptPoolForFormat(effectiveStudyFormat, sessionSourceConcepts),
+    [effectiveStudyFormat, sessionSourceConcepts],
   )
 
   const [session, setSession] = useState<SessionState>(() => {
-    if (focusConceptId) {
-      const target = concepts.find((c) => c.id === focusConceptId)
-      if (target) {
-        return createSessionState(deck.id, [target], Date.now(), true, 'all')
-      }
-    }
+    const initialSource = focusConceptId
+      ? (() => {
+          const target = concepts.find((c) => c.id === focusConceptId)
+          return target ? [target] : concepts
+        })()
+      : concepts
+    const initialScopeLocked = Boolean(lockScope || focusConceptId)
+    const initialFormat = resolveSafeStudyFormat(
+      quizSettings.studyFormat,
+      initialSource,
+    )
+    const pool = buildConceptPoolForFormat(initialFormat, initialSource)
     return createSessionState(
       deck.id,
-      safeInitialMode === 'image_question'
-        ? filterImageConcepts(concepts)
-        : safeInitialMode === 'order_items'
-          ? filterOrderConcepts(concepts)
-          : safeInitialMode === 'match_pairs'
-            ? filterMatchPairsEligibleConcepts(concepts)
-            : concepts,
+      pool,
       Date.now(),
-      false,
-      quizSettings.cardScope,
+      !initialScopeLocked,
+      initialScopeLocked ? 'all' : quizSettings.cardScope,
     )
   })
 
@@ -359,8 +368,7 @@ export function ActiveRecallStage({
   const lastTurnSyncRef = useRef<{
     index: number
     conceptId: string | undefined
-    testMode: TestMode
-    questionStyle: QuizSettings['questionStyle']
+    studyFormat: StudyFormat
     clozeSentence: string | undefined
     idealAnswer: string | undefined
     questionPrompt: string | undefined
@@ -374,8 +382,6 @@ export function ActiveRecallStage({
   const inputErrorTimerRef = useRef<number | null>(null)
   const explainAbortRef = useRef<AbortController | null>(null)
   const explainTimerRef = useRef<number | null>(null)
-  const modeMenuRef = useRef<HTMLDivElement | null>(null)
-  const modeMenuSheetRef = useRef<HTMLDivElement | null>(null)
   const typedQaInputRef = useRef<HTMLInputElement | null>(null)
 
   const abortInFlightExplain = useCallback(() => {
@@ -433,31 +439,6 @@ export function ActiveRecallStage({
   useEffect(() => {
     return () => clearTimers()
   }, [clearTimers])
-
-  // Close mode switcher dropdown on outside click or Escape
-  useEffect(() => {
-    if (!modeMenuOpen) return
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node
-      if (
-        !modeMenuRef.current?.contains(target) &&
-        !modeMenuSheetRef.current?.contains(target)
-      ) {
-        setModeMenuOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setModeMenuOpen(false)
-      }
-    }
-    window.addEventListener('mousedown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [modeMenuOpen])
 
   const conceptMap = useMemo(() => {
     const map = new Map<string, Concept>()
@@ -531,8 +512,7 @@ export function ActiveRecallStage({
     const nextSig = {
       index: session.currentIndex,
       conceptId: currentConcept?.id,
-      testMode,
-      questionStyle: quizSettings.questionStyle,
+      studyFormat: effectiveStudyFormat,
       clozeSentence: currentConcept?.clozeSentence,
       idealAnswer: currentConcept?.idealAnswer,
       questionPrompt: currentConcept?.questionPrompt,
@@ -546,8 +526,7 @@ export function ActiveRecallStage({
       !prevSig ||
       prevSig.index !== nextSig.index ||
       prevSig.conceptId !== nextSig.conceptId ||
-      prevSig.testMode !== nextSig.testMode ||
-      prevSig.questionStyle !== nextSig.questionStyle ||
+      prevSig.studyFormat !== nextSig.studyFormat ||
       prevSig.clozeSentence !== nextSig.clozeSentence ||
       prevSig.idealAnswer !== nextSig.idealAnswer ||
       prevSig.questionPrompt !== nextSig.questionPrompt ||
@@ -580,8 +559,7 @@ export function ActiveRecallStage({
     currentConcept?.isTrueAnswer,
     currentOrderedItemsKey,
     currentDistractorsKey,
-    testMode,
-    quizSettings.questionStyle,
+    effectiveStudyFormat,
     clearCardDraftState,
   ])
 
@@ -590,85 +568,59 @@ export function ActiveRecallStage({
     clearCardDraftState()
   }, [clearCardDraftState, clearJoyfulReaction])
 
-  const handleSwitchMode = useCallback(
-    (nextMode: TestMode) => {
-      const safeMode = sanitizeTestMode(nextMode)
+  const handleApplyQuizSettings = useCallback(
+    (next: QuizSettings) => {
+      const formatChanged = next.studyFormat !== quizSettings.studyFormat
+      const scopeChanged =
+        !isScopeLocked && next.cardScope !== quizSettings.cardScope
+      onUpdateQuizSettings(next)
+
+      if (!formatChanged && !scopeChanged) {
+        return
+      }
+
       clearTimers()
-      setModeMenuOpen(false)
-      setTestMode(safeMode)
-      const pool =
-        safeMode === 'image_question'
-          ? filterImageConcepts(concepts)
-          : safeMode === 'order_items'
-            ? filterOrderConcepts(concepts)
-            : safeMode === 'match_pairs'
-              ? filterMatchPairsEligibleConcepts(concepts)
-              : concepts
-      setSession(
-        createSessionState(
-          deck.id,
-          pool,
-          Date.now(),
-          false,
-          quizSettings.cardScope,
-        ),
-      )
       setFlippedEntryId(null)
       resetInteractiveDrafts()
       playPaperFlip()
-    },
-    [
-      clearTimers,
-      concepts,
-      deck.id,
-      quizSettings.cardScope,
-      resetInteractiveDrafts,
-    ],
-  )
 
-  const handleApplyQuizSettings = useCallback(
-    (next: QuizSettings) => {
-      const styleChanged = next.questionStyle !== quizSettings.questionStyle
-      const scopeChanged = next.cardScope !== quizSettings.cardScope
-      onUpdateQuizSettings(next)
+      const nextFormat = resolveSafeStudyFormat(
+        next.studyFormat,
+        sessionSourceConcepts,
+      )
+      const requiresQueueRebuild =
+        scopeChanged ||
+        (formatChanged &&
+          sessionSourceConcepts.length >= 2 &&
+          (QUEUE_REBUILD_FORMATS.has(effectiveStudyFormat) ||
+            QUEUE_REBUILD_FORMATS.has(nextFormat)))
 
-      if (styleChanged || scopeChanged) {
-        clearTimers()
-        setFlippedEntryId(null)
-        resetInteractiveDrafts()
-      }
-
-      if (styleChanged && testMode !== DEFAULT_TEST_MODE) {
-        setTestMode(DEFAULT_TEST_MODE)
-      }
-
-      if (scopeChanged) {
-        const nextMode = styleChanged ? DEFAULT_TEST_MODE : testMode
-        const pool =
-          nextMode === 'image_question'
-            ? filterImageConcepts(concepts)
-            : nextMode === 'order_items'
-              ? filterOrderConcepts(concepts)
-              : nextMode === 'match_pairs'
-                ? filterMatchPairsEligibleConcepts(concepts)
-                : concepts
-        setSession(
-          createSessionState(deck.id, pool, Date.now(), false, next.cardScope),
+      if (requiresQueueRebuild) {
+        const pool = buildConceptPoolForFormat(
+          nextFormat,
+          sessionSourceConcepts,
         )
-        playPaperFlip()
-      } else if (styleChanged) {
-        playPaperFlip()
+        setSession(
+          createSessionState(
+            deck.id,
+            pool,
+            Date.now(),
+            !isScopeLocked,
+            isScopeLocked ? 'all' : next.cardScope,
+          ),
+        )
       }
     },
     [
       clearTimers,
-      concepts,
       deck.id,
+      effectiveStudyFormat,
+      isScopeLocked,
       onUpdateQuizSettings,
       quizSettings.cardScope,
-      quizSettings.questionStyle,
+      quizSettings.studyFormat,
       resetInteractiveDrafts,
-      testMode,
+      sessionSourceConcepts,
     ],
   )
 
@@ -676,7 +628,8 @@ export function ActiveRecallStage({
     clearTimers()
     playPaperFlip()
     setTeachBackOpen(false)
-    setSession(createSessionState(deck.id, [concept], Date.now(), true, 'all'))
+    setFocusedConceptId(concept.id)
+    setSession(createSessionState(deck.id, [concept], Date.now(), false, 'all'))
     setFlippedEntryId(null)
     resetInteractiveDrafts()
   }
@@ -689,8 +642,8 @@ export function ActiveRecallStage({
         deck.id,
         effectiveConcepts,
         Date.now(),
-        false,
-        quizSettings.cardScope,
+        !isScopeLocked,
+        isScopeLocked ? 'all' : quizSettings.cardScope,
       ),
     )
     setFlippedEntryId(null)
@@ -698,21 +651,28 @@ export function ActiveRecallStage({
   }
 
   const effectiveMode: TestMode = useMemo(() => {
-    if (!currentConcept) return sanitizeTestMode(testMode)
+    if (!currentConcept) {
+      return effectiveStudyFormat === 'match_pairs' &&
+        sessionSourceConcepts.length >= 2
+        ? 'match_pairs'
+        : 'qa'
+    }
     return resolveEffectiveTestMode(
       currentConcept,
-      testMode,
-      quizSettings.questionStyle,
-      activeEntryId ?? '',
+      effectiveStudyFormat,
+      sessionSourceConcepts.length,
     )
-  }, [activeEntryId, currentConcept, quizSettings.questionStyle, testMode])
+  }, [currentConcept, effectiveStudyFormat, sessionSourceConcepts.length])
 
   const isSingleCardMatch = Boolean(
     effectiveMode === 'match_pairs' &&
       currentConcept?.matchPairs &&
       currentConcept.matchPairs.length >= 2,
   )
-  const isBatchMatch = testMode === 'match_pairs' && !isSingleCardMatch
+  const isBatchMatch =
+    effectiveStudyFormat === 'match_pairs' &&
+    sessionSourceConcepts.length >= 2 &&
+    !isSingleCardMatch
 
   // Mode-specific challenge builders
   const mcqChoices: McqChoice[] = useMemo(() => {
@@ -828,9 +788,9 @@ export function ActiveRecallStage({
   const isQaOrImageMode =
     renderedMode === 'qa' || renderedMode === 'image_question'
   const isFlipCardMode =
-    isQaOrImageMode && quizSettings.questionStyle === 'flashcards_only'
+    isQaOrImageMode && effectiveStudyFormat === 'flashcards'
   const isTypedQaMode =
-    isQaOrImageMode && quizSettings.questionStyle !== 'flashcards_only'
+    isQaOrImageMode && effectiveStudyFormat !== 'flashcards'
   const isFillBlanksMode = renderedMode === 'fill_blanks'
 
   const progressivePlan = useMemo(() => {
@@ -838,9 +798,10 @@ export function ActiveRecallStage({
       return { enabled: false, tokens: [] }
     }
     return buildProgressiveAnswerPlan(currentConcept, {
-      forceFillBlanks: isFillBlanksMode,
+      forceFillBlanks:
+        effectiveStudyFormat === 'fill_blanks' || isFillBlanksMode,
     })
-  }, [currentConcept, isFillBlanksMode, isTypedQaMode])
+  }, [currentConcept, effectiveStudyFormat, isFillBlanksMode, isTypedQaMode])
 
   const isUnifiedFillBlanks = isFillBlanksMode && progressivePlan.enabled
   const isInlineTypedMode = isTypedQaMode || isUnifiedFillBlanks
@@ -1916,7 +1877,7 @@ export function ActiveRecallStage({
       activeResolution ||
       session.puddingBreakActive ||
       isEditing ||
-      settingsOpen ||
+      studyOptionsOpen ||
       complete ||
       !activeEntryId
     ) {
@@ -1933,13 +1894,13 @@ export function ActiveRecallStage({
     isEditing,
     isInlineTypedMode,
     session.puddingBreakActive,
-    settingsOpen,
+    studyOptionsOpen,
   ])
 
   // Desktop keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditing || settingsOpen) return
+      if (isEditing || studyOptionsOpen) return
       const target = event.target as HTMLElement | null
       if (
         target &&
@@ -2067,158 +2028,27 @@ export function ActiveRecallStage({
     pausedAdvanceRating,
     renderedMode,
     session.puddingBreakActive,
-    settingsOpen,
+    studyOptionsOpen,
     trueFalseChallenge,
   ])
 
-  const activeModeMeta = getTestModeMeta(testMode)
+  const activeFormatMeta = getStudyFormatMeta(effectiveStudyFormat)
   const effectiveModeMeta = getTestModeMeta(renderedMode)
   const imageConceptCount = useMemo(
-    () => filterImageConcepts(concepts).length,
-    [concepts],
+    () => filterImageConcepts(sessionSourceConcepts).length,
+    [sessionSourceConcepts],
   )
   const orderConceptCount = useMemo(
-    () => filterOrderConcepts(concepts).length,
-    [concepts],
+    () => filterOrderConcepts(sessionSourceConcepts).length,
+    [sessionSourceConcepts],
   )
   const dueConceptCount = useMemo(
-    () => concepts.filter((c) => c.due <= nowMs).length,
-    [concepts, nowMs],
+    () => sessionSourceConcepts.filter((c) => c.due <= nowMs).length,
+    [sessionSourceConcepts, nowMs],
   )
 
-  // Compact Gizmo-style Mode Dropdown rendered inside the unified study top bar
-  const renderModeSwitcher = () => {
-    const modeMenuContent = (
-      <>
-        <button
-          type="button"
-          className="mode-switcher-backdrop"
-          aria-label="Close test mode menu"
-          onClick={() => setModeMenuOpen(false)}
-        />
-        <div
-          ref={modeMenuSheetRef}
-          className="mode-switcher-menu mode-switcher-menu--right anim-pop-in"
-          role="menu"
-          aria-label="Switch test mode"
-        >
-          <div className="mode-switcher-sheet-title" aria-hidden="true">
-            Test Mode
-          </div>
-          <div className="mode-switcher-list">
-            {TEST_MODES.map((mode) => {
-              const isDisabled =
-                (mode.id === 'image_question' && imageConceptCount === 0) ||
-                (mode.id === 'order_items' && orderConceptCount === 0)
-              const isSelected = testMode === mode.id
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={isSelected}
-                  disabled={isDisabled}
-                  className="mode-switcher-item"
-                  data-active={isSelected ? 'true' : 'false'}
-                  onClick={() => handleSwitchMode(mode.id)}
-                >
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      minWidth: 0,
-                    }}
-                  >
-                    <span className="mode-switcher-icon">
-                      {renderTestModeIcon(mode.id, 16)}
-                    </span>
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        flexDirection: 'column',
-                        alignItems: 'flex-start',
-                        gap: '1px',
-                        minWidth: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        <span>{mode.label}</span>
-                        {mode.id === 'image_question' && (
-                          <span
-                            className="pill-caramel"
-                            style={{ padding: '1px 7px', fontSize: '0.68rem' }}
-                          >
-                            {imageConceptCount} img
-                          </span>
-                        )}
-                        {mode.id === 'order_items' && orderConceptCount > 0 && (
-                          <span
-                            className="pill-caramel"
-                            style={{ padding: '1px 7px', fontSize: '0.68rem' }}
-                          >
-                            {orderConceptCount} seq
-                          </span>
-                        )}
-                      </span>
-                      {mode.id === 'order_items' && orderConceptCount === 0 && (
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-body)',
-                            fontWeight: 500,
-                            fontSize: '0.68rem',
-                            opacity: 0.72,
-                          }}
-                        >
-                          No sequence cards
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  {isSelected && <CheckIcon size={14} />}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      </>
-    )
-
-    return (
-      <div
-        className="mode-switcher-wrap"
-        data-open={modeMenuOpen ? 'true' : 'false'}
-        ref={modeMenuRef}
-      >
-        <button
-          type="button"
-          className="mode-switcher-pill study-mode-pill-compact"
-          aria-haspopup="menu"
-          aria-expanded={modeMenuOpen}
-          title={`Test mode: ${activeModeMeta.label}`}
-          onClick={() => setModeMenuOpen((v) => !v)}
-        >
-          <span>{getCompactModeLabel(testMode)}</span>
-          <ChevronDownIcon size={13} />
-        </button>
-
-        {modeMenuOpen && (
-          <MobileSheetPortal>{modeMenuContent}</MobileSheetPortal>
-        )}
-      </div>
-    )
-  }
-
   const renderUnifiedTopBar = (showProgress: boolean) => (
-    <header
-      className={`study-unified-topbar${modeMenuOpen ? ' dropdown-elevated' : ''}`}
-    >
+    <header className="study-unified-topbar">
       <button
         type="button"
         className="btn-icon--ghost"
@@ -2268,22 +2098,25 @@ export function ActiveRecallStage({
 
       <div className="study-topbar-right">
         {showProgress && (
-          <>
-            {renderModeSwitcher()}
-            <button
-              type="button"
-              className="btn-icon--ghost"
-              aria-label="Quiz settings"
-              title="Quiz settings"
-              onClick={() => {
-                setModeMenuOpen(false)
-                setNowMs(Date.now())
-                setSettingsOpen(true)
-              }}
-            >
-              <SettingsIcon size={17} />
-            </button>
-          </>
+          <button
+            type="button"
+            className="btn-stationery study-mode-pill-compact study-options-topbar-btn"
+            aria-haspopup="dialog"
+            aria-expanded={studyOptionsOpen}
+            title={`Study options: ${activeFormatMeta.label}`}
+            onClick={() => {
+              setNowMs(Date.now())
+              setStudyOptionsOpen(true)
+            }}
+          >
+            <span className="deck-study-options-icon" aria-hidden="true">
+              <StudyFormatIcon format={effectiveStudyFormat} size={15} />
+            </span>
+            <span className="deck-study-options-label">
+              {activeFormatMeta.shortLabel}
+            </span>
+            <ChevronDownIcon size={13} />
+          </button>
         )}
 
         <button
@@ -2312,15 +2145,8 @@ export function ActiveRecallStage({
     </header>
   )
 
-  // Empty Deck, No Image Cards, No Sequence Cards, or No Due Cards (when scope === 'due') State
+  // Empty Deck State
   if (effectiveConcepts.length === 0 || session.initialConceptCount === 0) {
-    const isImageEmpty = testMode === 'image_question' && concepts.length > 0
-    const isOrderEmpty = testMode === 'order_items' && concepts.length > 0
-    const isDueEmpty =
-      !isImageEmpty &&
-      !isOrderEmpty &&
-      effectiveConcepts.length > 0 &&
-      quizSettings.cardScope === 'due'
     return (
       <>
         {renderUnifiedTopBar(false)}
@@ -2336,16 +2162,7 @@ export function ActiveRecallStage({
               gap: 'var(--space-4)',
             }}
           >
-            {isDueEmpty ? (
-              <PurinSticker
-                name="relaxing"
-                size={96}
-                animation="relax"
-                alt="Pompompurin relaxing with headphones"
-              />
-            ) : (
-              <SleepingPurinMuffin width={200} />
-            )}
+            <SleepingPurinMuffin width={200} />
             <h2
               style={{
                 margin: 0,
@@ -2354,13 +2171,7 @@ export function ActiveRecallStage({
                 fontSize: 'var(--text-xl)',
               }}
             >
-              {isImageEmpty
-                ? 'No Image Cards Yet'
-                : isOrderEmpty
-                  ? 'No Sequence Cards Yet'
-                  : isDueEmpty
-                    ? 'All Due Cards Caught Up!'
-                    : deck.title}
+              {deck.title}
             </h2>
             <p
               style={{
@@ -2370,13 +2181,8 @@ export function ActiveRecallStage({
                 lineHeight: 'var(--leading-relaxed)',
               }}
             >
-              {isImageEmpty
-                ? 'Attach an image when adding or editing a card to practice in Image question mode.'
-                : isOrderEmpty
-                  ? 'Add an Order Items card to practice sequencing steps in this deck.'
-                  : isDueEmpty
-                    ? 'Nap time! None of these cards are due right now. Switch to All cards or Shuffle to keep practicing.'
-                    : 'Purin & Muffin are waiting! Drop your notes to cook up a study deck.'}
+              Purin &amp; Muffin are waiting! Drop your notes to cook up a study
+              deck.
             </p>
             <div
               style={{
@@ -2386,49 +2192,9 @@ export function ActiveRecallStage({
                 gap: 'var(--space-3)',
               }}
             >
-              {(isImageEmpty || isOrderEmpty) && (
-                <button
-                  type="button"
-                  className="btn-pudding"
-                  onClick={() => handleSwitchMode('qa')}
-                >
-                  <span>Switch to Q&amp;A</span>
-                </button>
-              )}
-              {isDueEmpty && (
-                <>
-                  <button
-                    type="button"
-                    className="btn-pudding"
-                    onClick={() =>
-                      handleApplyQuizSettings({
-                        ...quizSettings,
-                        cardScope: 'all',
-                      })
-                    }
-                  >
-                    <span>Study All Cards ({effectiveConcepts.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-stationery"
-                    onClick={() => {
-                      setNowMs(Date.now())
-                      setSettingsOpen(true)
-                    }}
-                  >
-                    <SettingsIcon size={16} />
-                    <span>Quiz Settings</span>
-                  </button>
-                </>
-              )}
               <button
                 type="button"
-                className={
-                  isImageEmpty || isOrderEmpty || isDueEmpty
-                    ? 'btn-stationery'
-                    : 'btn-pudding'
-                }
+                className="btn-pudding"
                 onClick={onClose}
               >
                 <span>Back to Deck</span>
@@ -2440,13 +2206,22 @@ export function ActiveRecallStage({
           className="purin-bottom-dock purin-bottom-dock--overlay"
           aria-hidden="true"
         />
-        {settingsOpen && (
-          <QuizSettingsModal
+        {studyOptionsOpen && (
+          <StudyOptionsModal
             settings={quizSettings}
-            totalCardCount={concepts.length}
+            activeStudyFormat={effectiveStudyFormat}
+            totalCardCount={sessionSourceConcepts.length}
             dueCardCount={dueConceptCount}
+            orderCardCount={orderConceptCount}
+            imageCardCount={imageConceptCount}
+            lockScope={isScopeLocked}
+            inActiveSession
+            muted={muted}
+            onToggleMute={onToggleMute}
+            theme={theme}
+            onToggleTheme={onToggleTheme}
             onChange={handleApplyQuizSettings}
-            onClose={() => setSettingsOpen(false)}
+            onClose={() => setStudyOptionsOpen(false)}
           />
         )}
       </>
@@ -2454,7 +2229,7 @@ export function ActiveRecallStage({
   }
 
   // Session Complete State
-  if (complete || (!currentConcept && testMode !== 'match_pairs')) {
+  if (complete || (!currentConcept && !isBatchMatch)) {
     return (
       <>
         {renderUnifiedTopBar(false)}
@@ -2500,7 +2275,7 @@ export function ActiveRecallStage({
               >
                 Completed {session.totalReviews}{' '}
                 {session.totalReviews === 1 ? 'review' : 'reviews'} in{' '}
-                {activeModeMeta.shortLabel} mode.
+                {activeFormatMeta.label} mode.
               </p>
               <div
                 style={{
@@ -2707,6 +2482,12 @@ export function ActiveRecallStage({
       {renderUnifiedTopBar(true)}
 
       <div className="study-focus-column">
+        {session.fellBackFromEmptyDue && (
+          <div className="study-fallback-pill" role="status">
+            All caught up — practicing all {session.initialConceptCount}{' '}
+            {session.initialConceptCount === 1 ? 'card' : 'cards'}
+          </div>
+        )}
         {/* Soul Anchor: Active Study Card with Paws Over the Border */}
         <main className="study-card-center">
         <div className="card-stage-wrapper">
@@ -4033,13 +3814,22 @@ export function ActiveRecallStage({
         />
       )}
 
-      {settingsOpen && (
-        <QuizSettingsModal
+      {studyOptionsOpen && (
+        <StudyOptionsModal
           settings={quizSettings}
-          totalCardCount={concepts.length}
+          activeStudyFormat={effectiveStudyFormat}
+          totalCardCount={sessionSourceConcepts.length}
           dueCardCount={dueConceptCount}
+          orderCardCount={orderConceptCount}
+          imageCardCount={imageConceptCount}
+          lockScope={isScopeLocked}
+          inActiveSession
+          muted={muted}
+          onToggleMute={onToggleMute}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
           onChange={handleApplyQuizSettings}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => setStudyOptionsOpen(false)}
         />
       )}
     </>

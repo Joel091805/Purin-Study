@@ -15,14 +15,26 @@ export { applyTheme, getInitialTheme } from './theme'
 export type { ThemeMode } from './theme'
 export {
   DEFAULT_QUIZ_SETTINGS,
+  getStudyFormatMeta,
+  isValidStudyFormat,
   loadQuizSettings,
+  sanitizeCardScope,
+  sanitizeStudyFormat,
   saveQuizSettings,
+  STUDY_FORMATS,
 } from './quizSettings'
 export type {
   CardScope,
-  QuestionStylePreference,
   QuizSettings,
+  StudyFormat,
+  StudyFormatMeta,
 } from './quizSettings'
+export { useSheetDragDismiss } from './useSheetDragDismiss'
+export type {
+  SheetGrabZoneProps,
+  UseSheetDragDismissOptions,
+  UseSheetDragDismissResult,
+} from './useSheetDragDismiss'
 export {
   addDeletedDeckTombstone,
   clearLastRedirectAuthError,

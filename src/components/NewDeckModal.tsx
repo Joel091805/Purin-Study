@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createDeck } from '../db/dexie'
-import { triggerHaptic } from '../platform'
+import { triggerHaptic, useSheetDragDismiss } from '../platform'
 import { CheckIcon, CloseIcon, DecksIcon, PlusIcon } from '../assets/purin'
 import { Portal } from './Portal'
 
@@ -29,6 +29,15 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
   )
   const [creating, setCreating] = useState(false)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleRequestClose = useCallback(() => {
+    if (!creating) onClose()
+  }, [creating, onClose])
+
+  const { sheetRef, backdropRef, grabZoneProps } = useSheetDragDismiss({
+    isOpen: true,
+    onClose: handleRequestClose,
+  })
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
@@ -68,6 +77,7 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
   return (
     <Portal>
       <div
+        ref={backdropRef}
         className="modal-backdrop quiz-settings-backdrop"
         role="dialog"
         aria-modal="true"
@@ -79,10 +89,11 @@ export function NewDeckModal({ onClose, onCreated }: NewDeckModalProps) {
         }}
       >
       <div
+        ref={sheetRef}
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '460px' }}
       >
-        <div className="modal-header">
+        <div className="modal-header modal-sheet-grab-zone" {...grabZoneProps}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
             <span className="pill-caramel" style={{ padding: '6px 9px' }}>
               <DecksIcon size={17} />

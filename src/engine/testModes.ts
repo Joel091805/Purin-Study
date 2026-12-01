@@ -1,6 +1,6 @@
 import { State as FSRSState } from 'ts-fsrs'
 import type { CardFormat, Concept, MasteryStatus, TestMode } from '../db/schema'
-import type { QuestionStylePreference } from '../platform'
+import { sanitizeStudyFormat, type StudyFormat } from '../platform'
 
 export const MASTERY_STABILITY_DAYS = 21
 
@@ -209,87 +209,88 @@ export function testModeToCardFormat(mode: TestMode): CardFormat {
   return CARD_FORMATS.find((f) => f.testMode === mode)?.id ?? 'qa'
 }
 
-const MIXED_GENERAL_MODES: ReadonlyArray<TestMode> = [
-  'qa',
-  'mcq',
-  'fill_blanks',
-  'true_false',
-] as const
-
-/**
- * Resolves the effective rendering mode for a card during study:
- * - Any non-default sessionMode ('mcq', 'fill_blanks', 'match_pairs', etc.) acts as an explicit override.
- * - In default 'qa' sessionMode, applies the user's preferred QuestionStylePreference:
- *   - 'flashcards_only': classic 3D flip cards ('qa' or 'image_question')
- *   - 'mcq_only': always 'mcq'
- *   - 'typing_preferred': typed 'qa' and 'fill_blanks'
- *   - 'mixed': uses each card's authored cardFormat, or blends qa/mcq/fill_blanks/true_false for general cards
- */
-export function resolveEffectiveTestMode(
-  concept: Concept,
-  sessionMode: TestMode,
-  questionStyle: QuestionStylePreference = 'mixed',
-  entrySeed = '',
-): TestMode {
-  const safeSessionMode = sanitizeTestMode(sessionMode, DEFAULT_TEST_MODE)
-  if (safeSessionMode !== 'qa') {
-    return safeSessionMode
-  }
-
-  if (questionStyle === 'flashcards_only') {
-    return concept.imageDataUrl ? 'image_question' : 'qa'
-  }
-
-  if (questionStyle === 'mcq_only') {
-    return 'mcq'
-  }
-
-  if (questionStyle === 'typing_preferred') {
-    if (concept.cardFormat === 'cloze') {
-      return 'fill_blanks'
-    }
-    const pick = hashString(`typing_pref::${entrySeed}::${concept.id}`) % 2
-    return pick === 0 ? 'qa' : 'fill_blanks'
-  }
-
-  // 'mixed': honor structured cardFormat if authored, else blend 4 core quiz types
-  if (concept.cardFormat && concept.cardFormat !== 'qa') {
-    if (
-      concept.cardFormat === 'order' &&
-      concept.orderedItems &&
-      concept.orderedItems.length >= 2
-    ) {
-      return 'order_items'
-    }
-    if (
-      concept.cardFormat === 'match' &&
-      concept.matchPairs &&
-      concept.matchPairs.length >= 2
-    ) {
-      return 'match_pairs'
-    }
-    if (isBooleanConcept(concept)) {
-      return 'true_false'
-    }
-    if (concept.cardFormat === 'mcq') {
-      return 'mcq'
-    }
-    if (concept.cardFormat === 'cloze') {
-      return 'fill_blanks'
-    }
-    if (concept.cardFormat === 'image') {
-      return 'image_question'
-    }
-  }
-
+function resolveSmartMixMode(concept: Concept): TestMode {
   if (isBooleanConcept(concept)) {
     return 'true_false'
   }
+  if (concept.cardFormat === 'mcq') {
+    return 'mcq'
+  }
+  if (
+    concept.cardFormat === 'order' &&
+    concept.orderedItems &&
+    concept.orderedItems.length >= 2
+  ) {
+    return 'order_items'
+  }
+  if (
+    concept.cardFormat === 'match' &&
+    concept.matchPairs &&
+    concept.matchPairs.length >= 2
+  ) {
+    return 'match_pairs'
+  }
+  if (concept.cardFormat === 'cloze') {
+    return 'fill_blanks'
+  }
+  if (concept.cardFormat === 'image') {
+    return 'image_question'
+  }
+  return 'qa'
+}
 
-  const mixedIdx =
-    hashString(`mixed_style::${entrySeed}::${concept.id}`) %
-    MIXED_GENERAL_MODES.length
-  return MIXED_GENERAL_MODES[mixedIdx] ?? 'qa'
+/**
+ * Resolves a unified `StudyFormat` into one of the 7 concrete `TestMode` strings
+ * (`'qa' | 'mcq' | 'fill_blanks' | 'match_pairs' | 'true_false' | 'order_items' | 'image_question'`)
+ * so `ReviewLog.renderMode` and `ts-fsrs` require zero Dexie or Firestore schema changes.
+ *
+ * Includes a single-card safety guard: whenever `totalConceptCount < 2` (such as Feynman
+ * `Practice Card`), automatically falls back from `'match_pairs'` or `'order_items'` to
+ * `'smart_mix'` resolution so 1-card sessions never deadlock.
+ */
+export function resolveEffectiveTestMode(
+  concept: Concept,
+  studyFormat: StudyFormat = 'smart_mix',
+  totalConceptCount = 2,
+): TestMode {
+  const safeFormat = sanitizeStudyFormat(studyFormat)
+  const effectiveFormat: StudyFormat =
+    totalConceptCount < 2 &&
+    (safeFormat === 'match_pairs' || safeFormat === 'order_items')
+      ? 'smart_mix'
+      : safeFormat
+
+  switch (effectiveFormat) {
+    case 'smart_mix':
+      return resolveSmartMixMode(concept)
+    case 'typing':
+      if (isBooleanConcept(concept)) {
+        return 'true_false'
+      }
+      if (concept.cardFormat === 'cloze') {
+        return 'fill_blanks'
+      }
+      if (concept.cardFormat === 'image') {
+        return 'image_question'
+      }
+      return 'qa'
+    case 'flashcards':
+      return concept.cardFormat === 'image' || Boolean(concept.imageDataUrl)
+        ? 'image_question'
+        : 'qa'
+    case 'mcq':
+      return 'mcq'
+    case 'fill_blanks':
+      return 'fill_blanks'
+    case 'match_pairs':
+      return 'match_pairs'
+    case 'true_false':
+      return 'true_false'
+    case 'order_items':
+      return 'order_items'
+    case 'image_question':
+      return 'image_question'
+  }
 }
 
 export interface TestModeMeta {

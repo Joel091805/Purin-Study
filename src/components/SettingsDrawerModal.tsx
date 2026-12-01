@@ -31,6 +31,7 @@ import {
   subscribeSyncStatus,
   syncLibraryWithFirestore,
   triggerHaptic,
+  useSheetDragDismiss,
   type CloudSyncSummary,
   type CloudUserSummary,
   type FirebaseConfigSummary,
@@ -125,6 +126,10 @@ export function SettingsDrawerModal({
   onKeyStatusChange,
   onOpenImportedDeck,
 }: SettingsDrawerModalProps) {
+  const { sheetRef, backdropRef, grabZoneProps } = useSheetDragDismiss({
+    isOpen: true,
+    onClose,
+  })
   const [tabOverride, setTabOverride] = useState<{
     forInitialTab: SettingsDrawerTab
     tab: SettingsDrawerTab
@@ -514,6 +519,7 @@ export function SettingsDrawerModal({
   return (
     <Portal>
       <div
+        ref={backdropRef}
         className="modal-backdrop quiz-settings-backdrop"
         role="dialog"
         aria-modal="true"
@@ -523,11 +529,12 @@ export function SettingsDrawerModal({
         }}
       >
       <div
+        ref={sheetRef}
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '560px' }}
       >
         {/* Fixed Header */}
-        <div className="modal-header">
+        <div className="modal-header modal-sheet-grab-zone" {...grabZoneProps}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
             <span className="pill-caramel" style={{ padding: '6px 9px' }}>
               <SettingsIcon size={17} />

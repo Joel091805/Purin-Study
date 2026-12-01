@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Deck } from '../db/schema'
-import { triggerHaptic } from '../platform'
+import { triggerHaptic, useSheetDragDismiss } from '../platform'
 import { CheckIcon, CloseIcon, PurinSticker, StudyIcon } from '../assets/purin'
 import { Portal } from './Portal'
 
@@ -25,6 +25,10 @@ export function DailyReviewModal({
   onStart,
   onClose,
 }: DailyReviewModalProps) {
+  const { sheetRef, backdropRef, grabZoneProps } = useSheetDragDismiss({
+    isOpen: true,
+    onClose,
+  })
   const dueDecks = useMemo(
     () => decks.filter((d) => (dueByDeckId.get(d.id) ?? 0) > 0),
     [decks, dueByDeckId],
@@ -147,6 +151,7 @@ export function DailyReviewModal({
   return (
     <Portal>
       <div
+        ref={backdropRef}
         className="modal-backdrop quiz-settings-backdrop"
         role="dialog"
         aria-modal="true"
@@ -156,10 +161,11 @@ export function DailyReviewModal({
         }}
       >
       <div
+        ref={sheetRef}
         className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
         style={{ maxWidth: '520px' }}
       >
-        <div className="modal-header">
+        <div className="modal-header modal-sheet-grab-zone" {...grabZoneProps}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
             <PurinSticker
               name="school"

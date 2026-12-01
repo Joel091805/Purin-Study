@@ -28,6 +28,8 @@ export interface SessionState {
   puddingBreakActive: boolean
   lastMissedConceptId: string | null
   lastReinsertOffset: number | null
+  /** True when `scope === 'due'` had 0 due concepts and automatically fell back to all cards */
+  fellBackFromEmptyDue?: boolean
 }
 
 const REINSERT_SLOTS_AHEAD = 3
@@ -88,6 +90,7 @@ export function createSessionState(
   scope?: CardScope,
 ): SessionState {
   let ordered: Concept[]
+  let fellBackFromEmptyDue = false
 
   if (scope === 'all') {
     ordered = [...concepts].sort((a, b) =>
@@ -96,21 +99,33 @@ export function createSessionState(
   } else if (scope === 'shuffle_all') {
     ordered = shuffleArray(concepts)
   } else if (scope === 'due') {
-    ordered = concepts
-      .filter((c) => c.due <= now)
-      .sort((a, b) => compareConceptsByLearningPriority(a, b, now))
+    const dueConcepts = concepts.filter((c) => c.due <= now)
+    if (dueConcepts.length > 0) {
+      ordered = dueConcepts.sort((a, b) =>
+        compareConceptsByLearningPriority(a, b, now),
+      )
+    } else if (includeAllIfNoneDue && concepts.length > 0) {
+      fellBackFromEmptyDue = true
+      ordered = [...concepts].sort((a, b) =>
+        compareConceptsByLearningPriority(a, b, now),
+      )
+    } else {
+      ordered = []
+    }
   } else {
     const dueConcepts = concepts.filter((c) => c.due <= now)
-    const selected =
-      dueConcepts.length > 0
-        ? dueConcepts
-        : includeAllIfNoneDue
-          ? concepts
-          : []
-
-    ordered = [...selected].sort((a, b) =>
-      compareConceptsByLearningPriority(a, b, now),
-    )
+    if (dueConcepts.length > 0) {
+      ordered = [...dueConcepts].sort((a, b) =>
+        compareConceptsByLearningPriority(a, b, now),
+      )
+    } else if (includeAllIfNoneDue && concepts.length > 0) {
+      fellBackFromEmptyDue = true
+      ordered = [...concepts].sort((a, b) =>
+        compareConceptsByLearningPriority(a, b, now),
+      )
+    } else {
+      ordered = []
+    }
   }
 
   const items: QueueItem[] = ordered.map((concept, idx) => ({
@@ -134,6 +149,7 @@ export function createSessionState(
     puddingBreakActive: false,
     lastMissedConceptId: null,
     lastReinsertOffset: null,
+    fellBackFromEmptyDue,
   }
 }
 

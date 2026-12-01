@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { Concept } from '../db/schema'
 import { updateConceptContent } from '../db/dexie'
+import { useSheetDragDismiss } from '../platform'
 import { CloseIcon } from '../assets/purin'
 import {
   PolymorphicCardForm,
@@ -19,6 +20,10 @@ export function InlineCardEditorModal({
   onOpenAiSettings,
   onClose,
 }: InlineCardEditorModalProps) {
+  const { sheetRef, backdropRef, grabZoneProps } = useSheetDragDismiss({
+    isOpen: true,
+    onClose,
+  })
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -54,6 +59,7 @@ export function InlineCardEditorModal({
   return (
     <Portal>
       <div
+        ref={backdropRef}
         className="modal-backdrop quiz-settings-backdrop"
         role="dialog"
         aria-modal="true"
@@ -63,10 +69,11 @@ export function InlineCardEditorModal({
         }}
       >
         <div
+          ref={sheetRef}
           className="card-stationery stationery-modal stationery-modal--sheet anim-pop-in"
           style={{ maxWidth: '680px' }}
         >
-          <div className="modal-header">
+          <div className="modal-header modal-sheet-grab-zone" {...grabZoneProps}>
             <h2
               id="inline-editor-title"
               style={{
