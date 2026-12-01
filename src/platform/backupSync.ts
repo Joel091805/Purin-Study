@@ -19,6 +19,7 @@ import {
 } from 'firebase/auth'
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -31,16 +32,22 @@ import {
 } from 'firebase/firestore'
 import { z } from 'zod'
 import {
+  addDeletedConceptTombstone,
   addDeletedDeckTombstone,
   cloneSharedDeckToDexie,
   db,
   deduplicateSampleDeckIfNeeded,
   exportDeckToJson,
   exportFullLibraryToJson,
+  getDeletedConceptTombstoneMap,
+  getDeletedDeckTombstoneMap,
   getDeletedDeckTombstones,
   importLibraryFromJson,
   markSampleDeckSeeded,
+  removeDeletedConceptTombstone,
   removeDeletedDeckTombstone,
+  setDeletedConceptTombstoneMap,
+  setDeletedDeckTombstoneMap,
   type CloneSharedDeckResult,
   type ExportJsonResult,
   type ImportLibraryResult,
@@ -49,12 +56,16 @@ import {
 import type { Concept, Deck } from '../db/schema'
 
 export {
+  addDeletedConceptTombstone,
   addDeletedDeckTombstone,
   cloneSharedDeckToDexie,
   exportDeckToJson,
   exportFullLibraryToJson,
+  getDeletedConceptTombstoneMap,
+  getDeletedDeckTombstoneMap,
   getDeletedDeckTombstones,
   importLibraryFromJson,
+  removeDeletedConceptTombstone,
   removeDeletedDeckTombstone,
   type CloneSharedDeckResult,
   type ExportJsonResult,
@@ -869,13 +880,42 @@ async function commitBatchedDeletes(
   }
 }
 
+function parseRemoteTombstone(
+  docId: string,
+  data: Record<string, unknown>,
+): { id: string; deletedAt: number } | null {
+  const id =
+    typeof data.id === 'string' && data.id.trim().length > 0
+      ? data.id.trim()
+      : docId.trim()
+  if (!id) return null
+  const deletedAt =
+    typeof data.deletedAt === 'number' &&
+    Number.isFinite(data.deletedAt) &&
+    data.deletedAt > 0
+      ? data.deletedAt
+      : 0
+  if (deletedAt <= 0) return null
+  return { id, deletedAt }
+}
+
+function sanitizeTombstoneTime(deletedAt: number): number {
+  return typeof deletedAt === 'number' &&
+    Number.isFinite(deletedAt) &&
+    deletedAt > 0
+    ? deletedAt
+    : Date.now()
+}
+
 /**
- * Deletes a deck document (`users/{uid}/decks/{deckId}`) and any remote
+ * Records a cloud deletion tombstone (`users/{uid}/deletedDecks/{deckId}`) and
+ * batch-deletes the deck document (`users/{uid}/decks/{deckId}`) plus all remote
  * concept documents belonging to that deck from Firestore. Safe no-op when
  * Firebase is unconfigured or the user is signed out.
  */
 export async function deleteDeckFromCloud(
   deckId: string,
+  deletedAt = Date.now(),
   uid?: string,
 ): Promise<void> {
   const trimmed = deckId.trim()
@@ -886,6 +926,14 @@ export async function deleteDeckFromCloud(
 
   const activeUid = uid ?? services.auth.currentUser?.uid
   if (!activeUid) return
+
+  const safeDeletedAt = sanitizeTombstoneTime(deletedAt)
+
+  await setDoc(
+    doc(services.firestore, 'users', activeUid, 'deletedDecks', trimmed),
+    { id: trimmed, deletedAt: safeDeletedAt },
+    { merge: true },
+  )
 
   const conceptsCol = collection(
     services.firestore,
@@ -907,10 +955,125 @@ export async function deleteDeckFromCloud(
 }
 
 /**
+ * Records a cloud deletion tombstone (`users/{uid}/deletedConcepts/{conceptId}`)
+ * and deletes `users/{uid}/concepts/{conceptId}` atomically in Firestore.
+ * Safe no-op when Firebase is unconfigured or the user is signed out.
+ */
+export async function deleteConceptFromCloud(
+  conceptId: string,
+  deletedAt = Date.now(),
+  uid?: string,
+): Promise<void> {
+  const trimmed = conceptId.trim()
+  if (!trimmed) return
+
+  const services = ensureFirebaseServices()
+  if (!services) return
+
+  const activeUid = uid ?? services.auth.currentUser?.uid
+  if (!activeUid) return
+
+  const safeDeletedAt = sanitizeTombstoneTime(deletedAt)
+  const batch = writeBatch(services.firestore)
+  batch.set(
+    doc(services.firestore, 'users', activeUid, 'deletedConcepts', trimmed),
+    { id: trimmed, deletedAt: safeDeletedAt },
+    { merge: true },
+  )
+  batch.delete(doc(services.firestore, 'users', activeUid, 'concepts', trimmed))
+  await batch.commit()
+}
+
+/**
+ * Batch-records cloud deletion tombstones and deletes remote concept docs for
+ * bulk card deletion (e.g. Clear All Cards in a deck). Safe no-op when Firebase
+ * is unconfigured or the user is signed out.
+ */
+export async function deleteConceptsFromCloud(
+  conceptIds: string[],
+  deletedAt = Date.now(),
+  uid?: string,
+): Promise<void> {
+  const uniqueIds = Array.from(
+    new Set(conceptIds.map((id) => id.trim()).filter(Boolean)),
+  )
+  if (uniqueIds.length === 0) return
+
+  const services = ensureFirebaseServices()
+  if (!services) return
+
+  const activeUid = uid ?? services.auth.currentUser?.uid
+  if (!activeUid) return
+
+  const safeDeletedAt = sanitizeTombstoneTime(deletedAt)
+  const tombstoneOps: Array<{
+    path: [string, string, string, string]
+    data: Record<string, unknown>
+  }> = uniqueIds.map((id) => ({
+    path: ['users', activeUid, 'deletedConcepts', id],
+    data: { id, deletedAt: safeDeletedAt },
+  }))
+  const deletePaths: Array<[string, string, string, string]> = uniqueIds.map(
+    (id) => ['users', activeUid, 'concepts', id],
+  )
+
+  await commitBatchedWrites(services.firestore, tombstoneOps)
+  await commitBatchedDeletes(services.firestore, deletePaths)
+}
+
+/**
+ * Removes a deck tombstone doc (`users/{uid}/deletedDecks/{deckId}`) from
+ * Firestore when a deck is explicitly re-imported or re-created. Safe no-op
+ * when Firebase is unconfigured or the user is signed out.
+ */
+export async function removeDeckTombstoneFromCloud(
+  deckId: string,
+  uid?: string,
+): Promise<void> {
+  const trimmed = deckId.trim()
+  if (!trimmed) return
+
+  const services = ensureFirebaseServices()
+  if (!services) return
+
+  const activeUid = uid ?? services.auth.currentUser?.uid
+  if (!activeUid) return
+
+  await deleteDoc(
+    doc(services.firestore, 'users', activeUid, 'deletedDecks', trimmed),
+  )
+}
+
+/**
+ * Removes a concept tombstone doc (`users/{uid}/deletedConcepts/{conceptId}`)
+ * from Firestore when a card is explicitly re-imported or cloned. Safe no-op
+ * when Firebase is unconfigured or the user is signed out.
+ */
+export async function removeConceptTombstoneFromCloud(
+  conceptId: string,
+  uid?: string,
+): Promise<void> {
+  const trimmed = conceptId.trim()
+  if (!trimmed) return
+
+  const services = ensureFirebaseServices()
+  if (!services) return
+
+  const activeUid = uid ?? services.auth.currentUser?.uid
+  if (!activeUid) return
+
+  await deleteDoc(
+    doc(services.firestore, 'users', activeUid, 'deletedConcepts', trimmed),
+  )
+}
+
+/**
  * Performs a non-blocking bidirectional merge between local IndexedDB (Dexie)
- * and Firestore `users/{uid}/decks` + `users/{uid}/concepts` using `updatedAt`
- * last-write-wins semantics. Images > 500 KB are kept local-only so documents
- * stay safely below Firestore's 1 MB document limit.
+ * and Firestore `users/{uid}/decks`, `users/{uid}/concepts`,
+ * `users/{uid}/deletedDecks`, and `users/{uid}/deletedConcepts` using
+ * `updatedAt` last-write-wins semantics plus timestamped cross-device deletion
+ * tombstones. Images > 500 KB are kept local-only so documents stay safely
+ * below Firestore's 1 MB document limit.
  *
  * Protected by a module-level single-flight mutex (`activeSyncPromise`) so
  * overlapping triggers (initial sign-in, boot sync, `visibilitychange` resume,
@@ -928,14 +1091,34 @@ async function executeSyncLibraryWithFirestore(
 
   const decksCol = collection(firestore, 'users', activeUid, 'decks')
   const conceptsCol = collection(firestore, 'users', activeUid, 'concepts')
+  const deletedDecksCol = collection(
+    firestore,
+    'users',
+    activeUid,
+    'deletedDecks',
+  )
+  const deletedConceptsCol = collection(
+    firestore,
+    'users',
+    activeUid,
+    'deletedConcepts',
+  )
 
-  const [localDecks, localConcepts, remoteDecksSnap, remoteConceptsSnap] =
-    await Promise.all([
-      db.decks.toArray(),
-      db.concepts.toArray(),
-      getDocs(decksCol),
-      getDocs(conceptsCol),
-    ])
+  const [
+    localDecks,
+    localConcepts,
+    remoteDecksSnap,
+    remoteConceptsSnap,
+    remoteDeletedDecksSnap,
+    remoteDeletedConceptsSnap,
+  ] = await Promise.all([
+    db.decks.toArray(),
+    db.concepts.toArray(),
+    getDocs(decksCol),
+    getDocs(conceptsCol),
+    getDocs(deletedDecksCol),
+    getDocs(deletedConceptsCol),
+  ])
 
   const localDeckMap = new Map<string, Deck>()
   for (const d of localDecks) localDeckMap.set(d.id, d)
@@ -961,20 +1144,185 @@ async function executeSyncLibraryWithFirestore(
     if (parsed) remoteConceptMap.set(parsed.id, parsed)
   })
 
+  // 1. Merge remote & local deletion tombstones (Math.max per ID)
+  const localDeckTombstones = getDeletedDeckTombstoneMap()
+  const localConceptTombstones = getDeletedConceptTombstoneMap()
+
+  const remoteDeckTombstones: Record<string, number> = {}
+  remoteDeletedDecksSnap.forEach((docSnap) => {
+    const parsed = parseRemoteTombstone(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>,
+    )
+    if (parsed) {
+      remoteDeckTombstones[parsed.id] = Math.max(
+        remoteDeckTombstones[parsed.id] ?? 0,
+        parsed.deletedAt,
+      )
+    }
+  })
+
+  const remoteConceptTombstones: Record<string, number> = {}
+  remoteDeletedConceptsSnap.forEach((docSnap) => {
+    const parsed = parseRemoteTombstone(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>,
+    )
+    if (parsed) {
+      remoteConceptTombstones[parsed.id] = Math.max(
+        remoteConceptTombstones[parsed.id] ?? 0,
+        parsed.deletedAt,
+      )
+    }
+  })
+
+  const mergedDeckTombstones: Record<string, number> = {
+    ...localDeckTombstones,
+  }
+  for (const [id, remoteTs] of Object.entries(remoteDeckTombstones)) {
+    mergedDeckTombstones[id] = Math.max(mergedDeckTombstones[id] ?? 0, remoteTs)
+  }
+
+  const mergedConceptTombstones: Record<string, number> = {
+    ...localConceptTombstones,
+  }
+  for (const [id, remoteTs] of Object.entries(remoteConceptTombstones)) {
+    mergedConceptTombstones[id] = Math.max(
+      mergedConceptTombstones[id] ?? 0,
+      remoteTs,
+    )
+  }
+
   const writeOps: Array<{
     path: [string, string, string, string]
     data: Record<string, unknown>
   }> = []
+  const tombstoneDeletePaths: Array<[string, string, string, string]> = []
+  const activeTombstonedDeckIds = new Set<string>()
+  const activeTombstonedConceptIds = new Set<string>()
+  const deckIdsToPurgeLocally: string[] = []
+  const conceptIdsToPurgeLocally: string[] = []
+
+  // Resolve deck tombstones: clear stale tombstones when updatedAt > deletedAt,
+  // otherwise mark active for local purge, remote doc cleanup, and tombstone upload.
+  for (const [deckId, deletedAt] of Object.entries({ ...mergedDeckTombstones })) {
+    const localDeck = localDeckMap.get(deckId)
+    const remoteDeck = remoteDeckMap.get(deckId)
+    const localIsNewer = localDeck !== undefined && localDeck.updatedAt > deletedAt
+    const remoteIsNewer =
+      remoteDeck !== undefined && remoteDeck.updatedAt > deletedAt
+
+    if (localIsNewer || remoteIsNewer) {
+      delete mergedDeckTombstones[deckId]
+      if (remoteDeckTombstones[deckId] !== undefined) {
+        tombstoneDeletePaths.push(['users', activeUid, 'deletedDecks', deckId])
+      }
+      continue
+    }
+
+    activeTombstonedDeckIds.add(deckId)
+    if (!localDeck || deletedAt >= localDeck.updatedAt) {
+      deckIdsToPurgeLocally.push(deckId)
+    }
+    if (
+      remoteDeckTombstones[deckId] === undefined ||
+      remoteDeckTombstones[deckId] < deletedAt
+    ) {
+      writeOps.push({
+        path: ['users', activeUid, 'deletedDecks', deckId],
+        data: { id: deckId, deletedAt },
+      })
+    }
+  }
+
+  // Resolve concept tombstones similarly
+  for (const [conceptId, deletedAt] of Object.entries({
+    ...mergedConceptTombstones,
+  })) {
+    const localConcept = localConceptMap.get(conceptId)
+    const remoteConcept = remoteConceptMap.get(conceptId)
+    const parentDeckTombstoned =
+      (localConcept !== undefined &&
+        activeTombstonedDeckIds.has(localConcept.deckId)) ||
+      (remoteConcept !== undefined &&
+        activeTombstonedDeckIds.has(remoteConcept.deckId))
+
+    const localIsNewer =
+      localConcept !== undefined && localConcept.updatedAt > deletedAt
+    const remoteIsNewer =
+      remoteConcept !== undefined && remoteConcept.updatedAt > deletedAt
+
+    if (!parentDeckTombstoned && (localIsNewer || remoteIsNewer)) {
+      delete mergedConceptTombstones[conceptId]
+      if (remoteConceptTombstones[conceptId] !== undefined) {
+        tombstoneDeletePaths.push([
+          'users',
+          activeUid,
+          'deletedConcepts',
+          conceptId,
+        ])
+      }
+      continue
+    }
+
+    activeTombstonedConceptIds.add(conceptId)
+    if (!localConcept || deletedAt >= localConcept.updatedAt) {
+      conceptIdsToPurgeLocally.push(conceptId)
+    }
+    if (
+      remoteConceptTombstones[conceptId] === undefined ||
+      remoteConceptTombstones[conceptId] < deletedAt
+    ) {
+      writeOps.push({
+        path: ['users', activeUid, 'deletedConcepts', conceptId],
+        data: { id: conceptId, deletedAt },
+      })
+    }
+  }
+
+  // Persist merged & pruned tombstone maps back to localStorage
+  setDeletedDeckTombstoneMap(mergedDeckTombstones)
+  setDeletedConceptTombstoneMap(mergedConceptTombstones)
+
+  // 2. Purge tombstoned local decks, concepts, and review logs transactionally
+  if (deckIdsToPurgeLocally.length > 0 || conceptIdsToPurgeLocally.length > 0) {
+    await db.transaction(
+      'rw',
+      db.decks,
+      db.concepts,
+      db.reviewLogs,
+      async () => {
+        for (const deckId of deckIdsToPurgeLocally) {
+          await db.concepts.where('deckId').equals(deckId).delete()
+          await db.reviewLogs.where('deckId').equals(deckId).delete()
+          await db.decks.delete(deckId)
+        }
+        if (conceptIdsToPurgeLocally.length > 0) {
+          await db.concepts.bulkDelete(conceptIdsToPurgeLocally)
+        }
+      },
+    )
+
+    for (const deckId of deckIdsToPurgeLocally) {
+      localDeckMap.delete(deckId)
+    }
+    for (const [conceptId, concept] of Array.from(localConceptMap.entries())) {
+      if (
+        activeTombstonedConceptIds.has(conceptId) ||
+        activeTombstonedDeckIds.has(concept.deckId)
+      ) {
+        localConceptMap.delete(conceptId)
+      }
+    }
+  }
+
   const decksToPull: Deck[] = []
   const conceptsToPull: Concept[] = []
   let pushedDecks = 0
   let pushedConcepts = 0
   let omittedLargeImages = 0
 
-  const tombstonedDeckIds = getDeletedDeckTombstones()
-  const tombstoneDeletePaths: Array<[string, string, string, string]> = []
-
-  // 1. Merge Decks (updatedAt last-write-wins, respecting local deletion tombstones)
+  // 3. Merge Decks (updatedAt last-write-wins, skipping & cleaning active tombstones)
   const allDeckIds = new Set<string>([
     ...localDeckMap.keys(),
     ...remoteDeckMap.keys(),
@@ -982,7 +1330,7 @@ async function executeSyncLibraryWithFirestore(
   for (const id of allDeckIds) {
     const local = localDeckMap.get(id)
     const remote = remoteDeckMap.get(id)
-    if (tombstonedDeckIds.has(id) && !local) {
+    if (activeTombstonedDeckIds.has(id)) {
       if (remote) {
         tombstoneDeletePaths.push(['users', activeUid, 'decks', id])
       }
@@ -999,7 +1347,7 @@ async function executeSyncLibraryWithFirestore(
     }
   }
 
-  // 2. Merge Concepts (updatedAt last-write-wins, omitting > 500 KB images)
+  // 4. Merge Concepts (updatedAt last-write-wins, skipping & cleaning tombstones, omitting > 500 KB images)
   const allConceptIds = new Set<string>([
     ...localConceptMap.keys(),
     ...remoteConceptMap.keys(),
@@ -1007,12 +1355,14 @@ async function executeSyncLibraryWithFirestore(
   for (const id of allConceptIds) {
     const local = localConceptMap.get(id)
     const remote = remoteConceptMap.get(id)
-    if (
-      remote &&
-      tombstonedDeckIds.has(remote.deckId) &&
-      !localDeckMap.has(remote.deckId)
-    ) {
-      tombstoneDeletePaths.push(['users', activeUid, 'concepts', remote.id])
+    const isTombstoned =
+      activeTombstonedConceptIds.has(id) ||
+      (remote !== undefined && activeTombstonedDeckIds.has(remote.deckId)) ||
+      (local !== undefined && activeTombstonedDeckIds.has(local.deckId))
+    if (isTombstoned) {
+      if (remote) {
+        tombstoneDeletePaths.push(['users', activeUid, 'concepts', remote.id])
+      }
       continue
     }
     if (local && (!remote || local.updatedAt > remote.updatedAt)) {
@@ -1033,7 +1383,7 @@ async function executeSyncLibraryWithFirestore(
     }
   }
 
-  // Apply remote pushes & local Dexie pulls
+  // Apply remote pushes (decks, concepts, and local-only tombstones) & local Dexie pulls
   if (writeOps.length > 0) {
     await commitBatchedWrites(firestore, writeOps)
   }

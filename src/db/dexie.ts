@@ -107,53 +107,179 @@ export function buildNewConcept(draft: NewConceptDraft, now = Date.now()): Conce
 }
 
 export const DELETED_DECK_TOMBSTONES_KEY = 'purin_deleted_deck_ids_v1'
+export const DELETED_CONCEPT_TOMBSTONES_KEY = 'purin_deleted_concept_ids_v1'
 
-function writeDeletedDeckTombstones(ids: Set<string>): void {
+function sanitizeTombstoneTimestamp(ts: unknown, fallback: number): number {
+  return typeof ts === 'number' && Number.isFinite(ts) && ts > 0 ? ts : fallback
+}
+
+function writeTombstoneMap(
+  storageKey: string,
+  map: Record<string, number>,
+): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return
-    window.localStorage.setItem(
-      DELETED_DECK_TOMBSTONES_KEY,
-      JSON.stringify(Array.from(ids)),
-    )
+    const cleaned: Record<string, number> = {}
+    for (const [id, ts] of Object.entries(map)) {
+      const trimmed = id.trim()
+      if (trimmed && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+        cleaned[trimmed] = ts
+      }
+    }
+    window.localStorage.setItem(storageKey, JSON.stringify(cleaned))
   } catch {
     // Ignore storage quota or privacy restrictions
   }
 }
 
-export function getDeletedDeckTombstones(): Set<string> {
+function readTombstoneMap(
+  storageKey: string,
+  migrateLegacyArray: boolean,
+): Record<string, number> {
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return new Set()
+      return {}
     }
-    const raw = window.localStorage.getItem(DELETED_DECK_TOMBSTONES_KEY)
-    if (!raw) return new Set()
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(
-      parsed.filter(
-        (id): id is string => typeof id === 'string' && id.trim().length > 0,
-      ),
-    )
+
+    // Transparently migrate legacy string[] tombstone arrays to Record<string, number>
+    if (Array.isArray(parsed)) {
+      if (!migrateLegacyArray) return {}
+      const migratedAt = Date.now()
+      const migrated: Record<string, number> = {}
+      for (const entry of parsed) {
+        if (typeof entry === 'string' && entry.trim().length > 0) {
+          migrated[entry.trim()] = migratedAt
+        }
+      }
+      writeTombstoneMap(storageKey, migrated)
+      return migrated
+    }
+
+    if (typeof parsed !== 'object' || parsed === null) {
+      return {}
+    }
+
+    const result: Record<string, number> = {}
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const trimmed = key.trim()
+      if (
+        trimmed &&
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value > 0
+      ) {
+        result[trimmed] = value
+      }
+    }
+    return result
   } catch {
-    return new Set()
+    return {}
   }
 }
 
-export function addDeletedDeckTombstone(deckId: string): void {
+export function getDeletedDeckTombstoneMap(): Record<string, number> {
+  return readTombstoneMap(DELETED_DECK_TOMBSTONES_KEY, true)
+}
+
+export function setDeletedDeckTombstoneMap(map: Record<string, number>): void {
+  writeTombstoneMap(DELETED_DECK_TOMBSTONES_KEY, map)
+}
+
+export function getDeletedDeckTombstones(): Set<string> {
+  return new Set(Object.keys(getDeletedDeckTombstoneMap()))
+}
+
+export function addDeletedDeckTombstone(
+  deckId: string,
+  deletedAt = Date.now(),
+): void {
   const trimmed = deckId.trim()
   if (!trimmed) return
-  const next = getDeletedDeckTombstones()
-  next.add(trimmed)
-  writeDeletedDeckTombstones(next)
+  const ts = sanitizeTombstoneTimestamp(deletedAt, Date.now())
+  const next = getDeletedDeckTombstoneMap()
+  next[trimmed] = Math.max(next[trimmed] ?? 0, ts)
+  writeTombstoneMap(DELETED_DECK_TOMBSTONES_KEY, next)
 }
 
 export function removeDeletedDeckTombstone(deckId: string): void {
   const trimmed = deckId.trim()
   if (!trimmed) return
-  const next = getDeletedDeckTombstones()
-  if (next.delete(trimmed)) {
-    writeDeletedDeckTombstones(next)
+  const next = getDeletedDeckTombstoneMap()
+  if (Object.prototype.hasOwnProperty.call(next, trimmed)) {
+    delete next[trimmed]
+    writeTombstoneMap(DELETED_DECK_TOMBSTONES_KEY, next)
   }
+}
+
+export function getDeletedConceptTombstoneMap(): Record<string, number> {
+  return readTombstoneMap(DELETED_CONCEPT_TOMBSTONES_KEY, false)
+}
+
+export function setDeletedConceptTombstoneMap(
+  map: Record<string, number>,
+): void {
+  writeTombstoneMap(DELETED_CONCEPT_TOMBSTONES_KEY, map)
+}
+
+export function addDeletedConceptTombstone(
+  conceptId: string,
+  deletedAt = Date.now(),
+): void {
+  const trimmed = conceptId.trim()
+  if (!trimmed) return
+  const ts = sanitizeTombstoneTimestamp(deletedAt, Date.now())
+  const next = getDeletedConceptTombstoneMap()
+  next[trimmed] = Math.max(next[trimmed] ?? 0, ts)
+  writeTombstoneMap(DELETED_CONCEPT_TOMBSTONES_KEY, next)
+}
+
+export function addDeletedConceptTombstones(
+  conceptIds: string[],
+  deletedAt = Date.now(),
+): void {
+  if (conceptIds.length === 0) return
+  const ts = sanitizeTombstoneTimestamp(deletedAt, Date.now())
+  const next = getDeletedConceptTombstoneMap()
+  let changed = false
+  for (const conceptId of conceptIds) {
+    const trimmed = conceptId.trim()
+    if (!trimmed) continue
+    next[trimmed] = Math.max(next[trimmed] ?? 0, ts)
+    changed = true
+  }
+  if (changed) {
+    writeTombstoneMap(DELETED_CONCEPT_TOMBSTONES_KEY, next)
+  }
+}
+
+export function removeDeletedConceptTombstone(conceptId: string): void {
+  const trimmed = conceptId.trim()
+  if (!trimmed) return
+  const next = getDeletedConceptTombstoneMap()
+  if (Object.prototype.hasOwnProperty.call(next, trimmed)) {
+    delete next[trimmed]
+    writeTombstoneMap(DELETED_CONCEPT_TOMBSTONES_KEY, next)
+  }
+}
+
+function removeDeletedConceptTombstones(conceptIds: string[]): string[] {
+  if (conceptIds.length === 0) return []
+  const next = getDeletedConceptTombstoneMap()
+  const cleared: string[] = []
+  for (const conceptId of conceptIds) {
+    const trimmed = conceptId.trim()
+    if (trimmed && Object.prototype.hasOwnProperty.call(next, trimmed)) {
+      delete next[trimmed]
+      cleared.push(trimmed)
+    }
+  }
+  if (cleared.length > 0) {
+    writeTombstoneMap(DELETED_CONCEPT_TOMBSTONES_KEY, next)
+  }
+  return cleared
 }
 
 export async function createDeck(input: {
@@ -172,6 +298,13 @@ export async function createDeck(input: {
   }
   removeDeletedDeckTombstone(deck.id)
   await db.decks.add(deck)
+  void import('../platform/backupSync')
+    .then(({ removeDeckTombstoneFromCloud }) =>
+      removeDeckTombstoneFromCloud(deck.id),
+    )
+    .catch(() => {
+      // Offline or signed out
+    })
   return deck
 }
 
@@ -243,7 +376,17 @@ export async function updateConceptContent(
 }
 
 export async function deleteConcept(conceptId: string): Promise<void> {
+  const now = Date.now()
+  addDeletedConceptTombstone(conceptId, now)
   await db.concepts.delete(conceptId)
+  // Trigger non-blocking cloud tombstone + purge so deleted cards propagate across devices
+  void import('../platform/backupSync')
+    .then(({ deleteConceptFromCloud }) =>
+      deleteConceptFromCloud(conceptId, now),
+    )
+    .catch(() => {
+      // Offline or signed out — tombstone purges remote doc on next cloud sync
+    })
 }
 
 export async function renameDeck(deckId: string, title: string): Promise<void> {
@@ -257,11 +400,24 @@ export async function renameDeck(deckId: string, title: string): Promise<void> {
 
 export async function deleteAllConceptsInDeck(deckId: string): Promise<void> {
   const now = Date.now()
+  let deletedConceptIds: string[] = []
   await db.transaction('rw', db.concepts, db.reviewLogs, db.decks, async () => {
+    const concepts = await db.concepts.where('deckId').equals(deckId).toArray()
+    deletedConceptIds = concepts.map((c) => c.id)
     await db.concepts.where('deckId').equals(deckId).delete()
     await db.reviewLogs.where('deckId').equals(deckId).delete()
     await db.decks.update(deckId, { updatedAt: now })
   })
+  if (deletedConceptIds.length > 0) {
+    addDeletedConceptTombstones(deletedConceptIds, now)
+    void import('../platform/backupSync')
+      .then(({ deleteConceptsFromCloud }) =>
+        deleteConceptsFromCloud(deletedConceptIds, now),
+      )
+      .catch(() => {
+        // Offline or signed out — tombstones purge remote docs on next cloud sync
+      })
+  }
 }
 
 export async function resetDeckProgress(deckId: string): Promise<void> {
@@ -290,6 +446,7 @@ export async function resetDeckProgress(deckId: string): Promise<void> {
 }
 
 export async function deleteDeckCascade(deckId: string): Promise<void> {
+  const now = Date.now()
   const existing = await db.decks.get(deckId)
   if (
     deckId === SAMPLE_DECK_ID ||
@@ -298,15 +455,15 @@ export async function deleteDeckCascade(deckId: string): Promise<void> {
   ) {
     markSampleDeckSeeded()
   }
-  addDeletedDeckTombstone(deckId)
+  addDeletedDeckTombstone(deckId, now)
   await db.transaction('rw', db.decks, db.concepts, db.reviewLogs, async () => {
     await db.concepts.where('deckId').equals(deckId).delete()
     await db.reviewLogs.where('deckId').equals(deckId).delete()
     await db.decks.delete(deckId)
   })
-  // Trigger non-blocking cloud purge so deleted decks never resurrect on boot sync
+  // Trigger non-blocking cloud tombstone + purge so deleted decks propagate across devices
   void import('../platform/backupSync')
-    .then(({ deleteDeckFromCloud }) => deleteDeckFromCloud(deckId))
+    .then(({ deleteDeckFromCloud }) => deleteDeckFromCloud(deckId, now))
     .catch(() => {
       // Offline or signed out — tombstone purges remote docs on next cloud sync
     })
@@ -875,11 +1032,13 @@ export async function importLibraryFromJson(
   )
 
   const deckIdMap = new Map<string, string>()
+  const deckIdsToClearCloudTombstones: string[] = []
   const remappedDecks: Deck[] = parsed.data.decks.map((deck, idx) => {
     const newId = createId('deck')
     deckIdMap.set(deck.id, newId)
     removeDeletedDeckTombstone(deck.id)
     removeDeletedDeckTombstone(newId)
+    deckIdsToClearCloudTombstones.push(deck.id, newId)
     let title = deck.title.trim()
     if (existingTitles.has(title.toLowerCase())) {
       title = `${title} (Imported)`
@@ -897,11 +1056,14 @@ export async function importLibraryFromJson(
 
   const fallbackDeckId = remappedDecks[0]?.id
   const remappedConcepts: Concept[] = []
+  const candidateConceptIdsForTombstoneClear: string[] = []
   for (const concept of parsed.data.concepts) {
     const targetDeckId = deckIdMap.get(concept.deckId) ?? fallbackDeckId
     if (!targetDeckId) continue
+    const newConceptId = createId('con')
+    candidateConceptIdsForTombstoneClear.push(concept.id, newConceptId)
     remappedConcepts.push({
-      id: createId('con'),
+      id: newConceptId,
       deckId: targetDeckId,
       sourceDocHash: concept.sourceDocHash,
       coreTerm: concept.coreTerm.trim(),
@@ -933,6 +1095,9 @@ export async function importLibraryFromJson(
       updatedAt: now,
     })
   }
+  const clearedLocalConceptTombstones = removeDeletedConceptTombstones(
+    candidateConceptIdsForTombstoneClear,
+  )
 
   await db.transaction('rw', db.decks, db.concepts, async () => {
     await db.decks.bulkAdd(remappedDecks)
@@ -940,6 +1105,26 @@ export async function importLibraryFromJson(
       await db.concepts.bulkAdd(remappedConcepts)
     }
   })
+
+  // Clear any matching cloud tombstones non-blockingly on explicit re-import
+  const uniqueDeckIdsToClear = Array.from(new Set(deckIdsToClearCloudTombstones))
+  if (
+    uniqueDeckIdsToClear.length > 0 ||
+    clearedLocalConceptTombstones.length > 0
+  ) {
+    void import('../platform/backupSync')
+      .then(async ({ removeDeckTombstoneFromCloud, removeConceptTombstoneFromCloud }) => {
+        await Promise.all([
+          ...uniqueDeckIdsToClear.map((id) => removeDeckTombstoneFromCloud(id)),
+          ...clearedLocalConceptTombstones.map((id) =>
+            removeConceptTombstoneFromCloud(id),
+          ),
+        ])
+      })
+      .catch(() => {
+        // Offline or signed out
+      })
+  }
 
   return {
     importedDecks: remappedDecks.length,
@@ -1020,6 +1205,9 @@ export async function cloneSharedDeckToDexie(
       masteryStatus: 'new' as const,
       lastMissedAt: undefined,
     }))
+  const clearedLocalConceptTombstones = removeDeletedConceptTombstones(
+    freshConcepts.map((c) => c.id),
+  )
 
   await db.transaction('rw', db.decks, db.concepts, async () => {
     await db.decks.add(newDeck)
@@ -1027,6 +1215,19 @@ export async function cloneSharedDeckToDexie(
       await db.concepts.bulkAdd(freshConcepts)
     }
   })
+
+  void import('../platform/backupSync')
+    .then(async ({ removeDeckTombstoneFromCloud, removeConceptTombstoneFromCloud }) => {
+      await Promise.all([
+        removeDeckTombstoneFromCloud(newDeck.id),
+        ...clearedLocalConceptTombstones.map((id) =>
+          removeConceptTombstoneFromCloud(id),
+        ),
+      ])
+    })
+    .catch(() => {
+      // Offline or signed out
+    })
 
   return {
     deck: newDeck,
