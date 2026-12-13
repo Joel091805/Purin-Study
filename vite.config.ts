@@ -30,8 +30,8 @@ export default defineConfig({
           'Local-first active-recall and spaced-repetition study companion.',
         start_url: '/',
         display: 'standalone',
-        theme_color: '#FFF9E6',
-        background_color: '#FFF9E6',
+        theme_color: '#F5EBD4',
+        background_color: '#F5EBD4',
         icons: [
           {
             src: '/pwa-192x192.png',

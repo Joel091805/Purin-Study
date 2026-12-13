@@ -606,7 +606,6 @@ function App() {
   if (overlayTarget) {
     return (
       <div className="bg-paper-grain purin-shell study-overlay-shell">
-        <StationeryBackdrop />
         <ActiveRecallStage
           key={overlayTarget.key}
           deck={overlayTarget.deck}

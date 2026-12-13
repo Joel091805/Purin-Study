@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  BeretStamp,
   PeekingPurinHead,
   PeekingPurinPaws,
   PurinHighlighterIcon,
@@ -55,8 +54,9 @@ interface PurinIntroSplashProps {
  *
  * Choreography:
  *   Beat 1 (0.00s – 0.95s): Elastic strap releases and 3D hardcover notebook swings open on desk
- *   Beat 2 (0.85s – 2.35s): Live custard highlighter sweep, Pompompurin paws-over-the-border pop-up
- *                           (synced with chime/haptic at 1.15s), and matcha BeretStamp impact + sparkles
+ *   Beat 2 (0.85s – 2.35s): Live translucent custard highlighter sweep, Pompompurin paws-over-the-border
+ *                           pop-up (synced with chime/haptic at 1.15s) framed by 2 warm sparkles, and
+ *                           vermilion-apricot hanko beret seal impact + 2px card micro-recoil
  *   Beat 3 (2.45s – 3.30s): Tactile 3D page-turn lift and seamless dissolve into the Home Hub
  *
  * Silent tap/click or Escape/Enter/Space anywhere triggers an immediate 320ms exit.
@@ -166,7 +166,7 @@ export function PurinIntroSplash({
       role="presentation"
       onClick={handleSilentExit}
     >
-      {/* Dual-theme stationery desk dot-grid backdrop */}
+      {/* Dual-theme Hobonichi micro-graph stationery desk backdrop */}
       <div className="purin-intro-desk" aria-hidden="true" />
 
       {/* Day Custard: Two soft slanted golden-hour window sunbeam bands */}
@@ -191,6 +191,9 @@ export function PurinIntroSplash({
       <div className="purin-intro-stage" aria-hidden="true">
         <div className="purin-intro-diorama">
           <div className="purin-intro-notebook-assembly">
+            {/* Soft warm espresso desk contact shadow directly under notebook */}
+            <div className="purin-intro-contact-shadow" />
+
             {/* Secondary cream flashcard peeking at -4deg underneath */}
             <div className="purin-intro-under-card" />
 
@@ -199,64 +202,103 @@ export function PurinIntroSplash({
               <div className="purin-intro-purin-head-hop">
                 <PeekingPurinHead expression="happy" />
               </div>
+              {/* 2 warm sparkles framing PeekingPurinHead as the undisputed focal point */}
+              <svg
+                className="purin-intro-sparkle purin-intro-sparkle--1"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
+                  fill="#F6C445"
+                  stroke="#5C3A21"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <svg
+                className="purin-intro-sparkle purin-intro-sparkle--2"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
+                  fill="#E88D67"
+                  stroke="#5C3A21"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
 
-            {/* Open vanilla ruled-and-dot-grid inside page (z-index: 4) */}
+            {/* Open vanilla ruled stationery page with vertical margin rule (z-index: 4) */}
             <div className="purin-intro-notebook-page">
               <div className="purin-intro-page-spine" />
               <div className="purin-intro-page-body">
-                {/* 3 minimalist stationery ruled bars (100% wordless) */}
+                {/* 3 varied-length delicate ink strokes aligned cleanly to 26px notebook rules */}
                 <div className="purin-intro-ruled-bars">
-                  <span className="purin-intro-bar purin-intro-bar--1" />
-                  <div className="purin-intro-highlight-row">
-                    <span className="purin-intro-highlight-pill" />
-                    <span className="purin-intro-bar purin-intro-bar--2" />
-                    <div className="purin-intro-highlighter-carrier">
-                      <span className="purin-intro-highlighter-pen">
-                        <PurinHighlighterIcon size={22} />
-                      </span>
+                  <div className="purin-intro-ruled-row">
+                    <span className="purin-intro-bar purin-intro-bar--1" />
+                  </div>
+                  <div className="purin-intro-ruled-row">
+                    <div className="purin-intro-highlight-row">
+                      <span className="purin-intro-highlight-pill" />
+                      <span className="purin-intro-bar purin-intro-bar--2" />
+                      <div className="purin-intro-highlighter-carrier">
+                        <span className="purin-intro-highlighter-pen">
+                          <PurinHighlighterIcon size={22} />
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  <span className="purin-intro-bar purin-intro-bar--3" />
+                  <div className="purin-intro-ruled-row">
+                    <span className="purin-intro-bar purin-intro-bar--3" />
+                  </div>
                 </div>
 
-                {/* Beat 2 (1.65s): Matcha BeretStamp + 2 crisp 4-point sparkles */}
+                {/* Beat 2 (1.65s): Warm Japanese vermilion-apricot hanko beret seal */}
                 <div className="purin-intro-stamp-anchor">
                   <div className="purin-intro-stamp-drop">
-                    <BeretStamp size={52} animate={false} />
+                    <svg
+                      className="purin-intro-hanko-stamp"
+                      width="100%"
+                      height="100%"
+                      viewBox="0 0 40 40"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <circle
+                        cx="20"
+                        cy="20"
+                        r="18"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      />
+                      <circle
+                        cx="20"
+                        cy="20"
+                        r="14.5"
+                        stroke="currentColor"
+                        strokeWidth="1"
+                      />
+                      <path
+                        d="M20 15.8 L20 12.1"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M10.4 22.8 C10.4 17.8 14.6 15 20 15 C25.4 15 29.6 17.8 29.6 22.8 C29.6 25.1 25.8 26.5 20 26.5 C14.2 26.5 10.4 25.1 10.4 22.8 Z"
+                        fill="currentColor"
+                      />
+                    </svg>
                   </div>
-                  <svg
-                    className="purin-intro-sparkle purin-intro-sparkle--1"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
-                      fill="#F6C445"
-                      stroke="#5C3A21"
-                      strokeWidth="1.5"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <svg
-                    className="purin-intro-sparkle purin-intro-sparkle--2"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
-                      fill="#E88D67"
-                      stroke="#5C3A21"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
                 </div>
               </div>
             </div>

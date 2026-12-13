@@ -274,10 +274,11 @@
 }
 
 /* ==========================================================================
-   Phase 7.3 — 3.3s "Golden-Hour Pop-Up Study Notebook" Tactile Intro Diorama
+   Phase 7.3 / 7.4 — 3.3s "Golden-Hour Pop-Up Study Notebook" Tactile Intro Diorama
    Beat 1 (0.00s – 0.95s): Elastic strap releases + 3D hardcover notebook opens
-   Beat 2 (0.85s – 2.35s): Highlighter sweep, Purin paws-over-border pop-up,
-                           matcha BeretStamp impact + micro-recoil + 2 sparkles
+   Beat 2 (0.85s – 2.35s): Translucent highlighter sweep, Purin paws-over-border
+                           pop-up framed by 2 warm sparkles, vermilion-apricot
+                           hanko beret seal impact + 2px card micro-recoil
    Beat 3 (2.45s – 3.30s): Tactile 3D page-turn lift into live Home Hub
    ========================================================================== */
 .purin-intro-splash {
@@ -310,7 +311,7 @@
   pointer-events: none;
 }
 
-/* Dual-theme 24px stationery dot-grid desk */
+/* Dual-theme 22px Hobonichi micro-graph stationery desk */
 @keyframes purin-intro-desk-in {
   0% {
     opacity: 0;
@@ -325,60 +326,65 @@
   inset: 0;
   pointer-events: none;
   background-image:
-    radial-gradient(circle, var(--dot-grid-color) 1.25px, transparent 1.25px),
+    linear-gradient(to right, var(--grid-line-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line-color) 1px, transparent 1px),
     var(--canvas-vignette);
-  background-size: 24px 24px, 100% 100%;
-  background-position: 0 0, center;
+  background-size: 22px 22px, 22px 22px, 100% 100%;
+  background-position: 0 0, 0 0, center;
   animation: purin-intro-desk-in 260ms ease-out 0ms both;
 }
 
-/* Day Custard: Two soft slanted golden-hour window sunbeam bands */
+/* Day Custard: Two soft slanted golden-hour window sunbeam bands (118deg angle matching main desk) */
 @keyframes purin-intro-sunbeam-drift {
   0% {
     opacity: 0;
-    transform: translate3d(-18px, -10px, 0) rotate(-24deg);
+    transform: translate3d(-16px, 0, 0);
   }
   18% {
     opacity: 1;
   }
   100% {
-    opacity: 0.92;
-    transform: translate3d(18px, 10px, 0) rotate(-24deg);
+    opacity: 0.96;
+    transform: translate3d(12px, 0, 0);
   }
 }
 
 .purin-intro-sunbeams {
   position: absolute;
-  inset: -20%;
+  inset: 0;
   pointer-events: none;
   overflow: hidden;
 }
 
 .purin-intro-sunbeam {
   position: absolute;
-  top: -12%;
-  height: 145%;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(246, 196, 69, 0.14) 36%,
-    rgba(255, 243, 204, 0.28) 54%,
-    rgba(246, 196, 69, 0.12) 72%,
-    transparent 100%
-  );
+  inset: -4%;
   will-change: transform, opacity;
   animation: purin-intro-sunbeam-drift 3300ms ease-in-out 0ms both;
 }
 
 .purin-intro-sunbeam--1 {
-  left: 16%;
-  width: clamp(92px, 18vw, 178px);
+  background: linear-gradient(
+    118deg,
+    transparent 0%,
+    transparent 14%,
+    rgba(255, 252, 240, 0.58) 23%,
+    rgba(255, 252, 240, 0.16) 32%,
+    transparent 40%,
+    transparent 100%
+  );
 }
 
 .purin-intro-sunbeam--2 {
-  left: 44%;
-  width: clamp(64px, 13vw, 128px);
-  opacity: 0.78;
+  background: linear-gradient(
+    118deg,
+    transparent 0%,
+    transparent 54%,
+    rgba(255, 252, 240, 0.42) 62%,
+    rgba(255, 252, 240, 0.12) 70%,
+    transparent 78%,
+    transparent 100%
+  );
   animation-delay: 80ms;
 }
 
@@ -568,13 +574,42 @@
 
 .purin-intro-notebook-assembly {
   position: relative;
-  width: clamp(236px, 70vw, 336px);
-  height: clamp(168px, 46vw, 224px);
+  width: clamp(256px, 72vw, 404px);
+  height: clamp(180px, 48vw, 252px);
   margin-top: 34px;
   animation:
     purin-intro-notebook-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both,
     purin-intro-card-recoil 260ms cubic-bezier(0.22, 1, 0.36, 1) 1810ms;
   will-change: transform, opacity;
+}
+
+/* Soft warm espresso contact shadow directly under notebook base */
+.purin-intro-contact-shadow {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: -14px;
+  height: 22px;
+  z-index: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(92, 58, 33, 0.14) 0%,
+    rgba(92, 58, 33, 0.06) 54%,
+    transparent 78%
+  );
+  filter: blur(6px);
+}
+
+[data-theme="dark"] .purin-intro-contact-shadow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.18) 54%,
+    transparent 78%
+  );
+  filter: blur(8px);
 }
 
 /* Secondary cream flashcard peeking at -4deg underneath */
@@ -664,7 +699,7 @@
   will-change: transform, opacity;
 }
 
-/* Open vanilla ruled-and-dot-grid inside page */
+/* Open vanilla ruled stationery inside page + vertical left margin rule */
 .purin-intro-notebook-page {
   position: relative;
   z-index: 4;
@@ -689,52 +724,69 @@
   position: relative;
   flex: 1 1 auto;
   height: 100%;
-  padding: clamp(20px, 4.5vw, 28px) clamp(18px, 4vw, 26px);
+  padding: clamp(20px, 4.5vw, 30px) clamp(18px, 4vw, 26px) clamp(20px, 4.5vw, 30px) 42px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background-image:
-    radial-gradient(circle, var(--dot-grid-color) 1.1px, transparent 1.1px),
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0px,
-      transparent 23px,
-      rgba(222, 195, 154, 0.28) 23px,
-      rgba(222, 195, 154, 0.28) 24px
-    );
-  background-size: 16px 16px, 100% 24px;
-  background-position: 6px 6px, 0 12px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 25px,
+    rgba(123, 75, 42, 0.08) 25px,
+    rgba(123, 75, 42, 0.08) 26px
+  );
+  background-size: 100% 26px;
+  background-position: 0 50%;
+}
+
+.purin-intro-page-body::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 28px;
+  border-left: 1.5px solid rgba(223, 122, 87, 0.28);
+  pointer-events: none;
 }
 
 [data-theme="dark"] .purin-intro-page-body {
-  background-image:
-    radial-gradient(circle, var(--dot-grid-color) 1.1px, transparent 1.1px),
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0px,
-      transparent 23px,
-      rgba(236, 228, 215, 0.06) 23px,
-      rgba(236, 228, 215, 0.06) 24px
-    );
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 25px,
+    rgba(236, 228, 215, 0.06) 25px,
+    rgba(236, 228, 215, 0.06) 26px
+  );
 }
 
-/* 3 minimalist stationery ruled bars + Beat 2 live highlighter sweep */
+[data-theme="dark"] .purin-intro-page-body::before {
+  border-left-color: rgba(226, 142, 107, 0.22);
+}
+
+/* 3 varied-length delicate ink strokes aligned to 26px notebook rules + translucent highlighter wash */
 .purin-intro-ruled-bars {
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 2.8vw, 18px);
+  gap: 0;
   width: 100%;
+}
+
+.purin-intro-ruled-row {
+  height: 26px;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 6px;
 }
 
 .purin-intro-bar {
   display: block;
-  height: 9px;
+  height: 5px;
   border-radius: 999px;
-  background-color: rgba(130, 93, 65, 0.18);
+  background-color: rgba(92, 58, 33, 0.24);
 }
 
 [data-theme="dark"] .purin-intro-bar {
-  background-color: rgba(236, 228, 215, 0.16);
+  background-color: rgba(236, 228, 215, 0.22);
 }
 
 .purin-intro-bar--1 {
@@ -745,55 +797,59 @@
   position: relative;
   z-index: 2;
   width: 100%;
-  background-color: rgba(92, 58, 33, 0.34);
+  background-color: rgba(92, 58, 33, 0.44);
 }
 
 [data-theme="dark"] .purin-intro-bar--2 {
-  background-color: rgba(236, 228, 215, 0.38);
+  background-color: rgba(236, 228, 215, 0.44);
 }
 
 .purin-intro-bar--3 {
-  width: 52%;
+  width: 40%;
 }
 
 .purin-intro-highlight-row {
   position: relative;
-  width: 84%;
-  height: 24px;
-  padding: 0 9px;
+  width: 54%;
+  height: 15px;
   display: flex;
   align-items: center;
+  margin-bottom: -4px;
 }
 
 @keyframes purin-intro-highlight-sweep {
   0% {
     opacity: 0;
-    transform: scaleX(0);
+    transform: skewX(-6deg) scaleX(0);
   }
   10% {
     opacity: 1;
   }
   100% {
     opacity: 1;
-    transform: scaleX(1);
+    transform: skewX(-6deg) scaleX(1);
   }
 }
 
 .purin-intro-highlight-pill {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  right: -5px;
   z-index: 1;
-  border-radius: 8px;
-  background-color: #FDECC8;
-  border-bottom: 2.5px solid #F6C445;
+  border-radius: 3px;
+  background-color: rgba(246, 196, 69, 0.44);
+  border-bottom: 2px solid #F6C445;
   transform-origin: left center;
+  transform: skewX(-6deg);
   animation: purin-intro-highlight-sweep 600ms cubic-bezier(0.22, 1, 0.36, 1) 850ms both;
   will-change: transform, opacity;
 }
 
 [data-theme="dark"] .purin-intro-highlight-pill {
-  background-color: rgba(224, 172, 70, 0.26);
-  border-bottom-color: #E0AC46;
+  background-color: rgba(224, 172, 70, 0.30);
+  border-bottom-color: rgba(224, 172, 70, 0.62);
 }
 
 @keyframes purin-intro-highlighter-glide {
@@ -836,7 +892,7 @@
   color: var(--accent-purin);
 }
 
-/* Beat 2 (1.65s): Matcha BeretStamp + 2 crisp 4-point sparkles */
+/* Beat 2 (1.65s): Warm Japanese vermilion-apricot hanko seal + top Purin sparkles */
 @keyframes purin-intro-stamp-impact {
   0% {
     opacity: 0;
@@ -873,21 +929,31 @@
 
 .purin-intro-stamp-anchor {
   position: absolute;
-  right: 12px;
-  bottom: 10px;
-  width: 52px;
-  height: 52px;
+  right: 16px;
+  bottom: 14px;
+  width: 40px;
+  height: 40px;
   pointer-events: none;
 }
 
 .purin-intro-stamp-drop {
+  width: 100%;
+  height: 100%;
   transform-origin: center;
   animation: purin-intro-stamp-impact 380ms cubic-bezier(0.22, 1, 0.36, 1) 1650ms both;
   will-change: transform, opacity;
 }
 
-[data-theme="dark"] .purin-intro-stamp-drop {
-  filter: brightness(0.92) saturate(0.92);
+.purin-intro-hanko-stamp {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: #DF7A57;
+  opacity: 0.86;
+}
+
+[data-theme="dark"] .purin-intro-hanko-stamp {
+  color: #E28E6B;
 }
 
 .purin-intro-sparkle {
@@ -898,15 +964,15 @@
 }
 
 .purin-intro-sparkle--1 {
-  top: -8px;
-  right: -5px;
-  animation: purin-intro-sparkle-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) 1810ms both;
+  top: 6px;
+  left: -16px;
+  animation: purin-intro-sparkle-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) 1320ms both;
 }
 
 .purin-intro-sparkle--2 {
-  bottom: 2px;
-  left: -10px;
-  animation: purin-intro-sparkle-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 1900ms both;
+  top: 2px;
+  right: -14px;
+  animation: purin-intro-sparkle-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 1410ms both;
 }
 
 [data-theme="dark"] .purin-intro-sparkle {
@@ -1026,10 +1092,18 @@
   }
 
   .purin-intro-stamp-anchor {
-    right: 10px;
-    bottom: 8px;
-    transform: scale(0.88);
-    transform-origin: bottom right;
+    right: 12px;
+    bottom: 10px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .purin-intro-sparkle--1 {
+    left: -10px;
+  }
+
+  .purin-intro-sparkle--2 {
+    right: -10px;
   }
 }
 
@@ -1040,131 +1114,6 @@
   }
   100% {
     opacity: 1;
-  }
-}
-
-/* ==========================================================================
-   Phase 6.1 — Living Stationery Ambient Watermark Layer (z-index: 0)
-   ========================================================================== */
-.stationery-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-  color: var(--backdrop-motif-color);
-}
-
-.stationery-motif {
-  position: absolute;
-  opacity: var(--backdrop-motif-opacity);
-  will-change: transform;
-}
-
-@keyframes stationery-drift-a {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(-6deg);
-  }
-  50% {
-    transform: translate3d(8px, -14px, 0) rotate(4deg);
-  }
-}
-
-@keyframes stationery-drift-b {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(8deg);
-  }
-  50% {
-    transform: translate3d(-10px, 12px, 0) rotate(-3deg);
-  }
-}
-
-@keyframes stationery-drift-c {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(-4deg);
-  }
-  50% {
-    transform: translate3d(6px, 10px, 0) rotate(7deg);
-  }
-}
-
-.stationery-motif--1 {
-  top: 7%;
-  left: 2.5%;
-  animation: stationery-drift-a 19s ease-in-out infinite;
-}
-
-.stationery-motif--2 {
-  top: 9%;
-  right: 3%;
-  animation: stationery-drift-b 22s ease-in-out infinite;
-}
-
-.stationery-motif--3 {
-  top: 44%;
-  left: 1.5%;
-  animation: stationery-drift-c 17s ease-in-out infinite;
-}
-
-.stationery-motif--4 {
-  top: 40%;
-  right: 2%;
-  animation: stationery-drift-a 21s ease-in-out infinite;
-}
-
-.stationery-motif--5 {
-  bottom: 10%;
-  left: 3%;
-  animation: stationery-drift-b 24s ease-in-out infinite;
-}
-
-.stationery-motif--6 {
-  bottom: 9%;
-  right: 2.5%;
-  animation: stationery-drift-c 18s ease-in-out infinite;
-}
-
-.stationery-motif--7 {
-  top: 24%;
-  left: 6%;
-  animation: stationery-drift-b 16s ease-in-out infinite;
-}
-
-@media (max-width: 767px) {
-  .stationery-motif--3,
-  .stationery-motif--7 {
-    display: none;
-  }
-
-  .stationery-motif--1 {
-    top: 8%;
-    left: -14px;
-    width: 68px;
-    height: 68px;
-  }
-
-  .stationery-motif--2 {
-    top: 10%;
-    right: -14px;
-    width: 72px;
-    height: 50px;
-  }
-
-  .stationery-motif--5 {
-    bottom: 11%;
-    left: -12px;
-    width: 68px;
-    height: 62px;
-  }
-
-  .stationery-motif--6 {
-    bottom: 11%;
-    right: -10px;
-    width: 62px;
-    height: 62px;
   }
 }
 
@@ -1347,10 +1296,15 @@
   .purin-intro-lamp-cone,
   .purin-intro-notebook-assembly,
   .purin-intro-purin-head-hop,
-  .purin-intro-purin-paws-hop,
-  .purin-intro-highlight-pill {
+  .purin-intro-purin-paws-hop {
     animation: none !important;
     transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .purin-intro-highlight-pill {
+    animation: none !important;
+    transform: skewX(-6deg) !important;
     opacity: 1 !important;
   }
 
@@ -1392,9 +1346,5 @@
   .quiz-settings-backdrop .stationery-modal,
   .stationery-modal--sheet {
     animation: none !important;
-  }
-
-  .stationery-backdrop {
-    display: none !important;
   }
 }

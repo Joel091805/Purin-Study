@@ -1,260 +1,91 @@
+import { useId } from 'react'
+
+interface StationeryBackdropProps {
+  subtle?: boolean
+}
+
 /**
- * Living Japanese Stationery Ambient Backdrop (z-index: 0, pointer-events: none).
- * Renders 7 ultra-subtle, slow-drifting Pompompurin stationery motifs around
- * outer viewport margins so center study content stays crisp and readable.
- * Automatically hidden when prefers-reduced-motion: reduce is enabled.
+ * Sunlit Hobonichi + Pompompurin Stationery Endpapers Desk Backdrop (z-index: 0, pointer-events: none).
+ * Renders a calm, static 2-layer surface:
+ *   1. Atmospheric lighting (.stationery-lighting): golden-hour 118deg sunbeams in Day Custard,
+ *      warm toasted-honey brass desk-lamp pool in Midnight Study Desk.
+ *   2. Minimalist 180x180 half-drop line-art endpaper pattern (.stationery-endpaper) with
+ *      beret, caramel pudding cup, paw print, and 4-point star motifs masked softly around center cards.
+ * Pass `subtle` on the active recall study stage to dial opacity to 0.55 for distraction-free focus.
  */
-export function StationeryBackdrop() {
+export function StationeryBackdrop({
+  subtle = false,
+}: StationeryBackdropProps) {
+  const rawId = useId()
+  const patternId = `purin-endpaper-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+
   return (
-    <div className="stationery-backdrop" aria-hidden="true">
-      {/* 1. Top-Left: Caramel Pudding Cup */}
-      <svg
-        className="stationery-motif stationery-motif--1"
-        width="88"
-        height="88"
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <ellipse
-          cx="32"
-          cy="50"
-          rx="22"
-          ry="5.5"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M17 28 L21 48 H43 L47 28 Z"
-          fill="currentColor"
-          fillOpacity="0.14"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M16 28 C19 17 45 17 48 28 C44 31 40 28.5 36 31 C32 28.5 28 31 24 29 C21 30.5 18 30 16 28 Z"
-          fill="currentColor"
-          fillOpacity="0.32"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-      </svg>
+    <div
+      className={
+        subtle
+          ? 'stationery-backdrop stationery-backdrop--subtle'
+          : 'stationery-backdrop'
+      }
+      aria-hidden="true"
+    >
+      {/* Layer 1: Atmospheric Desk Lighting (Day Sunbeams / Night Brass Lamp Pool) */}
+      <div className="stationery-lighting" />
 
-      {/* 2. Top-Right: Signature Brown Beret */}
-      <svg
-        className="stationery-motif stationery-motif--2"
-        width="92"
-        height="64"
-        viewBox="0 0 76 52"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <ellipse
-          cx="38"
-          cy="30"
-          rx="28"
-          ry="12"
-          fill="currentColor"
-          fillOpacity="0.22"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M38 18 L38 10"
-          stroke="currentColor"
-          strokeWidth="2.8"
-          strokeLinecap="round"
-        />
-        <path
-          d="M23 26 C29 23 36 22.5 43 23.5"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-      </svg>
+      {/* Layer 2: Seamless 180x180 Half-Drop Pompompurin Stationery Endpaper */}
+      <div className="stationery-endpaper">
+        <svg
+          className="stationery-endpaper-svg"
+          width="100%"
+          height="100%"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <defs>
+            <pattern
+              id={patternId}
+              width="180"
+              height="180"
+              patternUnits="userSpaceOnUse"
+            >
+              <g
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                {/* 1. Top-Left: Pompompurin Beret */}
+                <g transform="translate(42 42) rotate(-10)">
+                  <path d="M-14 2 C-14 -4.5 -7.8 -8 0 -8 C7.8 -8 14 -4.5 14 2 C14 5.5 8 7.2 0 7.2 C-8 7.2 -14 5.5 -14 2 Z" />
+                  <path d="M0 -8 L0 -12.5" />
+                  <path d="M-7 -2.5 C-3.5 -4.2 1.5 -4.4 5.5 -3.2" />
+                </g>
 
-      {/* 3. Mid-Left: Mini Paw Print */}
-      <svg
-        className="stationery-motif stationery-motif--3"
-        width="68"
-        height="68"
-        viewBox="0 0 48 48"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path
-          d="M16 30 C16 25.5 19.5 22.5 24 22.5 C28.5 22.5 32 25.5 32 30 C32 33 29.4 35 26.5 34.4 C24.8 34 23.2 34 21.5 34.4 C18.6 35 16 33 16 30 Z"
-          fill="currentColor"
-          fillOpacity="0.22"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-        <circle
-          cx="14"
-          cy="20"
-          r="3.5"
-          fill="currentColor"
-          fillOpacity="0.18"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <circle
-          cx="24"
-          cy="15.5"
-          r="3.8"
-          fill="currentColor"
-          fillOpacity="0.18"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <circle
-          cx="34"
-          cy="20"
-          r="3.5"
-          fill="currentColor"
-          fillOpacity="0.18"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-      </svg>
+                {/* 2. Top-Right (Half-Drop Offset): Crisp 4-Point Star */}
+                <g transform="translate(132 54) rotate(8)">
+                  <path d="M0 -10.5 L2.6 -2.6 L10.5 0 L2.6 2.6 L0 10.5 L-2.6 2.6 L-10.5 0 L-2.6 -2.6 Z" />
+                </g>
 
-      {/* 4. Mid-Right: Four-Point Sparkle Cluster */}
-      <svg
-        className="stationery-motif stationery-motif--4"
-        width="74"
-        height="74"
-        viewBox="0 0 60 60"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path
-          d="M28 8 L32.2 21.8 L46 26 L32.2 30.2 L28 44 L23.8 30.2 L10 26 L23.8 21.8 Z"
-          fill="currentColor"
-          fillOpacity="0.16"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M46 38 L47.8 43.2 L53 45 L47.8 46.8 L46 52 L44.2 46.8 L39 45 L44.2 43.2 Z"
-          fill="currentColor"
-          fillOpacity="0.24"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinejoin="round"
-        />
-      </svg>
+                {/* 3. Bottom-Left (Half-Drop Offset): Small Paw Print */}
+                <g transform="translate(54 134) rotate(7)">
+                  <path d="M-6.5 4.5 C-6.5 0.8 -3.6 -1.8 0 -1.8 C3.6 -1.8 6.5 0.8 6.5 4.5 C6.5 7 4.4 8.6 2 8.1 C0.7 7.8 -0.7 7.8 -2 8.1 C-4.4 8.6 -6.5 7 -6.5 4.5 Z" />
+                  <circle cx="-8.5" cy="-3.5" r="2.5" />
+                  <circle cx="0" cy="-7.2" r="2.7" />
+                  <circle cx="8.5" cy="-3.5" r="2.5" />
+                </g>
 
-      {/* 5. Bottom-Left: Muffin the Hamster Silhouette */}
-      <svg
-        className="stationery-motif stationery-motif--5"
-        width="86"
-        height="78"
-        viewBox="0 0 72 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        {/* Round hamster ears */}
-        <circle
-          cx="22"
-          cy="20"
-          r="7"
-          fill="currentColor"
-          fillOpacity="0.18"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <circle
-          cx="50"
-          cy="20"
-          r="7"
-          fill="currentColor"
-          fillOpacity="0.18"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        {/* Chubby Muffin body */}
-        <path
-          d="M16 42 C16 26 24 18 36 18 C48 18 56 26 56 42 C56 51 48 56 36 56 C24 56 16 51 16 42 Z"
-          fill="currentColor"
-          fillOpacity="0.15"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-        {/* Tiny eyes & whiskers */}
-        <circle cx="29" cy="34" r="2.2" fill="currentColor" />
-        <circle cx="43" cy="34" r="2.2" fill="currentColor" />
-        <path
-          d="M33 39 C34.5 40.8 37.5 40.8 39 39"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <path
-          d="M13 36 L20 37 M13 41 L20 40.5 M59 36 L52 37 M59 41 L52 40.5"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-
-      {/* 6. Bottom-Right: Mini Caramel Pudding Cup */}
-      <svg
-        className="stationery-motif stationery-motif--6"
-        width="76"
-        height="76"
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <ellipse
-          cx="32"
-          cy="49"
-          rx="20"
-          ry="5"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M19 29 L22 47 H42 L45 29 Z"
-          fill="currentColor"
-          fillOpacity="0.16"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M18 29 C20.5 19 43.5 19 46 29 C42.5 31.5 38.5 29 35 31.2 C31.5 29 28 31.2 24.5 29.5 C22 30.8 19.8 30.4 18 29 Z"
-          fill="currentColor"
-          fillOpacity="0.3"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-      </svg>
-
-      {/* 7. Upper-Left-Center Margin: Four-Point Sparkle */}
-      <svg
-        className="stationery-motif stationery-motif--7"
-        width="52"
-        height="52"
-        viewBox="0 0 48 48"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path
-          d="M24 8 L27.2 20.8 L40 24 L27.2 27.2 L24 40 L20.8 27.2 L8 24 L20.8 20.8 Z"
-          fill="currentColor"
-          fillOpacity="0.18"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-      </svg>
+                {/* 4. Bottom-Right: Tiny Caramel Pudding Cup */}
+                <g transform="translate(138 138) rotate(-8)">
+                  <ellipse cx="0" cy="9.5" rx="13" ry="3.2" />
+                  <path d="M-9.2 -3 L-6.8 8.2 H6.8 L9.2 -3" />
+                  <path d="M-9.6 -3 C-7.8 -10.2 7.8 -10.2 9.6 -3 C7 -1 4.6 -2.6 2.2 -1 C0 -2.6 -2.2 -1 -4.6 -2.4 C-6.8 -1.2 -8.2 -1.6 -9.6 -3 Z" />
+                </g>
+              </g>
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill={`url(#${patternId})`} />
+        </svg>
+      </div>
     </div>
   )
 }

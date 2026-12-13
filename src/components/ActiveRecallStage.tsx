@@ -71,6 +71,7 @@ import {
 import { ClozeText } from './ClozeText'
 import { FeynmanTeachBackModal } from './FeynmanTeachBackModal'
 import { InlineCardEditorModal } from './InlineCardEditorModal'
+import { StationeryBackdrop } from './StationeryBackdrop'
 import {
   StudyFormatIcon,
   StudyOptionsModal,
@@ -2268,6 +2269,7 @@ export function ActiveRecallStage({
   if (effectiveConcepts.length === 0 || session.initialConceptCount === 0) {
     return (
       <>
+        <StationeryBackdrop subtle />
         {renderUnifiedTopBar(false)}
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
           <section
@@ -2351,6 +2353,7 @@ export function ActiveRecallStage({
   if (complete || (!currentConcept && !isBatchMatch)) {
     return (
       <>
+        <StationeryBackdrop subtle />
         {renderUnifiedTopBar(false)}
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
           <section
@@ -2598,6 +2601,7 @@ export function ActiveRecallStage({
 
   return (
     <>
+      <StationeryBackdrop subtle />
       {renderUnifiedTopBar(true)}
 
       <div className="study-focus-column">

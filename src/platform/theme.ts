@@ -3,7 +3,7 @@ export type ThemeMode = 'light' | 'dark'
 const THEME_STORAGE_KEY = 'purinstudy.theme'
 
 const THEME_META_COLOR: Record<ThemeMode, string> = {
-  light: '#FFF9E6',
+  light: '#F5EBD4',
   dark: '#191716',
 }
 

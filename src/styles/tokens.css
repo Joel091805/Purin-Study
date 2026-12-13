@@ -9,8 +9,10 @@
   color-scheme: light;
 
   /* --- Palette: Surfaces --- */
-  --bg-canvas: #FFF9E6;          /* Warm Custard Cream */
+  --bg-canvas: #F5EBD4;          /* Warm Toasted Butter-Oat Desk Blotter */
+  --bg-sidebar: #FAF4E6;         /* Warm Parchment Sidebar / Mobile Rail */
   --surface-card: #FFFDF7;       /* Crisp Vanilla Cardstock */
+  --bg-card: #FFFDF7;
   --surface-elevated: #FFF3D1;   /* Toasted Custard (hover / folder tabs) */
   --surface-code: #F5EDD6;       /* Code & Formula Block Surface */
   --surface-cloze: #FDECC8;      /* Cloze Blank Highlight Pill */
@@ -58,16 +60,17 @@
   --shadow-matcha: 0 4px 0 #2D5338;
   --shadow-apricot: 0 4px 0 #964B14;
 
-  /* --- Living Stationery Canvas Texture --- */
-  --grain-opacity: 0.032;
-  --dot-grid-color: rgba(123, 75, 42, 0.08);
+  /* --- Living Stationery Canvas Texture (Hobonichi 22px Micro-Graph + Endpapers) --- */
+  --grain-opacity: 0.025;
+  --grid-line-color: rgba(123, 75, 42, 0.06);
+  --dot-grid-color: rgba(123, 75, 42, 0.06);
   --canvas-vignette: radial-gradient(
-    ellipse at 50% 30%,
-    transparent 56%,
-    rgba(123, 75, 42, 0.045) 100%
+    ellipse at 50% 34%,
+    transparent 54%,
+    rgba(123, 75, 42, 0.055) 100%
   );
   --backdrop-motif-color: #5C3A21;
-  --backdrop-motif-opacity: 0.055;
+  --backdrop-motif-opacity: 0.068;
 }
 
 /* ==========================================================================
@@ -132,17 +135,18 @@
   --shadow-matcha: 0 3px 0 #131F17;
   --shadow-apricot: 0 3px 0 #261611;
 
-  /* --- Living Stationery Canvas Texture (Subtle Night Dot-Grid) --- */
-  --grain-opacity: 0.032;
-  --dot-grid-color: rgba(236, 228, 215, 0.045);
+  /* --- Living Stationery Canvas Texture (Subtle Night Hobonichi Micro-Graph) --- */
+  --grain-opacity: 0.025;
+  --grid-line-color: rgba(236, 228, 215, 0.032);
+  --dot-grid-color: rgba(236, 228, 215, 0.032);
   --canvas-vignette: radial-gradient(
     ellipse at 50% 28%,
-    rgba(224, 172, 70, 0.025) 0%,
-    transparent 56%,
-    rgba(10, 9, 8, 0.32) 100%
+    rgba(224, 172, 70, 0.02) 0%,
+    transparent 54%,
+    rgba(20, 18, 17, 0.44) 100%
   );
-  --backdrop-motif-color: #ECE4D7;
-  --backdrop-motif-opacity: 0.035;
+  --backdrop-motif-color: #E0AC46;
+  --backdrop-motif-opacity: 0.048;
 }
 
 /* ==========================================================================
@@ -214,15 +218,16 @@
 }
 
 /* ==========================================================================
-   Living Japanese Stationery Canvas (Warm Dot-Grid + Subtle Paper Grain)
+   Living Japanese Stationery Canvas (Hobonichi 22px Micro-Graph + Cotton Grain)
    ========================================================================== */
 .bg-paper-grain {
   background-color: var(--bg-canvas);
   background-image:
-    radial-gradient(circle, var(--dot-grid-color) 1.25px, transparent 1.25px),
+    linear-gradient(to right, var(--grid-line-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line-color) 1px, transparent 1px),
     var(--canvas-vignette);
-  background-size: 24px 24px, 100% 100%;
-  background-position: 0 0, center;
+  background-size: 22px 22px, 22px 22px, 100% 100%;
+  background-position: 0 0, 0 0, center;
   background-attachment: fixed;
   position: relative;
 }

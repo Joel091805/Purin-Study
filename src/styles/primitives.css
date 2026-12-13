@@ -873,7 +873,7 @@
   width: 100%;
   max-width: 100vw;
   min-height: calc(62px + env(safe-area-inset-bottom, 0px));
-  background-color: var(--surface-card);
+  background-color: var(--bg-sidebar);
   border-top: 1.5px solid var(--border-caramel);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4834,7 +4834,7 @@
     top: 0;
     height: 100dvh;
     width: 256px;
-    background-color: var(--surface-card);
+    background-color: var(--bg-sidebar);
     border-right: 1.5px solid var(--border-caramel);
     padding: 18px 14px 14px;
     gap: 14px;
@@ -7849,4 +7849,81 @@
 .hub-empty-state-cta {
   margin-top: 8px;
   margin-bottom: 4px;
+}
+
+/* ==========================================================================
+   Phase 7.4 — Sunlit Hobonichi Desk Lighting & Pompompurin Stationery Endpapers
+   Calm, static 2-layer fixed backdrop (z-index: 0, visible under reduced motion)
+   ========================================================================== */
+.stationery-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 1;
+}
+
+.stationery-backdrop--subtle {
+  opacity: 0.55;
+}
+
+.stationery-lighting {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    transparent 0%,
+    transparent 14%,
+    rgba(255, 252, 240, 0.58) 23%,
+    rgba(255, 252, 240, 0.16) 32%,
+    transparent 40%,
+    transparent 54%,
+    rgba(255, 252, 240, 0.42) 62%,
+    rgba(255, 252, 240, 0.12) 70%,
+    transparent 78%,
+    transparent 100%
+  );
+}
+
+[data-theme="dark"] .stationery-lighting {
+  background:
+    radial-gradient(
+      ellipse 70% 52% at 50% 0%,
+      rgba(224, 172, 70, 0.095) 0%,
+      rgba(224, 172, 70, 0.032) 40%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 94% 88% at 50% 42%,
+      transparent 56%,
+      rgba(20, 18, 17, 0.58) 100%
+    );
+}
+
+.stationery-endpaper {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--backdrop-motif-color);
+  opacity: var(--backdrop-motif-opacity);
+  -webkit-mask-image: radial-gradient(
+    ellipse 68% 62% at 50% 48%,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.92) 72%,
+    rgba(0, 0, 0, 1) 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 68% 62% at 50% 48%,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.92) 72%,
+    rgba(0, 0, 0, 1) 100%
+  );
+}
+
+.stationery-endpaper-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
