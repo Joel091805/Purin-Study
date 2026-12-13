@@ -19,6 +19,7 @@ import {
   buildOrderItemsChallenge,
   buildProgressiveAnswerPlan,
   buildTrueFalseChallenge,
+  computeDeckMasteryStats,
   evaluateFillBlanks,
   evaluateTypedQa,
   extractQaTargetPhrases,
@@ -63,7 +64,6 @@ import {
   SleepingPurinMuffin,
   StudioIcon,
   SunIcon,
-  TeachBackIcon,
   VolumeOffIcon,
   VolumeOnIcon,
   type PurinExpression,
@@ -165,6 +165,7 @@ interface ActiveRecallStageProps {
   allConcepts?: Concept[]
   focusConceptId?: string
   lockScope?: boolean
+  dailyStreak?: number
   quizSettings: QuizSettings
   onUpdateQuizSettings: (next: QuizSettings) => void
   onOpenAiSettings?: () => void
@@ -256,6 +257,7 @@ export function ActiveRecallStage({
   allConcepts,
   focusConceptId,
   lockScope = false,
+  dailyStreak,
   quizSettings,
   onUpdateQuizSettings,
   onOpenAiSettings,
@@ -2351,87 +2353,78 @@ export function ActiveRecallStage({
 
   // Session Complete State
   if (complete || (!currentConcept && !isBatchMatch)) {
+    const isDailyReviewSession = deck.id === 'deck_daily_review'
+    const isDeckMastered =
+      !isDailyReviewSession &&
+      concepts.length > 0 &&
+      computeDeckMasteryStats(concepts).isDeckMastered
+    const headline = isDeckMastered ? 'Deck Mastered!' : 'Stack Cleared!'
+
+    const completedCount =
+      session.totalReviews === 0
+        ? 0
+        : Math.max(
+            session.clearedConceptIds.length,
+            session.initialConceptCount,
+          )
+    const streakSuffix =
+      typeof dailyStreak === 'number' && dailyStreak >= 1
+        ? ` · ${dailyStreak}d streak`
+        : ''
+    let statLine: string
+    if (completedCount <= 0) {
+      statLine = `All caught up${streakSuffix}`
+    } else if (completedCount === 1) {
+      statLine = `1 card reviewed${streakSuffix}`
+    } else {
+      const rawPct = Math.round(
+        ((completedCount - session.missedConceptIds.length) / completedCount) *
+          100,
+      )
+      const cleanPct = Math.max(0, Math.min(100, rawPct))
+      statLine = `${completedCount} cards · ${cleanPct}% clean${streakSuffix}`
+    }
+
     return (
       <>
         <StationeryBackdrop subtle />
         {renderUnifiedTopBar(false)}
         <main className="purin-stage" style={{ justifyContent: 'center' }}>
-          <section
-            className="card-stationery anim-pop-in"
-            style={{
-              position: 'relative',
-              zIndex: 'var(--z-card)',
-              padding: 'var(--space-8) var(--space-6)',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 'var(--space-4)',
-            }}
-          >
+          <section className="card-stationery anim-pop-in session-complete-card">
             <PurinSticker
               name="graduate"
-              size={112}
               animation="graduate"
+              className="session-complete-sticker"
               alt="Pompompurin celebrating session completion"
             />
-            <span className="pill-matcha">Session Complete</span>
-              <h2
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 900,
-                  fontSize: 'var(--text-xl)',
-                }}
+            <h2 className="session-complete-title">{headline}</h2>
+            <p className="session-complete-meta">{statLine}</p>
+            <div className="session-complete-actions">
+              <button
+                type="button"
+                className="btn-pudding session-complete-btn"
+                onClick={onClose}
               >
-                {session.totalReviews > 0
-                  ? 'Nice work! Stack cleared. Streak +1'
-                  : 'Stack cleared! Keep the streak rolling.'}
-              </h2>
-              <p
-                style={{
-                  margin: 0,
-                  color: 'var(--ink-secondary)',
-                  fontSize: 'var(--text-sm)',
-                }}
+                Done
+              </button>
+              <button
+                type="button"
+                className="btn-stationery session-complete-btn"
+                onClick={handleRestartAll}
               >
-                Completed {session.totalReviews}{' '}
-                {session.totalReviews === 1 ? 'review' : 'reviews'} in{' '}
-                {activeFormatMeta.label} mode.
-              </p>
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'center',
-                  gap: 'var(--space-3)',
-                  marginTop: 'var(--space-2)',
-                }}
-              >
+                Practice Again
+              </button>
+              {concepts.length > 0 && (
                 <button
                   type="button"
-                  className="btn-pudding"
+                  className="btn-ghost session-complete-teachback"
                   onClick={() => setTeachBackOpen(true)}
                 >
-                  <TeachBackIcon size={17} />
-                  <span>Teach-Back Mode</span>
+                  Try Teach-Back →
                 </button>
-                <button
-                  type="button"
-                  className="btn-stationery"
-                  onClick={handleRestartAll}
-                >
-                  Practice Again ({effectiveConcepts.length})
-                </button>
-                <button
-                  type="button"
-                  className="btn-stationery"
-                  onClick={onClose}
-                >
-                  <span>Done</span>
-                </button>
-              </div>
-            </section>
+              )}
+            </div>
+          </section>
         </main>
         <div
           className="purin-bottom-dock purin-bottom-dock--overlay"

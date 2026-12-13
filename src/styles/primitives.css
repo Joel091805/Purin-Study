@@ -7927,3 +7927,68 @@
   width: 100%;
   height: 100%;
 }
+
+/* ==========================================================================
+   Phase 7.5 — Simplified Session Complete / Deck Mastered Celebration Card
+   ========================================================================== */
+
+.session-complete-card {
+  position: relative;
+  z-index: var(--z-card);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 400px;
+  margin-inline: auto;
+  padding: clamp(28px, 6vw, 40px) clamp(22px, 5vw, 32px)
+    clamp(24px, 5vw, 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.session-complete-sticker {
+  height: 100px;
+  width: auto;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+  .session-complete-sticker {
+    height: 92px;
+  }
+}
+
+.session-complete-title {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--text-xl);
+  line-height: 1.15;
+  color: var(--ink-primary);
+}
+
+.session-complete-meta {
+  margin: 0 0 22px;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.session-complete-actions {
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.session-complete-btn {
+  width: 100%;
+}
+
+.session-complete-teachback {
+  align-self: center;
+  min-height: 40px;
+}

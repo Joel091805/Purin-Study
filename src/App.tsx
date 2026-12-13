@@ -5,7 +5,7 @@ import {
   deduplicateSampleDeckIfNeeded,
   seedSampleDeckIfEmpty,
 } from './db/dexie'
-import type { Deck } from './db/schema'
+import type { Deck, ReviewLog } from './db/schema'
 import {
   applyTheme,
   cloneSharedDeckToDexie,
@@ -133,6 +133,32 @@ function isSameCloudUser(
     a.email === b.email &&
     a.photoURL === b.photoURL
   )
+}
+
+function getLocalDayKey(timestampMs: number): string {
+  const d = new Date(timestampMs)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function computeDailyStreak(logs: ReviewLog[]): number {
+  if (logs.length === 0) return 0
+  const days = new Set(logs.map((l) => getLocalDayKey(l.reviewedAt)))
+  const cursor = new Date()
+  cursor.setHours(0, 0, 0, 0)
+
+  if (!days.has(getLocalDayKey(cursor.getTime()))) {
+    cursor.setDate(cursor.getDate() - 1)
+    if (!days.has(getLocalDayKey(cursor.getTime()))) {
+      return 0
+    }
+  }
+
+  let streak = 0
+  while (days.has(getLocalDayKey(cursor.getTime()))) {
+    streak++
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  return streak
 }
 
 function App() {
@@ -602,6 +628,11 @@ function App() {
 
   const isLoading = !seedReady || !decks || !allConcepts || !reviewLogs
 
+  const dailyStreak = useMemo(
+    () => computeDailyStreak(reviewLogs ?? []),
+    [reviewLogs],
+  )
+
   // Full-Screen Study Overlay (Single-Bar Distraction-Free Stage)
   if (overlayTarget) {
     return (
@@ -613,6 +644,7 @@ function App() {
           allConcepts={allConcepts ?? undefined}
           focusConceptId={overlayTarget.focusConceptId}
           lockScope={overlayTarget.lockScope}
+          dailyStreak={dailyStreak}
           quizSettings={quizSettings}
           onUpdateQuizSettings={handleUpdateQuizSettings}
           onOpenAiSettings={() => setSettingsDrawerTab('ai')}
