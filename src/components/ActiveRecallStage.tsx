@@ -26,9 +26,11 @@ import {
   filterMatchPairsEligibleConcepts,
   filterOrderConcepts,
   formatSlotHintMask,
+  getActiveProgressiveSlotIndex,
   getConceptMasteryStatus,
   getTestModeMeta,
   matchProgressiveInput,
+  matchProgressiveSpaceCommit,
   resolveEffectiveTestMode,
   type McqChoice,
   type OrderChip,
@@ -383,6 +385,7 @@ export function ActiveRecallStage({
   const explainAbortRef = useRef<AbortController | null>(null)
   const explainTimerRef = useRef<number | null>(null)
   const typedQaInputRef = useRef<HTMLInputElement | null>(null)
+  const isComposingRef = useRef(false)
 
   const abortInFlightExplain = useCallback(() => {
     if (explainAbortRef.current) {
@@ -473,6 +476,7 @@ export function ActiveRecallStage({
     explainOpenRef.current = false
     autoAdvanceCancelledRef.current = false
     pendingAutoAdvanceRatingRef.current = null
+    isComposingRef.current = false
     setQuizResolution(null)
     setBlankInputs([])
     setTypedQaInput('')
@@ -823,6 +827,24 @@ export function ActiveRecallStage({
 
   const isCardResolved =
     Boolean(activeResolution) || session.puddingBreakActive
+  const lockedSlotIndices = useMemo(() => {
+    const indices = new Set<number>()
+    if (!progressivePlan.enabled) return indices
+    const lockedIds = new Set([...solvedSlotIds, ...hintedRevealSlotIds])
+    for (const tok of progressivePlan.tokens) {
+      if (lockedIds.has(tok.id)) {
+        indices.add(tok.index)
+      }
+    }
+    return indices
+  }, [hintedRevealSlotIds, progressivePlan, solvedSlotIds])
+
+  const activeSlotIndex = useMemo(() => {
+    if (!isInlineTypedMode || !progressivePlan.enabled || isCardResolved) {
+      return null
+    }
+    return getActiveProgressiveSlotIndex(progressivePlan, lockedSlotIndices)
+  }, [isCardResolved, isInlineTypedMode, lockedSlotIndices, progressivePlan])
   const hasSavedBreakExplanation = Boolean(
     currentConcept && currentConcept.remediationNote.trim().length > 0,
   )
@@ -1125,6 +1147,91 @@ export function ActiveRecallStage({
     usedHint,
   ])
 
+  const handleTypedQaInputChange = useCallback(
+    (nextValue: string) => {
+      if (inputErrorFlash) setInputErrorFlash(false)
+
+      if (
+        !isComposingRef.current &&
+        isInlineTypedMode &&
+        progressivePlan.enabled &&
+        !isCardResolved &&
+        currentConcept &&
+        activeEntryId &&
+        /\s$/.test(nextValue) &&
+        nextValue.trim().length > 0
+      ) {
+        const matchedIndices = matchProgressiveSpaceCommit(
+          nextValue,
+          progressivePlan,
+          lockedSlotIndices,
+          activeSlotIndex,
+        )
+
+        if (matchedIndices.length > 0) {
+          const matchedIndexSet = new Set(matchedIndices)
+          const matchedIds = progressivePlan.tokens
+            .filter((tok) => matchedIndexSet.has(tok.index))
+            .map((tok) => tok.id)
+          const matchedIdSet = new Set(matchedIds)
+
+          setSolvedSlotIds((prev) => [...prev, ...matchedIds])
+          setHintedMaskSlotIds((prev) =>
+            prev.filter((id) => !matchedIdSet.has(id)),
+          )
+          setTypedQaInput('')
+
+          const nextLockedIndices = new Set(lockedSlotIndices)
+          for (const idx of matchedIndices) {
+            nextLockedIndices.add(idx)
+          }
+          const nextActiveIndex = getActiveProgressiveSlotIndex(
+            progressivePlan,
+            nextLockedIndices,
+          )
+
+          if (nextActiveIndex === null) {
+            const earnedRating: ReviewRating =
+              usedHint || usedExplain ? 2 : 3
+            setQuizResolution({
+              entryId: activeEntryId,
+              isCorrect: true,
+              skipped: false,
+              earnedRating,
+            })
+            const nextStreak = session.streak + 1
+            playStreakChime(nextStreak)
+            triggerHaptic('success')
+            setWobbleKey((k) => k + 1)
+            triggerJoyfulReaction(nextStreak)
+            typedQaInputRef.current?.blur()
+          } else {
+            playPaperFlip()
+            triggerHaptic('light')
+            typedQaInputRef.current?.focus({ preventScroll: true })
+          }
+          return
+        }
+      }
+
+      setTypedQaInput(nextValue)
+    },
+    [
+      activeEntryId,
+      activeSlotIndex,
+      currentConcept,
+      inputErrorFlash,
+      isCardResolved,
+      isInlineTypedMode,
+      lockedSlotIndices,
+      progressivePlan,
+      session.streak,
+      triggerJoyfulReaction,
+      usedExplain,
+      usedHint,
+    ],
+  )
+
   const handleHintTypedQa = useCallback(() => {
     if (
       !currentConcept ||
@@ -1138,9 +1245,18 @@ export function ActiveRecallStage({
 
     if (progressivePlan.enabled) {
       const lockedSet = new Set([...solvedSlotIds, ...hintedRevealSlotIds])
-      const nextSlot = progressivePlan.tokens.find(
-        (tok) => tok.isBlankable && !lockedSet.has(tok.id),
-      )
+      const nextSlot =
+        (activeSlotIndex !== null
+          ? progressivePlan.tokens.find(
+              (tok) =>
+                tok.index === activeSlotIndex &&
+                tok.isBlankable &&
+                !lockedSet.has(tok.id),
+            )
+          : undefined) ??
+        progressivePlan.tokens.find(
+          (tok) => tok.isBlankable && !lockedSet.has(tok.id),
+        )
       if (!nextSlot) return
 
       if (!hintedMaskSlotIds.includes(nextSlot.id)) {
@@ -1212,6 +1328,7 @@ export function ActiveRecallStage({
   }, [
     activeEntryId,
     activeResolution,
+    activeSlotIndex,
     commitReviewRating,
     currentConcept,
     hintedMaskSlotIds,
@@ -1902,12 +2019,14 @@ export function ActiveRecallStage({
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditing || studyOptionsOpen) return
       const target = event.target as HTMLElement | null
+      const activeEl = document.activeElement as HTMLElement | null
       if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
+        (target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)) ||
+        (activeEl && activeEl === typedQaInputRef.current)
       ) {
         return
       }
@@ -2808,11 +2927,16 @@ export function ActiveRecallStage({
                             )
                           }
 
+                          const isActiveSlot = activeSlotIndex === tok.index
+
                           if (hintedMaskSlotIds.includes(tok.id)) {
                             return (
                               <span
                                 key={tok.id}
-                                className="study-slot-pill study-slot-pill--blank study-slot-pill--masked"
+                                className={`study-slot-pill study-slot-pill--blank study-slot-pill--masked${
+                                  isActiveSlot ? ' study-slot-pill--active' : ''
+                                }`}
+                                aria-current={isActiveSlot ? 'step' : undefined}
                                 aria-label="Hinted blank word"
                               >
                                 {formatSlotHintMask(tok.text)}
@@ -2823,8 +2947,13 @@ export function ActiveRecallStage({
                           return (
                             <span
                               key={tok.id}
-                              className="study-slot-pill study-slot-pill--blank"
-                              aria-label="Blank word"
+                              className={`study-slot-pill study-slot-pill--blank${
+                                isActiveSlot ? ' study-slot-pill--active' : ''
+                              }`}
+                              aria-current={isActiveSlot ? 'step' : undefined}
+                              aria-label={
+                                isActiveSlot ? 'Current blank word' : 'Blank word'
+                              }
                             >
                               _
                             </span>
@@ -3493,10 +3622,16 @@ export function ActiveRecallStage({
                       type="text"
                       className="study-inline-input"
                       value={typedQaInput}
-                      onChange={(e) => {
-                        setTypedQaInput(e.target.value)
-                        if (inputErrorFlash) setInputErrorFlash(false)
+                      onCompositionStart={() => {
+                        isComposingRef.current = true
                       }}
+                      onCompositionEnd={(e) => {
+                        isComposingRef.current = false
+                        if (/\s$/.test(e.currentTarget.value)) {
+                          handleTypedQaInputChange(e.currentTarget.value)
+                        }
+                      }}
+                      onChange={(e) => handleTypedQaInputChange(e.target.value)}
                       placeholder="Type your answer..."
                       aria-label="Type your answer"
                       autoComplete="off"

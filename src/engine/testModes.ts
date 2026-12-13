@@ -2303,6 +2303,7 @@ export function filterOrderConcepts(concepts: readonly Concept[]): Concept[] {
 
 export interface AnswerSlotToken {
   id: string
+  index: number
   text: string
   normalized: string
   isBlankable: boolean
@@ -2408,6 +2409,7 @@ function appendTargetPieces(
 
     out.push({
       id: nextId(),
+      index: out.length,
       text: piece.text,
       normalized: piece.normalized,
       isBlankable,
@@ -2506,6 +2508,7 @@ function buildAutoFillBlanksTokens(
 
   return pieces.map((piece, idx) => ({
     id: nextId(),
+    index: idx,
     text: piece.text,
     normalized: piece.normalized,
     isBlankable: piece.hasAlnum && chosenIndices.has(idx),
@@ -2737,6 +2740,139 @@ export function matchProgressiveInput(
 
   const remainingBlankCount = Math.max(0, unsolved.length - matchedIds.length)
   return { matchedIds, remainingBlankCount }
+}
+
+/**
+ * Returns the first `slot.index` where `slot.isBlankable && !solvedIndices.has(slot.index)`,
+ * or `null` once every blankable slot is solved (or when progressive slots are disabled).
+ */
+export function getActiveProgressiveSlotIndex(
+  plan: ProgressiveAnswerPlan,
+  solvedIndices: ReadonlySet<number>,
+): number | null {
+  if (!plan.enabled) return null
+  for (let i = 0; i < plan.tokens.length; i++) {
+    const slot = plan.tokens[i]
+    if (slot.isBlankable && !solvedIndices.has(slot.index)) {
+      return slot.index
+    }
+  }
+  return null
+}
+
+/**
+ * Strict Spacebar word-slot matcher for progressive active recall:
+ * - Uses exact normalized equality only (case-insensitive, NFD diacritic-insensitive
+ *   via `normalizeForComparison()`, stripping surrounding punctuation — zero fuzzy
+ *   typo leniency so stems like `"key "` never falsely auto-commit `"Keys"`).
+ * - Single-word input checks `activeSlotIndex` first (filling duplicate words left-to-right),
+ *   then falls back to the first remaining unsolved blankable slot matching that word.
+ * - Multi-word input (e.g. paste or QuickType phrase + space) matches all tokens cleanly
+ *   left-to-right against distinct unsolved blankable slots and returns indices only if
+ *   every token matched; returns `[]` on any non-match.
+ */
+export function matchProgressiveSpaceCommit(
+  rawInput: string,
+  plan: ProgressiveAnswerPlan,
+  solvedIndices: ReadonlySet<number>,
+  activeSlotIndex: number | null,
+): number[] {
+  if (!plan.enabled) return []
+
+  const unsolved = plan.tokens.filter(
+    (slot) => slot.isBlankable && !solvedIndices.has(slot.index),
+  )
+  if (unsolved.length === 0) return []
+
+  const rawWords = rawInput.trim().split(/\s+/).filter(Boolean)
+  if (rawWords.length === 0) return []
+
+  const typedWords = rawWords.map((word) => normalizeForComparison(word))
+  if (typedWords.some((word) => word.length === 0)) {
+    return []
+  }
+
+  // Single-word path: prioritize activeSlotIndex first, then leftmost unsolved match
+  if (typedWords.length === 1) {
+    const word = typedWords[0]
+    if (activeSlotIndex !== null) {
+      const activeSlot = unsolved.find((slot) => slot.index === activeSlotIndex)
+      if (activeSlot && activeSlot.normalized === word) {
+        return [activeSlot.index]
+      }
+    }
+    const fallback = unsolved.find((slot) => slot.normalized === word)
+    return fallback ? [fallback.index] : []
+  }
+
+  // Multi-word path: match every token left-to-right against distinct unsolved slots
+  const matchedIndices: number[] = []
+  const usedSlotIndices = new Set<number>()
+
+  const pickPreferredSlot = (
+    normalizedCandidate: string,
+    preferredIndex: number | null,
+  ): AnswerSlotToken | undefined => {
+    if (preferredIndex !== null && !usedSlotIndices.has(preferredIndex)) {
+      const preferred = unsolved.find(
+        (slot) =>
+          slot.index === preferredIndex &&
+          slot.normalized === normalizedCandidate,
+      )
+      if (preferred) return preferred
+    }
+    return unsolved.find(
+      (slot) =>
+        !usedSlotIndices.has(slot.index) &&
+        slot.normalized === normalizedCandidate,
+    )
+  }
+
+  let cursor = 0
+  while (cursor < typedWords.length) {
+    const preferredIndex = cursor === 0 ? activeSlotIndex : null
+
+    // Support exact multi-word match against hyphenated/apostrophe single slots (e.g. "link state" -> "link-state")
+    let matchedMultiWordSlot: AnswerSlotToken | undefined
+    let consumedSpan = 0
+    for (const slot of unsolved) {
+      if (usedSlotIndices.has(slot.index) || !slot.normalized.includes(' ')) {
+        continue
+      }
+      const span = slot.normalized.split(' ').length
+      if (span < 2 || cursor + span > typedWords.length) continue
+      const candidatePhrase = typedWords.slice(cursor, cursor + span).join(' ')
+      if (candidatePhrase === slot.normalized) {
+        if (
+          !matchedMultiWordSlot ||
+          (preferredIndex !== null && slot.index === preferredIndex)
+        ) {
+          matchedMultiWordSlot = slot
+          consumedSpan = span
+          if (preferredIndex !== null && slot.index === preferredIndex) {
+            break
+          }
+        }
+      }
+    }
+
+    if (matchedMultiWordSlot) {
+      matchedIndices.push(matchedMultiWordSlot.index)
+      usedSlotIndices.add(matchedMultiWordSlot.index)
+      cursor += consumedSpan
+      continue
+    }
+
+    const singleMatch = pickPreferredSlot(typedWords[cursor], preferredIndex)
+    if (!singleMatch) {
+      return []
+    }
+    matchedIndices.push(singleMatch.index)
+    usedSlotIndices.add(singleMatch.index)
+    cursor += 1
+  }
+
+  return matchedIndices
 }
 
 /**

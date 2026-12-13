@@ -8,9 +8,11 @@ import {
   classifyAnswerBucket,
   computeDeckMasteryStats,
   filterMatchPairsEligibleConcepts,
+  getActiveProgressiveSlotIndex,
   isBooleanAnswerText,
   isBooleanConcept,
   matchProgressiveInput,
+  matchProgressiveSpaceCommit,
   resolveEffectiveTestMode,
 } from '../testModes'
 
@@ -246,6 +248,111 @@ describe('testModes — progressive word-slot recall', () => {
     const context = forcedPlan.tokens.filter((t) => !t.isBlankable)
     expect(blankable.length).toBeGreaterThanOrEqual(2)
     expect(context.length).toBeGreaterThan(0)
+  })
+
+  it('advances getActiveProgressiveSlotIndex across multi-cluster cloze blanks and returns null when solved', () => {
+    const concept = makeConcept('cloze_multi', {
+      cardFormat: 'cloze',
+      clozeSentence: 'Define {{c1::Primary Keys}} and {{c1::weak entities}}',
+      idealAnswer: 'Define Primary Keys and weak entities',
+    })
+    const plan = buildProgressiveAnswerPlan(concept)
+    expect(plan.enabled).toBe(true)
+
+    const blankIndices = plan.tokens
+      .filter((t) => t.isBlankable)
+      .map((t) => t.index)
+    expect(blankIndices).toEqual([1, 2, 4, 5])
+
+    const solved = new Set<number>()
+    expect(getActiveProgressiveSlotIndex(plan, solved)).toBe(1)
+
+    solved.add(1)
+    expect(getActiveProgressiveSlotIndex(plan, solved)).toBe(2)
+
+    solved.add(2)
+    expect(getActiveProgressiveSlotIndex(plan, solved)).toBe(4)
+
+    solved.add(4)
+    expect(getActiveProgressiveSlotIndex(plan, solved)).toBe(5)
+
+    solved.add(5)
+    expect(getActiveProgressiveSlotIndex(plan, solved)).toBeNull()
+  })
+
+  it('matches strict Spacebar commits (active-first, diacritics, duplicates, multi-word) and rejects near-miss typos', () => {
+    const clozeConcept = makeConcept('space_cloze', {
+      cardFormat: 'cloze',
+      clozeSentence: 'Define {{c1::Primary Keys}} and {{c1::weak entities}}',
+      idealAnswer: 'Define Primary Keys and weak entities',
+    })
+    const clozePlan = buildProgressiveAnswerPlan(clozeConcept)
+    const solved = new Set<number>()
+
+    // Matches "Primary " against active slot first
+    const active0 = getActiveProgressiveSlotIndex(clozePlan, solved)
+    expect(active0).toBe(1)
+    expect(
+      matchProgressiveSpaceCommit('Primary ', clozePlan, solved, active0),
+    ).toEqual([1])
+    solved.add(1)
+
+    // Rejects near-miss singular stem "key " against "Keys" (no fuzzy leniency on Spacebar)
+    const active1 = getActiveProgressiveSlotIndex(clozePlan, solved)
+    expect(active1).toBe(2)
+    expect(
+      matchProgressiveSpaceCommit('key ', clozePlan, solved, active1),
+    ).toEqual([])
+
+    // While matchProgressiveInput() on Enter still accepts fuzzy typos on >=4-char words
+    const enterFuzzy = matchProgressiveInput(
+      'entites',
+      clozePlan,
+      new Set(['slot_1']),
+    )
+    expect(enterFuzzy.matchedIds).toEqual(['slot_5'])
+
+    // Multi-word paste / QuickType + trailing space matches all tokens cleanly or returns []
+    expect(
+      matchProgressiveSpaceCommit('Keys weak ', clozePlan, solved, active1),
+    ).toEqual([2, 4])
+    expect(
+      matchProgressiveSpaceCommit('Keys wrongword ', clozePlan, solved, active1),
+    ).toEqual([])
+
+    // Diacritic-insensitive exact match ("Jose " <-> "José")
+    const diacriticConcept = makeConcept('space_diacritic', {
+      idealAnswer: 'José Rizal',
+    })
+    const diacriticPlan = buildProgressiveAnswerPlan(diacriticConcept)
+    expect(
+      matchProgressiveSpaceCommit('Jose ', diacriticPlan, new Set(), 0),
+    ).toEqual([0])
+
+    // Duplicate words fill strictly left-to-right
+    const dupConcept = makeConcept('space_dup', {
+      cardFormat: 'cloze',
+      clozeSentence: '{{c1::data}} over {{c1::data}}',
+      idealAnswer: 'data over data',
+    })
+    const dupPlan = buildProgressiveAnswerPlan(dupConcept)
+    const dupSolved = new Set<number>()
+    const firstDup = matchProgressiveSpaceCommit(
+      'DATA ',
+      dupPlan,
+      dupSolved,
+      getActiveProgressiveSlotIndex(dupPlan, dupSolved),
+    )
+    expect(firstDup).toEqual([0])
+    dupSolved.add(0)
+
+    const secondDup = matchProgressiveSpaceCommit(
+      'data ',
+      dupPlan,
+      dupSolved,
+      getActiveProgressiveSlotIndex(dupPlan, dupSolved),
+    )
+    expect(secondDup).toEqual([2])
   })
 })
 

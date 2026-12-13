@@ -5828,6 +5828,13 @@
   letter-spacing: 0.08em;
 }
 
+.study-slot-pill--active {
+  border: 2px solid var(--accent-purin);
+  border-bottom: 2.5px solid var(--caramel-accent);
+  background-color: #FFF3CC;
+  color: var(--ink-primary);
+}
+
 .study-slot-pill--solved {
   background-color: var(--matcha-soft);
   border: 1.5px solid var(--matcha-ink);
@@ -6559,6 +6566,15 @@
 [data-theme="dark"] .study-slot-pill--blank {
   border-bottom: 2px solid var(--caramel-accent);
   color: var(--ink-secondary);
+}
+
+[data-theme="dark"] .study-slot-pill--blank.study-slot-pill--active,
+[data-theme="dark"] .study-slot-pill--active {
+  border: 2px solid var(--accent-purin);
+  border-bottom: 2.5px solid var(--accent-purin);
+  background-color: rgba(224, 172, 70, 0.22);
+  color: var(--ink-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, 0.14);
 }
 
 [data-theme="dark"] .study-inline-input-wrap:focus-within {

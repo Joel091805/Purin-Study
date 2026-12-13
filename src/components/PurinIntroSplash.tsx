@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PurinBrandMark } from '../assets/purin'
+import {
+  BeretStamp,
+  PeekingPurinHead,
+  PeekingPurinPaws,
+  PurinHighlighterIcon,
+} from '../assets/purin'
 import { playIntroChime, triggerHaptic } from '../platform'
 
 const PURIN_INTRO_SESSION_KEY = 'purin_intro_shown_v1'
 
-const FULL_CHOREOGRAPHY_LIFT_MS = 4400
-const FULL_CHOREOGRAPHY_FINISH_MS = 5000
-const REDUCED_MOTION_LIFT_MS = 820
-const REDUCED_MOTION_FINISH_MS = 1200
-const EARLY_EXIT_DURATION_MS = 450
-const STAMP_LAND_CUE_MS = 780
+const FULL_CHOREOGRAPHY_LIFT_MS = 2450
+const FULL_CHOREOGRAPHY_FINISH_MS = 3300
+const REDUCED_MOTION_LIFT_MS = 540
+const REDUCED_MOTION_FINISH_MS = 900
+const EARLY_EXIT_DURATION_MS = 320
+const PURIN_HOP_CUE_MS = 1150
 
 function isReducedMotionPreferred(): boolean {
   if (typeof window === 'undefined') return false
@@ -46,16 +51,16 @@ interface PurinIntroSplashProps {
 }
 
 /**
- * 100% wordless 5.0-second tactile stationery cold-launch intro centered on
- * a hero-scale (136px) circular PurinBrandMark.
+ * 100% wordless 3.3-second "Golden-Hour Pop-Up Study Notebook" tactile stationery intro.
  *
  * Choreography:
- *   Act I   (0.0s – 1.1s): Desk dot-grid illumination + pudding stamp drop & dual gold ripples
- *   Act II  (1.1s – 3.7s): Cozy crest sway, breathing halo, happy bounce & 3 sequential ✦ sparkles, golden shimmer
- *   Act III (3.7s – 5.0s): Outward caramel-custard ribbon rule (0 -> 120px) + notebook page lift
+ *   Beat 1 (0.00s – 0.95s): Elastic strap releases and 3D hardcover notebook swings open on desk
+ *   Beat 2 (0.85s – 2.35s): Live custard highlighter sweep, Pompompurin paws-over-the-border pop-up
+ *                           (synced with chime/haptic at 1.15s), and matcha BeretStamp impact + sparkles
+ *   Beat 3 (2.45s – 3.30s): Tactile 3D page-turn lift and seamless dissolve into the Home Hub
  *
- * Silent tap/click or Escape/Enter/Space anywhere triggers an immediate 450ms exit.
- * Under prefers-reduced-motion: reduce, plays a calm 1.2s crest dissolve.
+ * Silent tap/click or Escape/Enter/Space anywhere triggers an immediate 320ms exit.
+ * Under prefers-reduced-motion: reduce, plays a calm 900ms stationery fade.
  */
 export function PurinIntroSplash({
   forceShow = false,
@@ -112,13 +117,13 @@ export function PurinIntroSplash({
       }
     }
 
-    // Act I landing cue when the 136px crest stamps onto the desk
-    const stampCueId = window.setTimeout(() => {
+    // Beat 2 (1.15s): Sync gentle chime & light haptic with Pompompurin's pop-up
+    const hopCueId = window.setTimeout(() => {
       triggerHaptic('light')
       playIntroChime()
-    }, STAMP_LAND_CUE_MS)
+    }, PURIN_HOP_CUE_MS)
 
-    // Act III (4.4s - 5.0s): Smooth notebook-page sheet lift
+    // Beat 3 (2.45s - 3.30s): Tactile page-turn lift & dissolve into Home Hub
     const liftId = window.setTimeout(() => {
       setPhase((prev) => (prev === 'playing' ? 'lift' : prev))
     }, FULL_CHOREOGRAPHY_LIFT_MS)
@@ -127,7 +132,7 @@ export function PurinIntroSplash({
       completeIntro()
     }, FULL_CHOREOGRAPHY_FINISH_MS)
 
-    timersRef.current.push(stampCueId, liftId, finishId)
+    timersRef.current.push(hopCueId, liftId, finishId)
 
     return () => {
       clearAllTimers()
@@ -161,18 +166,19 @@ export function PurinIntroSplash({
       role="presentation"
       onClick={handleSilentExit}
     >
-      {/* Act I (0.0s - 0.45s): Expanding 24px stationery dot-grid */}
-      <div className="purin-intro-dotgrid" aria-hidden="true" />
+      {/* Dual-theme stationery desk dot-grid backdrop */}
+      <div className="purin-intro-desk" aria-hidden="true" />
 
-      {/* Subtle index-card corner registration ticks */}
-      <div className="purin-intro-corners" aria-hidden="true">
-        <span className="purin-intro-corner purin-intro-corner--tl" />
-        <span className="purin-intro-corner purin-intro-corner--tr" />
-        <span className="purin-intro-corner purin-intro-corner--bl" />
-        <span className="purin-intro-corner purin-intro-corner--br" />
+      {/* Day Custard: Two soft slanted golden-hour window sunbeam bands */}
+      <div className="purin-intro-sunbeams" aria-hidden="true">
+        <span className="purin-intro-sunbeam purin-intro-sunbeam--1" />
+        <span className="purin-intro-sunbeam purin-intro-sunbeam--2" />
       </div>
 
-      {/* Faint drifting cream / custard dust motes */}
+      {/* Midnight Study Desk: Warm toasted-honey radial brass desk-lamp cone */}
+      <div className="purin-intro-lamp-cone" aria-hidden="true" />
+
+      {/* Five tiny warm golden dust motes */}
       <div className="purin-intro-motes" aria-hidden="true">
         <span className="purin-intro-mote purin-intro-mote--1" />
         <span className="purin-intro-mote purin-intro-mote--2" />
@@ -181,81 +187,135 @@ export function PurinIntroSplash({
         <span className="purin-intro-mote purin-intro-mote--5" />
       </div>
 
-      {/* Warm breathing golden spotlight halo */}
-      <div className="purin-intro-halo" aria-hidden="true" />
-
+      {/* Centered 3D perspective stage */}
       <div className="purin-intro-stage" aria-hidden="true">
-        <div className="purin-intro-crest-anchor">
-          {/* Act I: Two concentric Custard Gold (#F6C445) wax-seal ripple rings */}
-          <span className="purin-intro-ripple purin-intro-ripple--1" />
-          <span className="purin-intro-ripple purin-intro-ripple--2" />
+        <div className="purin-intro-diorama">
+          <div className="purin-intro-notebook-assembly">
+            {/* Secondary cream flashcard peeking at -4deg underneath */}
+            <div className="purin-intro-under-card" />
 
-          {/* Act I drop + Act II sway / bounce / shimmer */}
-          <div className="purin-intro-crest-drop">
-            <div className="purin-intro-crest-motion">
-              <div className="purin-intro-crest-shell">
-                <PurinBrandMark size={136} disableHoverWiggle />
-                <span className="purin-intro-crest-shimmer" />
+            {/* Beat 2 (1.15s): Pompompurin head anchored flush behind top 2px border (z-index: 2) */}
+            <div className="purin-intro-purin-head-layer">
+              <div className="purin-intro-purin-head-hop">
+                <PeekingPurinHead expression="happy" />
+              </div>
+            </div>
+
+            {/* Open vanilla ruled-and-dot-grid inside page (z-index: 4) */}
+            <div className="purin-intro-notebook-page">
+              <div className="purin-intro-page-spine" />
+              <div className="purin-intro-page-body">
+                {/* 3 minimalist stationery ruled bars (100% wordless) */}
+                <div className="purin-intro-ruled-bars">
+                  <span className="purin-intro-bar purin-intro-bar--1" />
+                  <div className="purin-intro-highlight-row">
+                    <span className="purin-intro-highlight-pill" />
+                    <span className="purin-intro-bar purin-intro-bar--2" />
+                    <div className="purin-intro-highlighter-carrier">
+                      <span className="purin-intro-highlighter-pen">
+                        <PurinHighlighterIcon size={22} />
+                      </span>
+                    </div>
+                  </div>
+                  <span className="purin-intro-bar purin-intro-bar--3" />
+                </div>
+
+                {/* Beat 2 (1.65s): Matcha BeretStamp + 2 crisp 4-point sparkles */}
+                <div className="purin-intro-stamp-anchor">
+                  <div className="purin-intro-stamp-drop">
+                    <BeretStamp size={52} animate={false} />
+                  </div>
+                  <svg
+                    className="purin-intro-sparkle purin-intro-sparkle--1"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
+                      fill="#F6C445"
+                      stroke="#5C3A21"
+                      strokeWidth="1.5"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <svg
+                    className="purin-intro-sparkle purin-intro-sparkle--2"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
+                      fill="#E88D67"
+                      stroke="#5C3A21"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            {/* Beat 2 (1.15s): Pompompurin paws anchored flush over top 2px border (z-index: 8) */}
+            <div className="purin-intro-purin-paws-layer">
+              <div className="purin-intro-purin-paws-hop">
+                <PeekingPurinPaws />
+              </div>
+            </div>
+
+            {/* Beat 1 (0.0s - 0.95s): 3D opening front cover with stitched spine, beret crest & strap */}
+            <div className="purin-intro-cover-scene">
+              <div className="purin-intro-cover">
+                <span className="purin-intro-cover-spine" />
+                <div className="purin-intro-cover-crest">
+                  <svg
+                    width="58"
+                    height="42"
+                    viewBox="0 0 58 42"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <circle
+                      cx="29"
+                      cy="22"
+                      r="17"
+                      fill="var(--surface-card)"
+                      stroke="var(--border-ink-color)"
+                      strokeWidth="2"
+                      opacity="0.92"
+                    />
+                    <ellipse
+                      cx="29"
+                      cy="23.5"
+                      rx="11.5"
+                      ry="5.8"
+                      fill="#7B4B2A"
+                      stroke="#5C3A21"
+                      strokeWidth="2.1"
+                    />
+                    <path
+                      d="M29 17.7 L29 14.5"
+                      stroke="#5C3A21"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M23 22 C25.5 20.5 28.5 20.2 31.5 20.7"
+                      stroke="#B87E52"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </div>
+                <span className="purin-intro-cover-strap" />
               </div>
             </div>
           </div>
-
-          {/* Act II (2.2s - 3.1s): Three sequential 4-point sparkles around upper-right rim */}
-          <svg
-            className="purin-intro-sparkle-star purin-intro-sparkle-star--1"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M12 2L14.3 9.7L22 12L14.3 14.3L12 22L9.7 14.3L2 12L9.7 9.7L12 2Z"
-              fill="#F6C445"
-              stroke="#5C3A21"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-          </svg>
-
-          <svg
-            className="purin-intro-sparkle-star purin-intro-sparkle-star--2"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
-              fill="#E88D67"
-              stroke="#5C3A21"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-          </svg>
-
-          <svg
-            className="purin-intro-sparkle-star purin-intro-sparkle-star--3"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z"
-              fill="#F6C445"
-              stroke="#5C3A21"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </div>
-
-        {/* Act III (3.7s - 4.4s): Tactile caramel-and-custard horizon ribbon rule */}
-        <div className="purin-intro-ribbon-slot">
-          <span className="purin-intro-ribbon" />
         </div>
       </div>
     </div>
