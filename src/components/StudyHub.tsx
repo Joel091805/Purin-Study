@@ -510,43 +510,18 @@ export function StudyHub({
         )}
 
         {decks.length === 0 ? (
-          <div
-            className="surface-panel anim-pop-in"
-            style={{
-              padding: 'var(--space-7) var(--space-5)',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 'var(--space-3)',
-            }}
-          >
+          <div className="surface-panel hub-empty-state anim-pop-in">
             <SleepingPurinMuffin width={180} />
-            <h2
-              style={{
-                margin: 0,
-                fontFamily: 'var(--font-display)',
-                fontWeight: 900,
-                fontSize: 'var(--text-xl)',
-              }}
-            >
+            <h2 className="hub-empty-state-title">
               Your Study Desk is Ready
             </h2>
-            <p
-              style={{
-                margin: 0,
-                maxWidth: '34ch',
-                fontSize: 'var(--text-sm)',
-                color: 'var(--ink-secondary)',
-                lineHeight: 'var(--leading-relaxed)',
-              }}
-            >
+            <p className="hub-empty-state-copy">
               Purin &amp; Muffin are waiting! Create your first deck to start
               studying.
             </p>
             <button
               type="button"
-              className="btn-pudding"
+              className="btn-pudding hub-empty-state-cta"
               onClick={() => onOpenNewDeck()}
             >
               <PlusIcon size={18} />

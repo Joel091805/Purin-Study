@@ -7820,3 +7820,33 @@
   color: var(--ink-secondary);
   line-height: 1.45;
 }
+
+/* Home Hub Empty-State Card */
+.surface-panel.hub-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: clamp(32px, 5vw, 44px) clamp(20px, 4vw, 32px) clamp(36px, 5vw, 48px);
+  gap: 10px;
+}
+
+.hub-empty-state-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: var(--text-xl);
+}
+
+.hub-empty-state-copy {
+  margin: 0;
+  max-width: 34ch;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: var(--leading-relaxed);
+}
+
+.hub-empty-state-cta {
+  margin-top: 8px;
+  margin-bottom: 4px;
+}
